@@ -77,7 +77,9 @@ def _run(args, service: Service, store: PostgresStore):
             return {"ok": True}
         case "bootstrap":
             return service.bootstrap(
-                Principal(id=args.owner, human=True), args.company, args.owner,
+                Principal(id=args.owner, human=True),
+                args.company,
+                args.owner,
                 {"currency": args.currency},
             )
         case "grant-role":
@@ -85,8 +87,12 @@ def _run(args, service: Service, store: PostgresStore):
         case "set-driver":
             return service.set_driver(
                 person(),
-                {"id": args.id, "name": args.name, "probability": args.probability,
-                 "description": args.description},
+                {
+                    "id": args.id,
+                    "name": args.name,
+                    "probability": args.probability,
+                    "description": args.description,
+                },
                 args.rationale,
                 f"driver:{args.id}:{args.probability}:{args.name}",
             )

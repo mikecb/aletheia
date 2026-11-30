@@ -4,6 +4,7 @@ import numpy as np
 import psycopg
 import pytest
 
+from aletheia.model import AletheiaError
 from aletheia.service import Service
 from aletheia.simulation import RiskTrials
 from tests.conftest import TEST_DSN, add_risk, agent, person
@@ -17,11 +18,14 @@ def service(pg_store):
     return s
 
 
-@pytest.mark.parametrize("statement", [
-    "UPDATE ledger SET principal = 'someone else'",
-    "DELETE FROM ledger",
-    "TRUNCATE ledger",
-])
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE ledger SET principal = 'someone else'",
+        "DELETE FROM ledger",
+        "TRUNCATE ledger",
+    ],
+)
 def test_the_ledger_cannot_be_rewritten(service, statement):
     with psycopg.connect(TEST_DSN) as conn:
         with pytest.raises(psycopg.errors.RaiseException, match="append-only"):
@@ -31,9 +35,9 @@ def test_the_ledger_cannot_be_rewritten(service, statement):
 
 def test_a_failed_call_leaves_no_trace(service, pg_store):
     before = len(pg_store.entries())
-    with pytest.raises(Exception):
+    with pytest.raises(AletheiaError):
         service.propose_risk(agent("ceo"), {"scope_id": "nowhere"}, "r", "k")
-    with pytest.raises(Exception):
+    with pytest.raises(AletheiaError):
         service.decide_proposal(agent("ceo"), "prop_missing", "accept", "r", "k2")
     assert len(pg_store.entries()) == before and service.verify()["consistent"]
 
@@ -44,18 +48,22 @@ def test_the_register_can_be_rebuilt_from_the_ledger_alone(service, pg_store):
         conn.execute("DELETE FROM register")
     assert pg_store.read().scopes == {}
     from aletheia.state import fold
+
     assert fold(pg_store.entries()) == live
 
 
 def test_a_second_process_sees_the_same_register(service, pg_store):
     from aletheia.store import PostgresStore
+
     other = Service(PostgresStore(TEST_DSN))
     assert other.get_scope(agent("ceo")) == service.get_scope(agent("ceo"))
 
 
 def test_trial_vectors_survive_storage_exactly(pg_store):
     rng = np.random.default_rng(1)
-    priced = RiskTrials(events=rng.integers(0, 5, 1000).astype(np.int32), loss=rng.random(1000) * 1e6)
+    priced = RiskTrials(
+        events=rng.integers(0, 5, 1000).astype(np.int32), loss=rng.random(1000) * 1e6
+    )
     counted = RiskTrials(events=rng.integers(0, 2, 1000).astype(np.int32), loss=None)
     pg_store.put_trials("a", priced)
     pg_store.put_trials("b", counted)
@@ -70,10 +78,22 @@ def test_simulation_results_are_reused(service, pg_store):
     with psycopg.connect(TEST_DSN) as conn:
         first = conn.execute("SELECT count(*) FROM trial_vectors").fetchone()[0]
     service.get_scope(agent("ceo"))
-    service.what_if(agent("ceo"), service.whoami(agent("ceo"))["company_scope_id"], [
-        {"type": "add_risk", "risk": {"scope_id": service.whoami(agent("ceo"))["company_scope_id"],
-                                      "title": "h", "origin": "endogenous", "arises_from": "x",
-                                      "frequency": {"low": 1, "high": 2},
-                                      "magnitude": {"low": 10, "high": 20}}}])
+    service.what_if(
+        agent("ceo"),
+        service.whoami(agent("ceo"))["company_scope_id"],
+        [
+            {
+                "type": "add_risk",
+                "risk": {
+                    "scope_id": service.whoami(agent("ceo"))["company_scope_id"],
+                    "title": "h",
+                    "origin": "endogenous",
+                    "arises_from": "x",
+                    "frequency": {"low": 1, "high": 2},
+                    "magnitude": {"low": 10, "high": 20},
+                },
+            }
+        ],
+    )
     with psycopg.connect(TEST_DSN) as conn:
         assert conn.execute("SELECT count(*) FROM trial_vectors").fetchone()[0] == first == 1

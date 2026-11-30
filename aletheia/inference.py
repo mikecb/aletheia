@@ -59,9 +59,7 @@ def fit_beta(r: Range) -> BetaBelief:
 
     def gap(params: np.ndarray) -> np.ndarray:
         a, b = np.exp(params)
-        return np.array(
-            [stats.beta.ppf(p_lo, a, b) - low, stats.beta.ppf(p_hi, a, b) - high]
-        )
+        return np.array([stats.beta.ppf(p_lo, a, b) - low, stats.beta.ppf(p_hi, a, b) - high])
 
     mean = (low + high) / 2
     start = np.log([mean * 10, (1 - mean) * 10])

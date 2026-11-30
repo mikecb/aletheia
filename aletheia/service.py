@@ -8,8 +8,9 @@ import copy
 import math
 import re
 import uuid
+from collections.abc import Callable
 from datetime import datetime
-from typing import Any, Callable
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -26,7 +27,6 @@ from .model import (
     Limits,
     Principal,
     Proposal,
-    Range,
     Risk,
     RiskSpec,
     Scope,
@@ -237,7 +237,9 @@ class Service:
             "owns": [{"scope_id": s.id, "name": s.name} for s in owned],
             "sees_everything": self._sees_all(state, principal),
             "company": state.settings.company,
-            "company_scope_id": root.id if root and self._can_see(state, principal, root.id) else None,
+            "company_scope_id": root.id
+            if root and self._can_see(state, principal, root.id)
+            else None,
             "currency": state.settings.currency,
             "horizon": "rolling 12 months",
             "tail_measure": f"expected shortfall at {state.settings.tail_level:.0%}",
@@ -302,13 +304,13 @@ class Service:
     @staticmethod
     def _status_view(status: dict) -> dict:
         limits = {}
-        for name, l in status["limits"].items():
+        for name, lim in status["limits"].items():
             money = not name.startswith("intangible")
             limits[name] = {
-                "measure": _money(l["measure"]) if money else _p(l["measure"]),
-                "limit": _money(l["limit"]) if money else _p(l["limit"]),
-                "used": None if math.isinf(l["used"]) else round(l["used"], 4),
-                "state": l["state"],
+                "measure": _money(lim["measure"]) if money else _p(lim["measure"]),
+                "limit": _money(lim["limit"]) if money else _p(lim["limit"]),
+                "used": None if math.isinf(lim["used"]) else round(lim["used"], 4),
+                "state": lim["state"],
             }
         return {"budget_state": status["state"], "limits": limits}
 
@@ -436,7 +438,7 @@ class Service:
                 continue
             if harm_class and risk.spec.harm_class != harm_class:
                 continue
-            if driver_id and all(l.driver_id != driver_id for l in risk.spec.drivers):
+            if driver_id and all(link.driver_id != driver_id for link in risk.spec.drivers):
                 continue
             eal, tail = e.contributions.get(risk.id, (0.0, 0.0))
             row = self._risk_summary(risk)
@@ -470,7 +472,7 @@ class Service:
             "reference_class": risk.spec.reference_class,
             "owner": state.scopes[risk.scope_id].owner,
             "apportionment": risk.apportionment,
-            "drivers": [l.model_dump() for l in risk.spec.drivers],
+            "drivers": [link.model_dump() for link in risk.spec.drivers],
             "estimate": inference.summarize(beliefs),
             "events_per_year": _p(own.events.mean()),
             "probability_of_any_event": _p((own.events > 0).mean()),
@@ -490,9 +492,7 @@ class Service:
         state = self.store.read()
         risk = self._risk(state, principal, risk_id)
         if factor not in ("frequency", "vulnerability", "magnitude"):
-            raise AletheiaError(
-                "invalid_input", "factor is frequency, vulnerability, or magnitude"
-            )
+            raise AletheiaError("invalid_input", "factor is frequency, vulnerability, or magnitude")
         if getattr(risk.priors, factor) is None:
             raise AletheiaError("invalid_input", f"this risk has no {factor} factor")
         beliefs = risk.priors
@@ -540,8 +540,12 @@ class Service:
         for risk in state.risks.values():
             if not self._can_see(state, principal, risk.scope_id):
                 continue
-            s = score(risk.spec.title, risk.spec.description, risk.spec.reference_class,
-                      risk.spec.arises_from)
+            s = score(
+                risk.spec.title,
+                risk.spec.description,
+                risk.spec.reference_class,
+                risk.spec.arises_from,
+            )
             if s:
                 hits.append((s, {"type": "risk"} | self._risk_summary(risk)))
         for prop in state.proposals.values():
@@ -549,8 +553,15 @@ class Service:
                 s = score(prop.spec.title, prop.spec.description, prop.spec.reference_class)
                 if s:
                     hits.append(
-                        (s, {"type": "pending_proposal", "proposal_id": prop.id,
-                             "title": prop.spec.title, "scope_id": prop.scope_id})
+                        (
+                            s,
+                            {
+                                "type": "pending_proposal",
+                                "proposal_id": prop.id,
+                                "title": prop.spec.title,
+                                "scope_id": prop.scope_id,
+                            },
+                        )
                     )
         for d in state.drivers.values():
             s = score(d.name, d.description)
@@ -564,10 +575,14 @@ class Service:
         out = []
         for d in sorted(state.drivers.values(), key=lambda d: d.name):
             linked = [
-                {"risk_id": r.id, "title": r.spec.title, "frequency_multiplier": l.frequency_multiplier}
+                {
+                    "risk_id": r.id,
+                    "title": r.spec.title,
+                    "frequency_multiplier": link.frequency_multiplier,
+                }
                 for r in state.active_risks()
-                for l in r.spec.drivers
-                if l.driver_id == d.id and self._can_see(state, principal, r.scope_id)
+                for link in r.spec.drivers
+                if link.driver_id == d.id and self._can_see(state, principal, r.scope_id)
             ]
             out.append(
                 {
@@ -591,7 +606,9 @@ class Service:
             if target not in state.scopes:
                 raise AletheiaError("invalid_input", f"unknown scope {target!r} in apportionment")
 
-    def propose_risk(self, principal: Principal, risk: dict, rationale: str, idempotency_key: str) -> dict:
+    def propose_risk(
+        self, principal: Principal, risk: dict, rationale: str, idempotency_key: str
+    ) -> dict:
         spec = _parse(RiskSpec, risk, "risk")
 
         def run(tx, record):
@@ -645,7 +662,9 @@ class Service:
                 raise AletheiaError("conflict", f"this proposal was already {proposal.status}")
             if decision == "reject":
                 result = {"proposal_id": proposal.id, "status": "rejected"}
-                record("proposal_decided", {"proposal_id": proposal.id, "status": "rejected"}, result)
+                record(
+                    "proposal_decided", {"proposal_id": proposal.id, "status": "rejected"}, result
+                )
                 return result
             spec = proposal.spec
             if amendments:
@@ -793,13 +812,17 @@ class Service:
             raise AletheiaError(
                 "invalid_input",
                 f"{scope.name} has no budget yet"
-                + ("; set its limits first" if scope.parent_id is None
-                   else "; its parent's owner must allocate one first"),
+                + (
+                    "; set its limits first"
+                    if scope.parent_id is None
+                    else "; its parent's owner must allocate one first"
+                ),
             )
         own = Budget(
             scope_id=scope.id,
             limits=_parse(Limits, limits, "limits") if limits is not None else current.limits,
-            reserve=_parse(Limits, reserve, "reserve") if reserve is not None
+            reserve=_parse(Limits, reserve, "reserve")
+            if reserve is not None
             else (current.reserve if current else Limits(eal=0, tail=0)),
             single_risk_limit=payload.get("single_risk_limit")
             if "single_risk_limit" in payload
@@ -863,7 +886,13 @@ class Service:
             self._require_owner(scope, principal, "allocate its budget")
             budgets = self._budget_effects(tx.state, payload)
             return self._record_draft(
-                tx, record, principal, "budget_allocation", payload, scope.owner, rationale,
+                tx,
+                record,
+                principal,
+                "budget_allocation",
+                payload,
+                scope.owner,
+                rationale,
                 {"would_set": [self._budget_view(b) for b in budgets]},
             )
 
@@ -917,8 +946,13 @@ class Service:
             state = tx.state
             if action == "add":
                 authority = self._scope(state, principal, parent_id)
-                payload = {"action": "add", "parent_id": parent_id, "name": name,
-                           "owner": owner, "new_id": _new("scope")}
+                payload = {
+                    "action": "add",
+                    "parent_id": parent_id,
+                    "name": name,
+                    "owner": owner,
+                    "new_id": _new("scope"),
+                }
             else:
                 target = self._scope(state, principal, scope_id)
                 # An owner is appointed from above; the company owner appoints their successor.
@@ -927,7 +961,13 @@ class Service:
             self._require_owner(authority, principal, "change the scopes beneath it")
             scopes = self._scope_effects(state, payload)
             return self._record_draft(
-                tx, record, principal, "scope_change", payload, authority.owner, rationale,
+                tx,
+                record,
+                principal,
+                "scope_change",
+                payload,
+                authority.owner,
+                rationale,
                 {"would_set": [s.model_dump() for s in scopes]},
             )
 
@@ -989,11 +1029,17 @@ class Service:
                 return result
             try:
                 if draft.kind == "budget_allocation":
-                    effects = {"budgets": [b.model_dump() for b in
-                                           self._budget_effects(state, draft.payload)]}
+                    effects = {
+                        "budgets": [
+                            b.model_dump() for b in self._budget_effects(state, draft.payload)
+                        ]
+                    }
                 else:
-                    effects = {"scopes": [s.model_dump() for s in
-                                          self._scope_effects(state, draft.payload)]}
+                    effects = {
+                        "scopes": [
+                            s.model_dump() for s in self._scope_effects(state, draft.payload)
+                        ]
+                    }
             except AletheiaError as e:
                 raise AletheiaError(
                     "stale_draft",
@@ -1003,9 +1049,7 @@ class Service:
             record("draft_committed", {"draft_id": draft.id, **effects}, result)
             return result
 
-        return self._write(
-            principal, f"{decision}:{draft_id}", f"{decision} {draft_id}", run
-        )
+        return self._write(principal, f"{decision}:{draft_id}", f"{decision} {draft_id}", run)
 
     # --- what-if -------------------------------------------------------------
 
@@ -1045,8 +1089,16 @@ class Service:
             b, a = e0.contributions.get(rid, (0, 0))[1], e1.contributions.get(rid, (0, 0))[1]
             if abs(a - b) >= 0.5:
                 title = (after.risks.get(rid) or state.risks[rid]).spec.title
-                moved.append((abs(a - b), {"risk_id": rid, "title": title,
-                                           "tail_contribution": {"before": _money(b), "after": _money(a)}}))
+                moved.append(
+                    (
+                        abs(a - b),
+                        {
+                            "risk_id": rid,
+                            "title": title,
+                            "tail_contribution": {"before": _money(b), "after": _money(a)},
+                        },
+                    )
+                )
         moved.sort(key=lambda m: -m[0])
         return {
             "hypothetical": True,
@@ -1054,7 +1106,9 @@ class Service:
             "largest_contribution_changes": [m[1] for m in moved[:10]],
         }
 
-    def _apply_hypothetical(self, after: RegisterState, principal: Principal, change: dict, i: int) -> None:
+    def _apply_hypothetical(
+        self, after: RegisterState, principal: Principal, change: dict, i: int
+    ) -> None:
         kind = change.get("type") if isinstance(change, dict) else None
         s = after.settings
         if kind == "add_risk":
@@ -1062,14 +1116,18 @@ class Service:
             self._check_spec(after, principal, spec)
             rid = f"hypothetical_{i}"
             after.risks[rid] = Risk(
-                id=rid, spec=spec, priors=inference.priors_from_spec(spec, s),
+                id=rid,
+                spec=spec,
+                priors=inference.priors_from_spec(spec, s),
                 created_at=self.store.clock(),
             )
         elif kind == "retire_risk":
             self._risk(after, principal, change["risk_id"]).status = "retired"
         elif kind == "change_estimate":
             risk = self._risk(after, principal, change["risk_id"])
-            fields = {f: change[f] for f in ("frequency", "vulnerability", "magnitude") if f in change}
+            fields = {
+                f: change[f] for f in ("frequency", "vulnerability", "magnitude") if f in change
+            }
             if not fields:
                 raise AletheiaError("invalid_input", f"change {i}: give at least one new range")
             spec = _parse(RiskSpec, risk.spec.model_dump() | fields, f"change {i}")
@@ -1080,25 +1138,35 @@ class Service:
             risk.evidence = [ev for ev in risk.evidence if ev.factor not in fields]
         elif kind == "add_evidence":
             risk = self._risk(after, principal, change["risk_id"])
-            inference.update(inference.current_beliefs(risk), change["factor"], change["observations"])
+            inference.update(
+                inference.current_beliefs(risk), change["factor"], change["observations"]
+            )
             risk.evidence.append(
-                Evidence(id=f"hypothetical_{i}", factor=change["factor"],
-                         observations=change["observations"], summary="hypothetical",
-                         submitted_by=principal.id, recorded_at=self.store.clock())
+                Evidence(
+                    id=f"hypothetical_{i}",
+                    factor=change["factor"],
+                    observations=change["observations"],
+                    summary="hypothetical",
+                    submitted_by=principal.id,
+                    recorded_at=self.store.clock(),
+                )
             )
         elif kind == "move_risk":
             risk = self._risk(after, principal, change["risk_id"])
             target = self._scope(after, principal, change["to"])
             if risk.spec.apportionment is not None:
                 raise AletheiaError(
-                    "invalid_input", f"change {i}: an apportioned risk cannot be moved in a what-if yet"
+                    "invalid_input",
+                    f"change {i}: an apportioned risk cannot be moved in a what-if yet",
                 )
             risk.spec = risk.spec.model_copy(update={"scope_id": target.id})
         elif kind == "move_budget":
             src = self._scope(after, principal, change["from"])
             dst = self._scope(after, principal, change["to"])
             if src.parent_id != dst.parent_id or src.parent_id is None:
-                raise AletheiaError("invalid_input", f"change {i}: budget moves between sibling scopes")
+                raise AletheiaError(
+                    "invalid_input", f"change {i}: budget moves between sibling scopes"
+                )
             if src.id not in after.budgets or dst.id not in after.budgets:
                 raise AletheiaError("invalid_input", f"change {i}: both scopes need a budget")
             for name in ("eal", "tail"):
@@ -1106,11 +1174,15 @@ class Service:
                 have = getattr(after.budgets[src.id].limits, name)
                 if amount < 0 or amount > have:
                     raise AletheiaError(
-                        "invalid_input", f"change {i}: {src.name} does not hold that much {name} budget"
+                        "invalid_input",
+                        f"change {i}: {src.name} does not hold that much {name} budget",
                     )
                 setattr(after.budgets[src.id].limits, name, have - amount)
-                setattr(after.budgets[dst.id].limits, name,
-                        getattr(after.budgets[dst.id].limits, name) + amount)
+                setattr(
+                    after.budgets[dst.id].limits,
+                    name,
+                    getattr(after.budgets[dst.id].limits, name) + amount,
+                )
             problems = exp.check_allocations(after, {src.id, dst.id})
             if problems:
                 raise AletheiaError("invalid_input", f"change {i}: " + "; ".join(problems))
