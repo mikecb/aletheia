@@ -59,5 +59,9 @@ createdb aletheia_test
 ALETHEIA_TEST_DATABASE_URL=postgresql://localhost/aletheia_test uv run pytest
 ```
 
+On a Debian or Ubuntu machine with PostgreSQL installed as a service,
+`scripts/dev-db.sh` starts it and creates both databases with the default
+credentials the code and tests expect, so no variables need setting.
+
 Without a test database the Postgres tests are skipped and the rest run in
 memory. Set `ALETHEIA_REQUIRE_POSTGRES=1` to make a missing database an error.
