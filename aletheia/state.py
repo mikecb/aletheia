@@ -16,6 +16,7 @@ from .model import (
     Beliefs,
     Breach,
     Budget,
+    Control,
     Decision,
     Draft,
     Driver,
@@ -46,6 +47,7 @@ class RegisterState(Model):
     jobs: dict[str, Job] = {}
     losses: dict[str, LossEvent] = {}
     decisions: dict[str, Decision] = {}
+    controls: dict[str, Control] = {}
     # The latest scoring of sources against outcomes (see calibration.py).
     calibration: dict[str, Any] | None = None
     # "<scope id>|<limit>" -> when the limit was first seen exceeded
@@ -87,6 +89,19 @@ class RegisterState(Model):
     def active_risks(self) -> list[Risk]:
         return [r for r in self.risks.values() if r.status == "active"]
 
+    def controls_on(self, risk_id: str) -> tuple[Control, ...]:
+        """The working controls recorded on a risk, in a fixed order."""
+        return tuple(
+            sorted(
+                (
+                    c
+                    for c in self.controls.values()
+                    if c.risk_id == risk_id and c.status == "active"
+                ),
+                key=lambda c: c.id,
+            )
+        )
+
     def active_breaches(self) -> list[Breach]:
         return [b for b in self.breaches.values() if b.status != "closed"]
 
@@ -106,6 +121,9 @@ def apply(state: RegisterState, entry: Entry) -> None:
         case "driver_set":
             driver = Driver(**p["driver"])
             state.drivers[driver.id] = driver
+        case "control_tested":
+            for ev in p["evidence"]:
+                state.controls[p["control_id"]].evidence.append(Evidence(**ev))
         case "driver_evidence_applied":
             for ev in p["evidence"]:
                 state.drivers[p["driver_id"]].evidence.append(Evidence(**ev))
@@ -117,7 +135,16 @@ def apply(state: RegisterState, entry: Entry) -> None:
             proposal.status = p["status"]
             proposal.decided_by = entry.principal
             proposal.decision_rationale = entry.rationale
-            if p["status"] == "accepted" and proposal.kind == "driver_evidence":
+            if p["status"] == "accepted" and proposal.kind == "control":
+                control = Control(**p["control"])
+                state.controls[control.id] = control
+            elif p["status"] == "accepted" and proposal.kind == "risk_change":
+                risk = state.risks[p["risk_id"]]
+                if p.get("retire"):
+                    risk.status, risk.retired_at = "retired", entry.recorded_at
+                else:
+                    risk.spec = RiskSpec(**p["spec"])
+            elif p["status"] == "accepted" and proposal.kind == "driver_evidence":
                 for ev in p["evidence"]:
                     state.drivers[p["driver_id"]].evidence.append(Evidence(**ev))
             elif p["status"] == "accepted" and proposal.kind == "estimate":
@@ -173,6 +200,11 @@ def apply(state: RegisterState, entry: Entry) -> None:
             for risk_id in p.get("retired", []):
                 state.risks[risk_id].status = "retired"
                 state.risks[risk_id].retired_at = entry.recorded_at
+            for raw in p.get("controls", []):
+                control = Control(**raw)
+                state.controls[control.id] = control
+            for control_id in p.get("controls_removed", []):
+                state.controls[control_id].status = "removed"
             for change in p.get("restated", []):
                 risk = state.risks[change["risk_id"]]
                 risk.spec = RiskSpec(**change["spec"])

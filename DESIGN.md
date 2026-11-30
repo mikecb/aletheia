@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.11 · 2026-11-30
+Status: draft v0.12 · 2026-11-30
 
 ## 1. Summary
 
@@ -130,10 +130,27 @@ Each factor is a distribution, not a point. Estimators give a calibrated range
 distribution to it, which serves as the prior (5.2). An estimate may be given at any level of the tree: frequency
 directly where loss data exists, or the deeper factors where it does not.
 
-Controls act on named factors: a preventive control lowers vulnerability, a
-detective or responsive control lowers magnitude. A control's effect is itself
-an estimate with evidence, so a control that has stopped working shows up as
-rising exposure.
+Controls act on named factors: a preventive control lowers frequency or
+vulnerability, a detective or responsive control lowers magnitude. A control's
+effect is itself an estimate with evidence, so a control that has stopped
+working shows up as rising exposure.
+
+A control carries two beliefs: how much of its factor it removes when it
+works, and how reliably it works. Tests of the control update the second. In
+each simulated year the control either works or does not.
+
+- A control that is **new** lowers the risk from the day its owner accepts it.
+- A control that was **already in place** when the risk was estimated is in
+  the estimate already. Recording it changes nothing until its reliability
+  moves away from where it started; then exposure rises or falls with it.
+- Observations are made with controls in place, so they are scaled before they
+  update the risk itself: a quiet year behind a control that halves the rate
+  is worth half a year of evidence about the rate, and a loss that got through
+  a control on its size was a larger loss without it.
+- A stated reliability counts for at most 20 tests, so that real test results
+  soon outweigh a confident claim.
+- Recording, changing, or removing a control goes to the risk's owner. Test
+  results are observations and apply at once.
 
 Non-financial harm that the company is willing to price (most reputational and
 regulatory harm) is translated to money through secondary loss. Harm it will

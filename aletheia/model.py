@@ -95,6 +95,10 @@ class Evidence(Model):
     likelihood_ratio: float | None = None
     threshold: float | None = None
     weight: float = 1.0
+    # What the observation was scaled by to describe the risk without its
+    # recorded controls: a quiet year behind a control that halves the rate is
+    # worth half a year of evidence about the rate itself.
+    scale: float = 1.0
     reasoning: str = ""
     auto_applied: bool = False
     job_id: str | None = None
@@ -149,6 +153,36 @@ class Driver(Model):
         if self.range is not None and not (0 <= self.range.low and self.range.high <= 1):
             raise ValueError("a driver's range is a probability between 0 and 1")
         return self
+
+
+class Control(Model):
+    """Something that reduces one factor of a risk. It has two beliefs: how
+    much it reduces the factor when it works, and how reliably it works.
+    Tests of the control update the second, so a control that has stopped
+    working shows up as rising exposure."""
+
+    id: str
+    risk_id: str
+    name: str
+    description: str = ""
+    factor: Literal["frequency", "vulnerability", "magnitude"]
+    # The share of the factor it removes when working, between 0 and 1.
+    reduction_range: Range
+    reduction: BetaBelief
+    # The probability it works in a given year.
+    reliability_range: Range
+    reliability: BetaBelief
+    # Tests of the control: observations {tests, failures}.
+    evidence: list[Evidence] = []
+    # True for a control already in place when the risk was estimated: its
+    # effect is in the estimate, so it is measured against its own baseline
+    # and recording it changes nothing until its reliability moves. False for
+    # a control that is new: it lowers the risk from the day it is recorded.
+    included_in_estimate: bool = False
+    baseline: float = 0.0  # expected reduction x reliability when recorded
+    status: Literal["active", "removed"] = "active"
+    created_by: str
+    created_at: datetime
 
 
 class DriverLink(Model):
@@ -258,7 +292,15 @@ class Budget(Model):
 
 class Proposal(Model):
     id: str
-    kind: Literal["new_risk", "evidence", "estimate", "withdrawal", "driver_evidence"]
+    kind: Literal[
+        "new_risk",
+        "evidence",
+        "estimate",
+        "withdrawal",
+        "driver_evidence",
+        "control",
+        "risk_change",
+    ]
     scope_id: str
     spec: RiskSpec | None = None
     evidence: list[Evidence] = []
@@ -266,6 +308,10 @@ class Proposal(Model):
     ranges: dict[str, Range] = {}
     evidence_id: str | None = None
     driver_id: str | None = None
+    # For a control: the control as it would be, and whether it is being removed.
+    control: dict[str, Any] | None = None
+    # For a change to a risk: the fields to change, or retire.
+    change: dict[str, Any] | None = None
     reason: str = ""
     proposed_by: str
     rationale: str
@@ -474,6 +520,7 @@ EntryType = Literal[
     "decision_decided",
     "decision_outcome_recorded",
     "driver_evidence_applied",
+    "control_tested",
 ]
 
 

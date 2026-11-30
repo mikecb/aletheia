@@ -133,7 +133,8 @@ def test_an_agent_sees_its_jobs_scope_and_nothing_else(company):
     assert {r["title"] for r in job["risks"]} == {"Regional outage", "Supplier compromise"}
     assert job["signals"][0]["untrusted_body"].startswith("Exploited in the wild")
     assert (
-        job["you_may_write_with"] == ["submit_driver_evidence", "submit_evidence"]
+        job["you_may_write_with"]
+        == ["propose_risk_change", "record_control", "submit_driver_evidence", "submit_evidence"]
         and job["finish_with"] == "complete_job"
     )
 
@@ -318,7 +319,7 @@ def test_an_agent_is_offered_only_its_roles_tools(company):
         assert hidden not in names(updater) | names(finder)
     person_tools = names(Principal(id="pat"))
     assert "get_job" not in person_tools and "complete_job" not in person_tools
-    assert len(person_tools) == 32
+    assert len(person_tools) == 34
 
 
 # --- running jobs -----------------------------------------------------------

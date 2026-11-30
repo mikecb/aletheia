@@ -16,7 +16,7 @@ import numpy as np
 from scipy import stats
 
 from . import inference
-from .model import AletheiaError, Beliefs, Driver, DriverLink, Settings
+from .model import AletheiaError, Beliefs, Control, Driver, DriverLink, Settings
 
 MAX_EVENTS_PER_TRIAL = 5_000
 
@@ -82,6 +82,7 @@ def simulate_risk(
     links: list[DriverLink],
     driver_on: dict[str, np.ndarray],
     settings: Settings,
+    controls: tuple[Control, ...] = (),
 ) -> RiskTrials:
     """Simulate one risk. Parameters are drawn from current belief in every
     trial, so uncertainty about the risk is part of its loss distribution.
@@ -97,6 +98,15 @@ def simulate_risk(
         rate = rate * stats.beta.ppf(_uniform(settings, "risk", risk_id, "vuln"), v.a, v.b)
     for link in links:
         rate = rate * np.where(driver_on[link.driver_id], link.frequency_multiplier, 1.0)
+    cost_factor = np.ones(n)
+    for control in controls:
+        multiplier = _control_multiplier(control, settings)
+        if control.factor == "magnitude":
+            cost_factor = cost_factor * multiplier
+        else:
+            # Losses happen at rate x vulnerability, so a control on either
+            # scales the same product.
+            rate = rate * multiplier
     events = stats.poisson.ppf(_uniform(settings, "risk", risk_id, "count"), rate)
     events = np.nan_to_num(events, nan=0.0).astype(np.int32)
 
@@ -119,7 +129,22 @@ def simulate_risk(
     for k in range(most):
         z = _stream(settings, "risk", risk_id, "size", str(k)).standard_normal(n)
         loss += np.where(events > k, np.exp(centre + sigma * z), 0.0)
-    return RiskTrials(events=events, loss=loss)
+    return RiskTrials(events=events, loss=loss * cost_factor)
+
+
+def _control_multiplier(control: Control, settings: Settings) -> np.ndarray:
+    """What a control multiplies its factor by in each trial. Its reduction
+    and its reliability are drawn from their beliefs, and in each simulated
+    year it either works or does not."""
+    r, w = control.reduction, inference.control_reliability(control)
+    reduction = stats.beta.ppf(_uniform(settings, "control", control.id, "reduction"), r.a, r.b)
+    reliability = stats.beta.ppf(_uniform(settings, "control", control.id, "reliability"), w.a, w.b)
+    works = _uniform(settings, "control", control.id, "works") < reliability
+    multiplier = 1 - reduction * works
+    if control.included_in_estimate:
+        # Already in the risk's estimate: only departures from its baseline count.
+        multiplier = multiplier / (1 - control.baseline)
+    return multiplier
 
 
 def cache_key(
@@ -128,6 +153,7 @@ def cache_key(
     links: list[DriverLink],
     drivers: dict[str, Driver],
     settings: Settings,
+    controls: tuple[Control, ...] = (),
 ) -> str:
     """Identifies a risk's trial vector by everything that determines it."""
     doc = {
@@ -139,6 +165,18 @@ def cache_key(
         "seed": settings.master_seed,
         "trials": settings.trials,
     }
+    if controls:
+        doc["controls"] = [
+            [
+                c.id,
+                c.factor,
+                c.reduction.model_dump(),
+                inference.control_reliability(c).model_dump(),
+                c.included_in_estimate,
+                c.baseline,
+            ]
+            for c in controls
+        ]
     return hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()
 
 
