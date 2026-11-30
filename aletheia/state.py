@@ -25,6 +25,7 @@ from .model import (
     Job,
     LossEvent,
     Model,
+    Notification,
     Proposal,
     Risk,
     RiskSpec,
@@ -48,6 +49,9 @@ class RegisterState(Model):
     losses: dict[str, LossEvent] = {}
     decisions: dict[str, Decision] = {}
     controls: dict[str, Control] = {}
+    notifications: dict[str, Notification] = {}
+    # "<scope id>|<limit>" for each limit whose owner has been warned.
+    warned: list[str] = []
     # The latest scoring of sources against outcomes (see calibration.py).
     calibration: dict[str, Any] | None = None
     # "<scope id>|<limit>" -> when the limit was first seen exceeded
@@ -121,6 +125,23 @@ def apply(state: RegisterState, entry: Entry) -> None:
         case "driver_set":
             driver = Driver(**p["driver"])
             state.drivers[driver.id] = driver
+        case "limit_warning":
+            key = f"{p['scope_id']}|{p['limit']}"
+            if key not in state.warned:
+                state.warned.append(key)
+        case "limit_warning_cleared":
+            key = f"{p['scope_id']}|{p['limit']}"
+            if key in state.warned:
+                state.warned.remove(key)
+        case "notification_queued":
+            note = Notification(**p["notification"])
+            state.notifications[note.id] = note
+        case "notification_delivered":
+            note = state.notifications[p["notification_id"]]
+            note.attempts += 1
+            note.status, note.last_error = p["status"], p.get("error")
+            if p["status"] == "sent":
+                note.sent_at = entry.recorded_at
         case "control_tested":
             for ev in p["evidence"]:
                 state.controls[p["control_id"]].evidence.append(Evidence(**ev))

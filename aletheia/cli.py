@@ -106,6 +106,11 @@ def main(argv: list[str] | None = None) -> None:
         p.add_argument("--as", dest="who", required=True)
     sub.add_parser("calibrate", help="score every source against outcomes (run monthly)")
 
+    p = sub.add_parser("notifications", help="what you have been told")
+    p.add_argument("--as", dest="who", required=True)
+    p.add_argument("--status", choices=["queued", "sent", "failed"])
+    sub.add_parser("deliver", help="post waiting notifications to their webhooks")
+
     sub.add_parser("tick", help="apply the passage of time: breaches and quiet periods")
     p = sub.add_parser("worker", help="run tick repeatedly")
     p.add_argument("--interval", type=float, default=300.0, help="seconds between ticks")
@@ -207,15 +212,19 @@ def _run(args, service: Service, store: PostgresStore):
             return service.decide_loss(person(), args.event_id, "reject")
         case "calibrate":
             return service.calibrate()
+        case "notifications":
+            return service.list_notifications(person(), args.status)
+        case "deliver":
+            return service.deliver()
         case "tick":
             return service.tick()
         case "worker":
             import time
 
             while True:
-                changes = service.tick()["changes"]
-                if changes:
-                    print(json.dumps({"changes": changes}), flush=True)
+                done = service.tick() | service.deliver()
+                if any(done.values()):
+                    print(json.dumps(done), flush=True)
                 time.sleep(args.interval)
         case "serve":
             from .tools import build_server, principal_from_env

@@ -49,9 +49,12 @@ Phases 1 to 4 are built.
   them, with budget following the risks and open breaches passing to the new
   owner.
 
-Not built yet: the briefing agent and notifications, the Claude API and
-Managed Agents runners, sign-in through the company identity provider, and
-the web view. Until the web view exists, a
+- **Notifications:** people are told when something needs them, through an
+  outbox delivered to a webhook, and a briefing agent explains each breach to
+  its owner.
+
+Not built yet: the Claude API and Managed Agents runners, sign-in through the
+company identity provider, and the web view. Until the web view exists, a
 person commits human-only actions from the command line.
 
 ## Run it
@@ -85,8 +88,14 @@ uv run aletheia approve <draft_id> --as alice
 ```
 
 Deadlines only move when the engine is told that time has passed. Run
-`uv run aletheia worker` alongside the server (or `uv run aletheia tick` from a
-scheduler) so that breaches are confirmed, escalated, and reopened on time.
+`uv run aletheia worker` alongside the server (or `uv run aletheia tick` and
+`uv run aletheia deliver` from a scheduler) so that breaches are confirmed,
+escalated, and reopened on time, and people are told.
+
+Notifications are posted as JSON to a webhook. Set `ALETHEIA_WEBHOOK_URL` for a
+default (a Slack incoming-webhook URL works as it is), and optionally
+`ALETHEIA_WEBHOOKS` to the path of a JSON file mapping a person to their own
+URL. `uv run aletheia notifications --as alice` shows what you have been told.
 
 `uv run aletheia verify` checks the register against a replay of the ledger.
 

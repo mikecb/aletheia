@@ -677,4 +677,6 @@ def test_the_whole_breach_history_replays_from_the_ledger(company):
         "breach_opened",
         "breach_changed",
         "quiet_period_applied",
+        "limit_warning",
+        "notification_queued",
     }

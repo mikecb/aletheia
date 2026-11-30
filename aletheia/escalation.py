@@ -84,6 +84,18 @@ def evaluate(state: RegisterState, trials: exp.Trials, now: datetime) -> list[Ch
             if breach is not None:
                 out.extend(_progress(state, breach, measure, value, now))
                 continue
+            # The owner is told once when a limit passes its warning level,
+            # and can be told again only after it has dropped back below.
+            warning = value > 0 and measure >= state.settings.warning_level * value
+            if warning and key not in state.warned:
+                out.append(
+                    (
+                        "limit_warning",
+                        {"scope_id": scope_id, "limit": limit, "measure": measure, "value": value},
+                    )
+                )
+            elif not warning and key in state.warned:
+                out.append(("limit_warning_cleared", {"scope_id": scope_id, "limit": limit}))
             since = state.watches.get(key)
             if exceeds(measure, value):
                 if is_intangible(limit) or (since is not None and now - since >= confirmation):
@@ -106,6 +118,10 @@ def evaluate(state: RegisterState, trials: exp.Trials, now: datetime) -> list[Ch
         if key not in seen:
             scope_id, limit = key.split("|", 1)
             out.append(("breach_observation_cleared", {"scope_id": scope_id, "limit": limit}))
+    for key in state.warned:
+        if key not in seen:
+            scope_id, limit = key.split("|", 1)
+            out.append(("limit_warning_cleared", {"scope_id": scope_id, "limit": limit}))
     return out
 
 

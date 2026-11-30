@@ -1,6 +1,6 @@
 # Aletheia — Tool Interface
 
-Status: draft v0.9 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.10 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
 [STACK.md](STACK.md)
 
 The tool interface is how every agent, a person's or the platform's, works with
@@ -16,7 +16,10 @@ or merge a scope, change an owner, move a risk), `get_approval`, `what_if`, `lis
 `withdraw_evidence`, `get_job`, `complete_job`, `list_jobs`,
 `report_loss_event`, `get_calibration`, `challenge_estimate`,
 `record_control`, `propose_risk_change`, the five decision tools in 2.8, and
-the two world-model tools in 2.9. Still to come: `post_briefing`. A person
+the two world-model tools in 2.9, and `post_briefing`. Notifications are
+delivered by `aletheia deliver` (or the worker) to the webhook in
+`ALETHEIA_WEBHOOK_URL`, or per person from the JSON file named by
+`ALETHEIA_WEBHOOKS`. A person
 confirms a reported loss with `aletheia confirm-loss <event_id>`. Two of these
 were added to the catalogue in phase 3: `withdraw_evidence` (2.4) and
 `list_jobs` (2.7). The rest arrive with
@@ -148,7 +151,7 @@ view after signing in.
 |---|---|---|
 | `get_job` | Job | The agent's assignment: role, question, scope, the risks and evidence in its bounded context, and its deadline. |
 | `complete_job` | Job | Closes the job with a summary, what was examined, what was found, and stated confidence. Required even when nothing was proposed. |
-| `post_briefing` | Job | Sends an explanation or notification to a named person through their configured channel, with links to the items concerned. |
+| `post_briefing` | Job | A briefing agent's explanation to a person concerned with its job (the scope's owner, an owner above, or whoever holds its breach), with links to the items concerned. Recorded in the outbox and delivered to that person's webhook. |
 | `list_jobs` | Read | Platform agent runs: role, scope, status, the agent's report, and the ledger entries written under each. For the risk function and audit. |
 
 ### 2.8 Decisions
@@ -323,7 +326,7 @@ the scope's position in the tree.
 | Discovery agent | job context | `propose_risk`, `search_register` | no | no | yes |
 | Update agent | job context | `submit_evidence`, `record_control`, `propose_risk_change` | no | no | yes |
 | Calibration agent | job context | `report_loss_event`, `challenge_estimate` | no | no | yes |
-| Briefing agent | job context | no | no | no | yes |
+| Briefing agent | job context, breaches, explain_change | `post_briefing` | no | no | yes |
 
 Anyone in the company may report a loss event or propose a risk for a scope
 they can see; it reaches the owner as a proposal.
@@ -349,4 +352,4 @@ sees it in `list_my_actions`, calls `draft_acceptance` or
 - Changing thresholds, harm classes, drivers, and reference classes. These
   belong to the risk function and are edited through the web view for now.
 - Subscriptions. Agents poll `list_my_actions`; people are told by
-  `post_briefing`.
+  notifications delivered to their webhook.

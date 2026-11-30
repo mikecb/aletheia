@@ -55,6 +55,7 @@ ALL_TOOLS = {
     "record_decision_outcome",
     "get_job",
     "complete_job",
+    "post_briefing",
     "list_jobs",
     "draft_budget_allocation",
     "draft_scope_change",
@@ -74,11 +75,16 @@ READ_TOOLS = {
     "get_driver",
 }
 JOB_TOOLS = {"get_job", "complete_job"}
+AGENT_ONLY_TOOLS = JOB_TOOLS | {"post_briefing"}
+
+
+# What a role reads beyond the common set.
+ROLE_READS = {"briefing": {"list_breaches", "get_breach", "explain_change"}}
 
 
 def tools_for_role(role: str) -> set[str]:
     """What a platform agent in this role is offered."""
-    return READ_TOOLS | JOB_TOOLS | AGENT_WRITES[role]
+    return READ_TOOLS | JOB_TOOLS | AGENT_WRITES[role] | ROLE_READS.get(role, set())
 
 
 AGENT_INSTRUCTIONS = """\
@@ -562,6 +568,20 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         return call(service.complete_job, summary, examined, findings, confidence, idempotency_key)
 
     @server.tool()
+    def post_briefing(
+        to: str,
+        subject: str,
+        body: str,
+        idempotency_key: str,
+        links: list[dict[str, str]] | None = None,
+    ) -> dict:
+        """Send an explanation to a person concerned with your job: the owner
+        of its scope, an owner above, or whoever holds its breach (get_job
+        lists them under may_brief). `links` are [{type, id}] for the breach,
+        risks or proposals it is about. Platform agents only."""
+        return call(service.post_briefing, to, subject, body, idempotency_key, links)
+
+    @server.tool()
     def list_jobs(
         status: Literal["queued", "running", "completed", "failed"] | None = None,
     ) -> dict:
@@ -682,7 +702,7 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         for name in ALL_TOOLS - tools_for_role(principal.role):
             server.remove_tool(name)
     else:
-        for name in JOB_TOOLS:
+        for name in AGENT_ONLY_TOOLS:
             server.remove_tool(name)
     return server
 

@@ -26,6 +26,7 @@ def utcnow() -> datetime:
 
 class Transaction(Protocol):
     state: RegisterState
+    appended: list[Entry]
 
     def append(self, entry: Entry) -> Entry: ...
 
@@ -65,6 +66,7 @@ class _MemoryTx:
         self._store = store
         self.state = store._state.model_copy(deep=True)
         self.pending: list[Entry] = []
+        self.appended = self.pending  # every entry written in this transaction
 
     def append(self, entry: Entry) -> Entry:
         entry = entry.model_copy(update={"seq": len(self._store._entries) + len(self.pending) + 1})
@@ -153,6 +155,7 @@ class _PostgresTx:
         self.state = state
         self.last_seq = 0
         self.dirty = False
+        self.appended: list[Entry] = []
 
     def append(self, entry: Entry) -> Entry:
         self._cur.execute(
@@ -172,6 +175,7 @@ class _PostgresTx:
         entry = entry.model_copy(update={"seq": self._cur.fetchone()[0]})
         apply(self.state, entry)
         self.last_seq, self.dirty = entry.seq, True
+        self.appended.append(entry)
         return entry
 
 
