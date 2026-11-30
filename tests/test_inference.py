@@ -72,7 +72,7 @@ def test_observed_costs_pull_the_magnitude_and_narrow_it():
     "factor,obs",
     [
         ("frequency", {"events": -1, "years": 1}),
-        ("frequency", {"events": 1, "years": 0}),
+        ("frequency", {"events": 0, "years": 0}),
         ("frequency", {"events": 1.5, "years": 1}),
         ("frequency", {"events": 1}),
         ("vulnerability", {"trials": 3, "losses": 4}),

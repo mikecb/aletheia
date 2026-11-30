@@ -80,12 +80,22 @@ def fit_lognormal(r: Range, prior_weight: float) -> LogNormalBelief:
     return LogNormalBelief(mu=mu, tau2=sigma2 / prior_weight, sigma2=sigma2)
 
 
-def priors_from_spec(spec: RiskSpec, settings: Settings) -> Beliefs:
+def priors_from_spec(spec: RiskSpec, settings: Settings, range_factor: float = 1.0) -> Beliefs:
+    """Priors fitted to a risk's stated ranges. `range_factor` below 1 widens
+    them: a source whose ranges have contained the outcome less often than
+    claimed has its stated confidence scaled down by that factor, so the same
+    low and high describe a wider distribution."""
+
+    def widened(r: Range) -> Range:
+        if range_factor >= 1:
+            return r
+        return r.model_copy(update={"confidence": r.confidence * range_factor})
+
     return Beliefs(
-        frequency=fit_gamma(spec.frequency),
-        vulnerability=fit_beta(spec.vulnerability) if spec.vulnerability else None,
+        frequency=fit_gamma(widened(spec.frequency)),
+        vulnerability=fit_beta(widened(spec.vulnerability)) if spec.vulnerability else None,
         magnitude=(
-            fit_lognormal(spec.magnitude, settings.magnitude_prior_weight)
+            fit_lognormal(widened(spec.magnitude), settings.magnitude_prior_weight)
             if spec.magnitude
             else None
         ),
@@ -105,8 +115,10 @@ def check_observations(beliefs: Beliefs, factor: str, obs: dict, whole: bool = T
     is worth may be fractional."""
     if factor == "frequency":
         events, years = obs.get("events"), obs.get("years")
-        if set(obs) != {"events", "years"} or not _nonneg(events) or not _pos(years):
-            raise _bad("frequency observations are {events >= 0, years > 0}")
+        if set(obs) != {"events", "years"} or not _nonneg(events) or not _nonneg(years):
+            raise _bad("frequency observations are {events >= 0, years >= 0}")
+        if events == 0 and years == 0:
+            raise _bad("frequency observations need some events or some time")
         if whole and float(events) != int(events):
             raise _bad("events must be a whole number")
     elif factor == "vulnerability":

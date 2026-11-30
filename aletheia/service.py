@@ -14,7 +14,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from . import escalation, inference
+from . import calibration, escalation, inference
 from . import exposure as exp
 from .model import (
     HARM_CLASSES,
@@ -26,6 +26,7 @@ from .model import (
     Evidence,
     Job,
     Limits,
+    LossEvent,
     Principal,
     Proposal,
     Risk,
@@ -44,6 +45,7 @@ ROLES = ("risk_function", "audit")
 AGENT_WRITES = {
     "discovery": {"propose_risk"},
     "update": {"submit_evidence"},
+    "calibration": {"challenge_estimate", "report_loss_event"},
 }
 CONNECTOR = "aletheia:connector"
 SCHEDULER = "aletheia:scheduler"
@@ -212,7 +214,43 @@ class Service:
         """Apply the passage of time: confirm breaches, escalate missed
         deadlines, expire acceptances. Run on a timer."""
         with self.store.transaction() as tx:
-            return {"changes": self._evaluate(tx)}
+            quiet = self._accrue(tx)
+            return {"changes": self._evaluate(tx), "quiet_periods": quiet}
+
+    def _accrue(self, tx: Transaction) -> int:
+        """Count time without a recorded loss as evidence (DESIGN 5.2). Each
+        risk's frequency is updated with zero events over the period since it
+        was last counted. Losses are added separately when confirmed, so the
+        two together are the full record."""
+        now = self.store.clock()
+        step = timedelta(days=tx.state.settings.quiet_period_days)
+        count = 0
+        for risk in tx.state.active_risks():
+            since = risk.clock_at or risk.created_at
+            if now - since < step:
+                continue
+            years = (now - since).total_seconds() / calibration.YEAR
+            evidence = Evidence(
+                id=_new("ev"),
+                factor="frequency",
+                observations={"events": 0, "years": years},
+                summary="No loss recorded in this period.",
+                source_ref=f"clock:{now.date().isoformat()}",
+                submitted_by=escalation.ENGINE,
+                recorded_at=now,
+            )
+            self._system(
+                tx,
+                escalation.ENGINE,
+                "quiet_period_applied",
+                {
+                    "risk_id": risk.id,
+                    "until": now.isoformat(),
+                    "evidence": evidence.model_dump(mode="json"),
+                },
+            )
+            count += 1
+        return count
 
     # --- administration (people only) ----------------------------------------
 
@@ -325,6 +363,18 @@ class Service:
                         "since": draft.created_at.isoformat(),
                     }
                 )
+        for event in state.losses.values():
+            if event.status == "pending" and self._may_decide_loss(
+                state, principal, event.scope_id
+            ):
+                items.append(
+                    {
+                        "type": "confirm_loss_event",
+                        "how": "A person confirms or rejects it on the approval surface.",
+                        "since": event.recorded_at.isoformat(),
+                        **self._loss_view(state, event),
+                    }
+                )
         for b in state.active_breaches():
             scope = state.scopes[b.scope_id]
             base = {
@@ -362,7 +412,12 @@ class Service:
     def _proposal_title(state: RegisterState, prop: Proposal) -> str:
         if prop.kind == "new_risk":
             return prop.spec.title
-        return f"Evidence on: {state.risks[prop.risk_id].spec.title}"
+        title = state.risks[prop.risk_id].spec.title
+        return {
+            "evidence": f"Evidence on: {title}",
+            "estimate": f"Challenge to the estimate of: {title}",
+            "withdrawal": f"Challenge to a judgement on: {title}",
+        }[prop.kind]
 
     def _proposal_view(self, state: RegisterState, prop: Proposal) -> dict:
         out = {
@@ -373,6 +428,14 @@ class Service:
             "proposed_by": prop.proposed_by,
             "untrusted_rationale": prop.rationale,
         }
+        if prop.kind == "estimate":
+            out |= {
+                "risk_id": prop.risk_id,
+                "why": prop.reason,
+                "restated_ranges": {f: r.model_dump() for f, r in prop.ranges.items()},
+            }
+        if prop.kind == "withdrawal":
+            out |= {"risk_id": prop.risk_id, "why": prop.reason, "evidence_id": prop.evidence_id}
         if prop.kind == "evidence":
             out |= {
                 "risk_id": prop.risk_id,
@@ -613,6 +676,7 @@ class Service:
             "probability_of_any_event": _p((own.events > 0).mean()),
             "as_of": when.isoformat() if when else None,
             "created_at": risk.created_at.isoformat(),
+            "calibration": self._risk_calibration(state, risk),
         }
         if own.loss is not None:
             from . import simulation
@@ -622,6 +686,21 @@ class Service:
                 "tail": _money(simulation.tail_loss(own.loss, state.settings)),
             }
         return out
+
+    @staticmethod
+    def _risk_calibration(state: RegisterState, risk: Risk) -> dict:
+        """How far this risk's starting estimate can be trusted, from its
+        source's record and from what has happened to the risk itself."""
+        source = calibration.source_of(risk.estimated_by) if risk.estimated_by else None
+        cal = state.calibration
+        return {
+            "estimated_by": source,
+            "confidence_given_to_that_sources_ranges": (
+                round(calibration.range_factor(cal, source), 3) if source else None
+            ),
+            "flags": [f["reason"] for f in (cal or {}).get("flags", []) if f["risk_id"] == risk.id],
+            "scored_as_of": cal["as_of"] if cal else None,
+        }
 
     def get_estimate_history(self, principal: Principal, risk_id: str, factor: str) -> dict:
         state = self.store.read()
@@ -798,6 +877,8 @@ class Service:
                 return result
             if proposal.kind == "evidence":
                 return self._accept_evidence(state, principal, proposal, amendments, record)
+            if proposal.kind in ("estimate", "withdrawal"):
+                return self._accept_challenge(state, proposal, amendments, record)
             spec = proposal.spec
             if amendments:
                 if "scope_id" in amendments and amendments["scope_id"] != spec.scope_id:
@@ -806,13 +887,17 @@ class Service:
                     )
                 spec = _parse(RiskSpec, spec.model_dump() | amendments, "amendments")
                 self._check_spec(state, principal, spec)
-            priors = inference.priors_from_spec(spec, state.settings)
+            # Ranges from a source that has been overconfident are widened.
+            estimator = principal.id if amendments else proposal.proposed_by
+            factor = calibration.range_factor(state.calibration, calibration.source_of(estimator))
+            priors = inference.priors_from_spec(spec, state.settings, factor)
             risk_id = _new("risk")
             result = {
                 "proposal_id": proposal.id,
                 "status": "accepted",
                 "risk_id": risk_id,
                 "amended": bool(amendments),
+                "ranges_widened_by_calibration": factor < 1,
             }
             record(
                 "proposal_decided",
@@ -822,6 +907,7 @@ class Service:
                     "risk_id": risk_id,
                     "spec": spec.model_dump(),
                     "priors": priors.model_dump(),
+                    "range_factor": factor,
                 },
                 result,
             )
@@ -879,7 +965,15 @@ class Service:
     # --- evidence ------------------------------------------------------------
 
     def _parse_effects(
-        self, principal: Principal, kind: str, effects, summary, source: dict, confidence, now
+        self,
+        principal: Principal,
+        kind: str,
+        effects,
+        summary,
+        source: dict,
+        confidence,
+        now,
+        source_weight: float = 1.0,
     ) -> list[Evidence]:
         if kind not in ("observed", "judged"):
             raise AletheiaError("invalid_input", "kind is observed or judged")
@@ -892,8 +986,9 @@ class Service:
                     "invalid_input",
                     "judged evidence needs your confidence in the judgement, above 0 and at most 1",
                 )
-            # Scaled by the source's calibration record once that exists.
-            weight = float(confidence)
+            # How far a judgement moves the estimate: the caller's confidence,
+            # scaled by how its source's past judgements have turned out.
+            weight = max(1e-6, float(confidence) * source_weight)
         out = []
         for effect in effects:
             if not isinstance(effect, dict) or "factor" not in effect:
@@ -1031,7 +1126,14 @@ class Service:
             self._check_source(risk, source.get("ref"), source.get("derived_from"))
             now = self.store.clock()
             recorded = self._parse_effects(
-                principal, kind, effects, summary, source, confidence, now
+                principal,
+                kind,
+                effects,
+                summary,
+                source,
+                confidence,
+                now,
+                calibration.judged_weight(state.calibration, calibration.source_of(principal.id)),
             )
             beliefs = inference.current_beliefs(risk)
             for ev in recorded:
@@ -1742,6 +1844,12 @@ class Service:
                 cause, what = "new_information", "evidence recorded"
             elif entry.type == "driver_set":
                 cause, what = "outside_changes", f"driver revised: {p['driver']['name']}"
+            elif entry.type == "quiet_period_applied":
+                cause, what = "new_information", "time passed without a loss"
+            elif entry.type in ("loss_reported", "loss_decided") and p.get("evidence"):
+                cause, what = "new_information", "loss or near miss confirmed"
+            elif entry.type == "proposal_decided" and p.get("kind") in ("estimate", "withdrawal"):
+                cause, what = "new_information", "estimate challenged and revised"
             elif entry.type == "evidence_withdrawn":
                 cause, what = "new_information", "evidence withdrawn"
             elif entry.type == "proposal_decided" and "evidence" in p:
@@ -2094,7 +2202,14 @@ class Service:
             stale: dict[str, list[str]] = {}
             for risk in state.active_risks():
                 last = max(
-                    [risk.created_at, *(ev.recorded_at for ev in risk.evidence)]
+                    [
+                        risk.created_at,
+                        *(
+                            ev.recorded_at
+                            for ev in risk.evidence
+                            if ev.submitted_by != escalation.ENGINE
+                        ),
+                    ]
                     + ([reviewed[risk.id]] if risk.id in reviewed else [])
                 )
                 if now - last >= horizon and risk.id not in busy:
@@ -2184,6 +2299,14 @@ class Service:
             "question": job.question,
             "scope": {"scope_id": scope.id, "name": scope.name},
             "risks": risks,
+            "loss_events": [
+                self._loss_view(state, state.losses[eid])
+                for eid in job.loss_event_ids
+                if eid in state.losses
+            ],
+            "flags": [
+                f for f in (state.calibration or {}).get("flags", []) if f["risk_id"] in named
+            ],
             "signals": [
                 {
                     "signal_id": sig.id,
@@ -2230,6 +2353,431 @@ class Service:
             return result
 
         return self._write(principal, idempotency_key, summary or "completed", run, "complete_job")
+
+    # --- losses and calibration ----------------------------------------------
+
+    def _loss_view(self, state: RegisterState, e: LossEvent) -> dict:
+        return {
+            "event_id": e.id,
+            "kind": e.kind,
+            "status": e.status,
+            "scope_id": e.scope_id,
+            "risk_id": e.risk_id,
+            "risk": state.risks[e.risk_id].spec.title if e.risk_id else None,
+            "occurred_at": e.occurred_at.isoformat(),
+            "cost": _money(e.cost) if e.cost else None,
+            "untrusted_summary": e.summary,
+            "reported_by": e.reported_by,
+            "decided_by": e.decided_by,
+        }
+
+    @staticmethod
+    def _loss_evidence(risk: Risk, event: LossEvent, who: str, now: datetime) -> list[Evidence]:
+        """What a confirmed loss or near miss tells each factor of its risk."""
+        split = risk.priors.vulnerability is not None
+        effects: list[tuple[str, dict]] = []
+        if event.kind == "loss" or split:
+            # With a vulnerability factor, frequency counts attempts.
+            effects.append(("frequency", {"events": 1, "years": 0}))
+        if split:
+            effects.append(("vulnerability", {"trials": 1, "losses": int(event.kind == "loss")}))
+        if event.kind == "loss" and event.cost and risk.priors.magnitude is not None:
+            effects.append(("magnitude", {"costs": [event.cost]}))
+        return [
+            Evidence(
+                id=_new("ev"),
+                factor=factor,  # type: ignore[arg-type]
+                observations=obs,
+                summary=event.summary,
+                source_ref=f"loss:{event.id}",
+                submitted_by=who,
+                recorded_at=now,
+            )
+            for factor, obs in effects
+        ]
+
+    def _confirm_effects(self, tx: Transaction, event: LossEvent, who: str) -> dict:
+        """The payload a confirmed event adds to its ledger entry."""
+        if event.risk_id is None:
+            return {}
+        risk = tx.state.risks[event.risk_id]
+        evidence = self._loss_evidence(risk, event, who, self.store.clock())
+        return {"risk_id": risk.id, "evidence": [ev.model_dump(mode="json") for ev in evidence]}
+
+    def _after_confirmation(self, tx: Transaction, event: LossEvent) -> None:
+        if event.risk_id is None:
+            # A loss that matches no risk is a discovery failure: send it to
+            # a discovery agent to work out what was missing.
+            self._create_job(
+                tx,
+                role="discovery",
+                scope_id=event.scope_id,
+                loss_event_ids=[event.id],
+                reason="a loss matched no risk",
+                question="Something happened that no risk in the register covers. Work out "
+                "what risk it reveals and propose it.",
+            )
+
+    def report_loss_event(
+        self,
+        principal: Principal,
+        kind: str,
+        occurred_on: str,
+        summary: str,
+        rationale: str,
+        idempotency_key: str,
+        risk_id: str | None = None,
+        scope_id: str | None = None,
+        cost: float | None = None,
+    ) -> dict:
+        if kind not in ("loss", "near_miss"):
+            raise AletheiaError("invalid_input", "kind is loss or near_miss")
+        if cost is not None and (
+            not isinstance(cost, (int, float)) or isinstance(cost, bool) or cost <= 0
+        ):
+            raise AletheiaError("invalid_input", "cost must be a positive amount")
+        if kind == "near_miss" and cost is not None:
+            raise AletheiaError("invalid_input", "a near miss has no cost; record a loss instead")
+        when = self._when(occurred_on, "occurred_on")
+
+        def run(tx, record):
+            state = tx.state
+            now = self.store.clock()
+            occurred = when
+            if occurred > now and len(str(occurred_on)) == 10 and occurred.date() == now.date():
+                occurred = now  # "today" means up to now, not the end of the day
+            if occurred > now:
+                raise AletheiaError("invalid_input", "occurred_on is in the future")
+            if risk_id is not None:
+                risk = self._risk(state, principal, risk_id)
+                if risk.status != "active":
+                    raise AletheiaError("conflict", "this risk has been retired")
+                if scope_id not in (None, risk.scope_id):
+                    raise AletheiaError("invalid_input", "that risk belongs to another scope")
+                home = risk.scope_id
+            elif scope_id is not None:
+                home = self._scope(state, principal, scope_id).id
+            else:
+                raise AletheiaError(
+                    "invalid_input",
+                    "say which risk this belongs to, or which scope if it matches none",
+                )
+            # A person's own report needs no second person; an agent's does.
+            confirmed = principal.human
+            event = LossEvent(
+                id=_new("loss"),
+                kind=kind,
+                scope_id=home,
+                risk_id=risk_id,
+                occurred_at=occurred,
+                cost=float(cost) if cost is not None else None,
+                summary=summary or "",
+                reported_by=principal.id,
+                status="confirmed" if confirmed else "pending",
+                decided_by=principal.id if confirmed else None,
+                recorded_at=self.store.clock(),
+            )
+            result = {
+                "event_id": event.id,
+                "outcome": "applied" if confirmed else "pending_confirmation",
+                "reason": (
+                    "Reported by a person."
+                    if confirmed
+                    else "A person must confirm it before it updates anything: "
+                    f"aletheia confirm-loss {event.id}"
+                ),
+                "matched_risk": risk_id,
+            }
+            payload = {"event": event.model_dump(mode="json")}
+            if confirmed:
+                payload |= self._confirm_effects(tx, event, principal.id)
+            record("loss_reported", payload, result)
+            if confirmed:
+                self._after_confirmation(tx, event)
+            return result
+
+        return self._write(principal, idempotency_key, rationale, run, "report_loss_event")
+
+    def _may_decide_loss(self, state: RegisterState, principal: Principal, scope_id: str) -> bool:
+        owners = {state.scopes[x].owner for x in (scope_id, *state.ancestors(scope_id))}
+        return principal.id in owners or "risk_function" in self._roles(state, principal)
+
+    def decide_loss(self, principal: Principal, event_id: str, decision: str = "confirm") -> dict:
+        """A person confirms that a reported event happened, or rejects it."""
+        self._require_human(principal, "confirm a loss event")
+        if decision not in ("confirm", "reject"):
+            raise AletheiaError("invalid_input", "decision is confirm or reject")
+
+        def run(tx, record):
+            state = tx.state
+            event = state.losses.get(event_id)
+            if event is None or not self._may_decide_loss(state, principal, event.scope_id):
+                raise _not_found("loss event awaiting you")
+            if event.status != "pending":
+                raise AletheiaError("conflict", f"this event was already {event.status}")
+            status = "confirmed" if decision == "confirm" else "rejected"
+            result = {"event_id": event.id, "status": status}
+            payload = {"event_id": event.id, "status": status}
+            if status == "confirmed":
+                payload |= self._confirm_effects(tx, event, event.reported_by)
+            record("loss_decided", payload, result)
+            if status == "confirmed":
+                self._after_confirmation(tx, tx.state.losses[event.id])
+            return result
+
+        return self._write(principal, f"{decision}-loss:{event_id}", f"{decision} {event_id}", run)
+
+    def list_losses(self, principal: Principal, status: str | None = None) -> dict:
+        state = self.store.read()
+        rows = [
+            self._loss_view(state, e)
+            for e in sorted(state.losses.values(), key=lambda e: e.occurred_at, reverse=True)
+            if (status is None or e.status == status)
+            and self._can_see(state, principal, e.scope_id)
+        ]
+        return {"loss_events": rows}
+
+    def calibrate(self) -> dict:
+        """Score every source against outcomes, record the result, and send
+        estimates that outcomes have surprised to a calibration agent."""
+        with self.store.transaction() as tx:
+            state, now = tx.state, self.store.clock()
+            past = fold(self.store.entries(until=now - timedelta(days=365.25)))
+            result = calibration.compute(state, now, past if past.scopes else None)
+            self._system(tx, SCHEDULER, "calibration_updated", {"calibration": result})
+
+            horizon = now - timedelta(days=state.settings.stale_after_days)
+            recently = {
+                rid
+                for j in state.jobs.values()
+                if j.role == "calibration" and j.created_at >= horizon
+                for rid in j.risk_ids
+            }
+            flagged: dict[str, list[str]] = {}
+            for flag in result["flags"]:
+                risk = state.risks.get(flag["risk_id"])
+                if risk and risk.status == "active" and risk.id not in recently:
+                    ids = flagged.setdefault(risk.scope_id, [])
+                    if risk.id not in ids:
+                        ids.append(risk.id)
+            jobs = [
+                self._create_job(
+                    tx,
+                    role="calibration",
+                    scope_id=scope_id,
+                    risk_ids=sorted(ids),
+                    reason="outcomes surprised these estimates",
+                    question="What actually happened was unlikely under these risks' "
+                    "starting estimates. Decide whether each estimate was wrong, and if "
+                    "so challenge it with better ranges.",
+                ).id
+                for scope_id, ids in sorted(flagged.items())
+            ]
+            return {
+                "sources_scored": len(result["sources"]),
+                "flags": len(result["flags"]),
+                "unmatched_events": len(result["unmatched_events"]),
+                "jobs_created": jobs,
+            }
+
+    @staticmethod
+    def _source_view(source: str, rec: dict) -> dict:
+        tested = rec["ranges_tested"]
+        return {
+            "source": source,
+            "risks_estimated": rec["risks_estimated"],
+            "years_observed": round(rec["years_observed"], 2),
+            "events": {
+                "expected": round(rec["events_expected"], 2),
+                "observed": rec["events_observed"],
+                "ratio": round(rec["events_ratio"], 2) if rec["events_ratio"] is not None else None,
+            },
+            "ranges": {
+                "tested": tested,
+                "contained_the_outcome": rec["ranges_hit"],
+                "claimed": round(rec["coverage_expected"] / tested, 3) if tested else None,
+                "achieved": round(rec["ranges_hit"] / tested, 3) if tested else None,
+            },
+            "judgements": {
+                "scored": rec["judgements_scored"],
+                "log_gain": round(rec["judgement_log_gain"], 3),
+            },
+            "weight_given_to_its_judgements": round(rec["judged_weight"], 3),
+            "confidence_given_to_its_ranges": round(rec["range_factor"], 3),
+        }
+
+    def get_calibration(
+        self, principal: Principal, source: str | None = None, scope_id: str | None = None
+    ) -> dict:
+        """How estimates have held up against outcomes: for one source, or
+        for a scope and everything beneath it."""
+        state = self.store.read()
+        cal = state.calibration
+        if cal is None:
+            raise AletheiaError("not_found", "no calibration has been run yet")
+        if (source is None) == (scope_id is None):
+            raise AletheiaError("invalid_input", "give a source or a scope_id, one of them")
+        if source is not None:
+            me = calibration.source_of(principal.id)
+            if source != me and not self._sees_all(state, principal):
+                raise _not_found("source")
+            rec = cal["sources"].get(source)
+            if rec is None:
+                raise _not_found("source")
+            return {"as_of": cal["as_of"], **self._source_view(source, rec)}
+
+        scope = self._scope(state, principal, scope_id)
+        inside = state.subtree(scope.id)
+        involved = {
+            calibration.source_of(who)
+            for r in state.risks.values()
+            if r.scope_id in inside
+            for who in [
+                r.estimated_by,
+                *(ev.submitted_by for ev in r.evidence if ev.kind == "judged"),
+            ]
+            if who
+        }
+        check = cal["scopes"].get(scope.id, {"realised_12m": 0.0, "predicted": None})
+        predicted = check["predicted"]
+        return {
+            "as_of": cal["as_of"],
+            "scope_id": scope.id,
+            "scope": scope.name,
+            "realised_loss_last_12_months": _money(check["realised_12m"]),
+            "predicted_a_year_ago": (
+                {
+                    "eal": _money(predicted["eal"]),
+                    "tail": _money(predicted["tail"]),
+                    "share_of_predicted_years_no_worse": round(predicted["percentile"], 3),
+                }
+                if predicted
+                else None
+            ),
+            "flagged_estimates": [
+                f | {"title": state.risks[f["risk_id"]].spec.title}
+                for f in cal["flags"]
+                if f["scope_id"] in inside
+            ],
+            "events_matching_no_risk": [
+                u for u in cal["unmatched_events"] if u["scope_id"] in inside
+            ],
+            "sources": [
+                self._source_view(src, cal["sources"][src])
+                for src in sorted(involved)
+                if src in cal["sources"]
+            ],
+        }
+
+    def challenge_estimate(
+        self,
+        principal: Principal,
+        risk_id: str,
+        rationale: str,
+        idempotency_key: str,
+        ranges: dict | None = None,
+        evidence_id: str | None = None,
+    ) -> dict:
+        """Object to a risk's starting ranges (offering better ones) or to a
+        judgement on it. The owner decides. Observed evidence cannot be
+        challenged: it is what happened."""
+        if (ranges is None) == (evidence_id is None):
+            raise AletheiaError(
+                "invalid_input",
+                "give restated ranges, or the evidence_id of a judgement, one of them",
+            )
+
+        def run(tx, record):
+            state = tx.state
+            risk = self._risk(state, principal, risk_id)
+            if risk.status != "active":
+                raise AletheiaError("conflict", "this risk has been retired")
+            fields: dict[str, Any] = {}
+            if ranges is not None:
+                if (
+                    not isinstance(ranges, dict)
+                    or not ranges
+                    or not set(ranges) <= {"frequency", "vulnerability", "magnitude"}
+                ):
+                    raise AletheiaError(
+                        "invalid_input",
+                        "ranges gives a new range for frequency, vulnerability, or magnitude",
+                    )
+                spec = _parse(RiskSpec, risk.spec.model_dump() | ranges, "ranges")
+                inference.priors_from_spec(spec, state.settings)
+                fields = {"kind": "estimate", "ranges": {f: getattr(spec, f) for f in ranges}}
+            else:
+                ev = next((e for e in risk.evidence if e.id == evidence_id), None)
+                if ev is None:
+                    raise _not_found("evidence on this risk")
+                if ev.kind == "observed":
+                    raise AletheiaError(
+                        "not_permitted_for_tier",
+                        "observed evidence is what happened and cannot be challenged; if it "
+                        "was recorded wrongly, raise it with the risk function",
+                    )
+                fields = {"kind": "withdrawal", "evidence_id": evidence_id}
+            proposal = Proposal(
+                id=_new("prop"),
+                scope_id=risk.scope_id,
+                risk_id=risk.id,
+                reason=rationale,
+                proposed_by=principal.id,
+                rationale=rationale,
+                created_at=self.store.clock(),
+                **fields,
+            )
+            result = {
+                "outcome": "proposed",
+                "reason": "A challenge is decided by the risk's owner.",
+                "proposal_id": proposal.id,
+                "awaiting": state.scopes[risk.scope_id].owner,
+            }
+            record("risk_proposed", {"proposal": proposal.model_dump(mode="json")}, result)
+            return result
+
+        return self._write(principal, idempotency_key, rationale, run, "challenge_estimate")
+
+    def _accept_challenge(self, state, proposal: Proposal, amendments, record) -> dict:
+        if amendments:
+            raise AletheiaError("invalid_input", "a challenge is accepted or rejected as it stands")
+        risk = state.risks[proposal.risk_id]
+        after = state.model_copy(deep=True)
+        payload: dict[str, Any] = {
+            "proposal_id": proposal.id,
+            "status": "accepted",
+            "kind": proposal.kind,
+            "risk_id": risk.id,
+        }
+        if proposal.kind == "withdrawal":
+            if all(ev.id != proposal.evidence_id for ev in risk.evidence):
+                raise AletheiaError("conflict", "that judgement is no longer on the risk")
+            after.risks[risk.id].evidence = [
+                ev for ev in risk.evidence if ev.id != proposal.evidence_id
+            ]
+            payload["evidence_id"] = proposal.evidence_id
+        else:
+            spec = _parse(
+                RiskSpec,
+                risk.spec.model_dump() | {f: r.model_dump() for f, r in proposal.ranges.items()},
+                "ranges",
+            )
+            factor = calibration.range_factor(
+                state.calibration, calibration.source_of(proposal.proposed_by)
+            )
+            fresh = inference.priors_from_spec(spec, state.settings, factor)
+            # Only the restated factors start over; the evidence all still counts.
+            priors = risk.priors.model_copy(update={f: getattr(fresh, f) for f in proposal.ranges})
+            after.risks[risk.id].spec, after.risks[risk.id].priors = spec, priors
+            payload |= {"spec": spec.model_dump(), "priors": priors.model_dump()}
+        result = {
+            "proposal_id": proposal.id,
+            "status": "accepted",
+            "risk_id": risk.id,
+            "effect": self._effect_on(state, after, risk.scope_id),
+        }
+        record("proposal_decided", payload, result)
+        return result
 
     # --- integrity -----------------------------------------------------------
 

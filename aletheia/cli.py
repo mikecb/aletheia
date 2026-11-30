@@ -80,7 +80,24 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--as", dest="who", required=True)
     p.add_argument("--status")
 
-    sub.add_parser("tick", help="apply the passage of time to breaches (run on a timer)")
+    p = sub.add_parser("report-loss", help="record a loss or near miss, in person")
+    p.add_argument("--as", dest="who", required=True)
+    p.add_argument("--kind", required=True, choices=["loss", "near_miss"])
+    p.add_argument("--on", required=True, help="the date it happened")
+    p.add_argument("--summary", required=True)
+    p.add_argument("--risk")
+    p.add_argument("--scope")
+    p.add_argument("--cost", type=float)
+    p = sub.add_parser("losses", help="loss events you can see")
+    p.add_argument("--as", dest="who", required=True)
+    p.add_argument("--status", choices=["pending", "confirmed", "rejected"])
+    for name in ("confirm-loss", "reject-loss"):
+        p = sub.add_parser(name, help=f"{name.split('-')[0]} a reported loss event, in person")
+        p.add_argument("event_id")
+        p.add_argument("--as", dest="who", required=True)
+    sub.add_parser("calibrate", help="score every source against outcomes (run monthly)")
+
+    sub.add_parser("tick", help="apply the passage of time: breaches and quiet periods")
     p = sub.add_parser("worker", help="run tick repeatedly")
     p.add_argument("--interval", type=float, default=300.0, help="seconds between ticks")
     sub.add_parser("serve", help="run the MCP server on stdio for ALETHEIA_PRINCIPAL")
@@ -157,6 +174,26 @@ def _run(args, service: Service, store: PostgresStore):
             return run_queued(service, ClaudeCodeRunner(model=args.model), args.limit)
         case "jobs":
             return service.list_jobs(person(), args.status)
+        case "report-loss":
+            return service.report_loss_event(
+                person(),
+                args.kind,
+                args.on,
+                args.summary,
+                "Reported in person.",
+                f"loss:{args.kind}:{args.on}:{args.risk or args.scope}:{args.summary}",
+                args.risk,
+                args.scope,
+                args.cost,
+            )
+        case "losses":
+            return service.list_losses(person(), args.status)
+        case "confirm-loss":
+            return service.decide_loss(person(), args.event_id, "confirm")
+        case "reject-loss":
+            return service.decide_loss(person(), args.event_id, "reject")
+        case "calibrate":
+            return service.calibrate()
         case "tick":
             return service.tick()
         case "worker":

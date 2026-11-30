@@ -1,6 +1,6 @@
 # Aletheia — Stack
 
-Status: draft v0.3 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.4 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
 [TOOLS.md](TOOLS.md)
 
 ## 1. Decisions
@@ -154,8 +154,9 @@ the same chain as observed evidence.
   refitted to the factor's own family with that mean and variance, so later
   evidence still updates it in closed form.
 
-A judgement's weight is the caller's stated confidence, and will also be
-scaled by the source's calibration record once phase 4 provides one.
+A judgement's weight is the caller's stated confidence times its source's
+calibration weight (DESIGN 9). The weight is fixed when the judgement is
+recorded, so replaying the chain never depends on a later calibration run.
 
 **Pooling.** Until a sampler is added, pooling is done by fitting each
 reference class's prior from its members and outside data, and starting new

@@ -1,19 +1,22 @@
 # Aletheia — Tool Interface
 
-Status: draft v0.4 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.5 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
 [STACK.md](STACK.md)
 
 The tool interface is how every agent, a person's or the platform's, works with
 Aletheia. It is served over the Model Context Protocol. There are 28 tools,
 each named for a task someone actually has.
 
-**Built so far (phases 1 to 3):** `whoami`, `list_my_actions`, `get_scope`,
+**Built so far (phases 1 to 4):** `whoami`, `list_my_actions`, `get_scope`,
 `list_risks`, `get_risk`, `get_estimate_history`, `search_register`,
 `list_drivers`, `propose_risk`, `submit_evidence` (observed evidence only),
 `decide_proposal`, `draft_budget_allocation`, `draft_scope_change` (add a
 scope, change an owner), `get_approval`, `what_if`, `list_breaches`,
 `get_breach`, `respond_to_breach`, `draft_acceptance`, `explain_change`,
-`withdraw_evidence`, `get_job`, `complete_job`, and `list_jobs`. Two of these
+`withdraw_evidence`, `get_job`, `complete_job`, `list_jobs`,
+`report_loss_event`, `get_calibration`, and `challenge_estimate`. Still to
+come: `propose_risk_change`, `record_control`, and `post_briefing`. A person
+confirms a reported loss with `aletheia confirm-loss <event_id>`. Two of these
 were added to the catalogue in phase 3: `withdraw_evidence` (2.4) and
 `list_jobs` (2.7). The rest arrive with
 the phases they belong to. Until the web view exists, a person commits a draft
@@ -108,7 +111,7 @@ most material item comes first.
 | `submit_evidence` | Write | Evidence bearing on one or more factors of a risk. Observed evidence is applied; judged evidence follows the autonomy tiers. See 3.1. |
 | `report_loss_event` | Write | A loss or near miss, with date, cost if known, and the risk it belongs to (or none). Held as `pending_confirmation` until a person confirms it, unless a person reported it. |
 | `record_control` | Write | A new control or a change to one: the factor it acts on, its claimed effect as a range, and its evidence. The effect is an estimate and follows the tiers. |
-| `challenge_estimate` | Write | A reasoned objection to a prior or to a judged likelihood, with an alternative. Opens a proposal for the owner and notifies the risk function. Cannot be used against observed evidence. |
+| `challenge_estimate` | Write | A reasoned objection to a risk's starting ranges (with better ones) or to a judgement on it (by evidence id). Opens a proposal for the owner. The evidence recorded since still counts on restated ranges. Cannot be used against observed evidence. |
 
 ### 2.4 Owner decisions
 
