@@ -23,6 +23,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
 
+from . import charts
 from .auth import AuthError, OidcSettings, OidcVerifier
 from .model import AletheiaError, Principal
 from .service import Service
@@ -34,9 +35,11 @@ FRESH_SECONDS = 15 * 60
 
 CSS = """
 :root { --bg:#fbfbfa; --fg:#1c1c1a; --muted:#6b6b66; --line:#dddcd6; --card:#fff;
-  --ok:#1d6b3a; --warn:#8a5a00; --bad:#a3231c; --accent:#1f4f8f; }
+  --ok:#1d6b3a; --warn:#8a5a00; --bad:#a3231c; --accent:#1f4f8f;
+  --s1:#257de0; --s2:#f47230; --s3:#00b894; --s4:#f2a600; }
 @media (prefers-color-scheme: dark) { :root { --bg:#161615; --fg:#ecebe6; --muted:#a09f98;
-  --line:#34342f; --card:#1e1e1c; --ok:#6cc08a; --warn:#e0b25a; --bad:#f08a80; --accent:#8ab4f0; } }
+  --line:#34342f; --card:#1e1e1c; --ok:#6cc08a; --warn:#e0b25a; --bad:#f08a80; --accent:#8ab4f0;
+  --s1:#338ced; --s2:#e76624; --s3:#00a888; --s4:#d28e05; } }
 * { box-sizing: border-box; }
 body { margin:0; background:var(--bg); color:var(--fg);
   font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
@@ -56,6 +59,27 @@ td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; }
 form.inline { display:inline; } button { font:inherit; padding:.45rem .9rem; border-radius:.4rem;
   border:1px solid var(--line); background:var(--card); color:var(--fg); cursor:pointer; }
 button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+.card > :first-child { margin-top:0; } .card > :last-child { margin-bottom:0; }
+td.same { color:var(--muted); } td.new { font-weight:600; }
+details { margin:.75rem 0; } summary { cursor:pointer; color:var(--muted); }
+dl.facts { display:grid; grid-template-columns:max-content 1fr; gap:.3rem 1rem; margin:.5rem 0; }
+dl.facts dt { color:var(--muted); } dl.facts dd { margin:0; }
+svg.chart { display:block; width:100%; height:auto; margin:.5rem 0; }
+svg.meter, svg.pair, svg.swatch { vertical-align:middle; }
+.chart text.axis { fill:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+.chart .grid { stroke:var(--line); stroke-width:1; }
+.chart .curve { fill:none; stroke:var(--s1); stroke-width:2; stroke-linejoin:round; }
+.chart .area { fill:var(--s1); fill-opacity:.12; }
+.mark { stroke-width:1.5; fill:none; } .mark.now-eal, .mark.now-tail { stroke:var(--fg); }
+.mark.lim-eal, .mark.lim-tail { stroke:var(--bad); }
+.mark.now-tail, .mark.lim-tail { stroke-dasharray:6 4; }
+.s1 { fill:var(--s1); } .s2 { fill:var(--s2); } .s3 { fill:var(--s3); } .s4 { fill:var(--s4); }
+.meter .track { fill:var(--line); } .meter .tick { fill:var(--fg); }
+.meter .fill.within { fill:var(--ok); } .meter .fill.warning { fill:var(--warn); }
+.meter .fill.breached { fill:var(--bad); }
+ul.key { list-style:none; padding:0; margin:.25rem 0 .75rem; display:flex; flex-wrap:wrap;
+  gap:.25rem 1.25rem; font-size:.9rem; } ul.key li { white-space:nowrap; }
+ul.key .v { font-variant-numeric:tabular-nums; color:var(--muted); }
 """
 
 TEMPLATES = {
@@ -71,40 +95,67 @@ TEMPLATES = {
     "home.html": """{% extends "base.html" %}{% block main %}<h1>{{ company }}</h1>
 {% if not scopes %}<p class="muted">You do not own a scope. Sign-in worked, but there is nothing
 of yours to show.</p>{% endif %}
-{% for s in scopes %}<div class="card"><h2 style="margin-top:0"><a href="/scope/{{ s.scope.id }}">{{ s.scope.name }}</a>
+{% for s in scopes %}<div class="card"><h2><a href="/scope/{{ s.scope.id }}">{{ s.scope.name }}</a>
  <span class="state {{ s.budget_state }}">{{ s.budget_state }}</span></h2>
-<p>Expected annual loss {{ s.eal|money }} · tail loss {{ s.tail|money }} {{ currency }}</p></div>{% endfor %}
+{% if s.limits %}<div class="wrap"><table><tr><th>Measure</th><th class="n">Now</th>
+<th class="n">Limit</th><th>Used</th></tr>
+{% for name, l in s.limits.items() %}<tr><td>{{ name|limit }}</td><td class="n">{{ l|amount(name, "measure") }}</td>
+<td class="n">{{ l|amount(name, "limit") }}</td><td>{{ meter(l.used, l.state) }}
+ {% if l.used is not none %}{{ "%.0f"|format(l.used * 100) }}%{% endif %}</td></tr>{% endfor %}</table></div>
+<p class="muted">Amounts in {{ currency }} per year.</p>
+{% else %}<p>Expected annual loss {{ s.eal|money }} · tail loss {{ s.tail|money }} {{ currency }}.
+ No budget is set.</p>{% endif %}</div>{% endfor %}
 <h2>Waiting on you</h2>
 {% if not actions %}<p class="muted">Nothing.</p>{% else %}<div class="wrap"><table>
 <tr><th>What</th><th>Where</th><th>Since</th></tr>
-{% for a in actions %}<tr><td>{{ a.type|replace("_", " ") }}{% if a.title %}: {{ a.title }}{% endif %}
-{% if a.limit %}: {{ a.limit }}{% endif %}</td><td>{{ a.scope or a.scope_id or "" }}</td>
+{% for a in actions %}<tr><td>{{ a|action }}</td><td>{{ a.scope or "" }}</td>
 <td>{{ a.since[:10] }}</td></tr>{% endfor %}</table></div>
 <p>Decisions in person are under <a href="/approvals">Approvals</a>; the rest are for you or your
 agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
     "scope.html": """{% extends "base.html" %}{% block main %}<h1>{{ s.scope.name }}
  <span class="state {{ s.budget_state }}">{{ s.budget_state }}</span></h1>
 <p class="muted">Owner {{ s.scope.owner }} · amounts in {{ s.currency }} per year</p>
-<div class="wrap"><table><tr><th>Limit</th><th class="n">Now</th><th class="n">Limit</th>
-<th class="n">Used</th><th>State</th></tr>
-{% for name, l in s.limits.items() %}<tr><td>{{ name }}</td><td class="n">{{ l.measure|money }}</td>
-<td class="n">{{ l.limit|money }}</td><td class="n">{% if l.used is not none %}{{ "%.0f"|format(l.used * 100) }}%{% endif %}</td>
+<div class="wrap"><table><tr><th>Measure</th><th class="n">Now</th><th class="n">Limit</th>
+<th>Used</th><th>State</th></tr>
+{% for name, l in s.limits.items() %}<tr><td>{{ name|limit }}</td><td class="n">{{ l|amount(name, "measure") }}</td>
+<td class="n">{{ l|amount(name, "limit") }}</td><td>{{ meter(l.used, l.state) }}
+ {% if l.used is not none %}{{ "%.0f"|format(l.used * 100) }}%{% endif %}</td>
 <td class="state {{ l.state }}">{{ l.state }}</td></tr>{% else %}
-<tr><td colspan="5" class="muted">No budget set. Expected {{ s.eal|money }}, tail {{ s.tail|money }}.</td></tr>
+<tr><td colspan="5" class="muted">No budget set. Expected annual loss {{ s.eal|money }}, tail loss {{ s.tail|money }}.</td></tr>
 {% endfor %}</table></div>
 {% if s.breaches %}<h2>Open breaches</h2><div class="wrap"><table>
 <tr><th>Limit</th><th>Status</th><th>Held by</th><th>Due</th></tr>
-{% for b in s.breaches %}<tr><td>{{ b.limit }}</td><td>{{ b.status }}</td><td>{{ b.holder }}</td>
+{% for b in s.breaches %}<tr><td>{{ b.limit|limit }}</td><td>{{ b.status }}</td><td>{{ b.holder }}</td>
 <td>{{ (b.deadline or b.plan_due or "")[:10] }}</td></tr>{% endfor %}</table></div>{% endif %}
-{% if s.children %}<h2>Scopes beneath</h2><div class="wrap"><table>
-<tr><th>Scope</th><th>Owner</th><th class="n">Expected</th><th class="n">Tail</th><th>State</th></tr>
+{% if loss.chart %}<h2>Potential loss in a year</h2>
+<p class="muted">The chance of losing more than each amount over the next 12 months.</p>
+{{ loss.chart }}<ul class="key">{% for k in loss.key %}<li>{{ swatch(k.cls, true) }} {{ k.label }}
+ <span class="v">{{ k.value|money }}{% if k.off %} (beyond the chart){% endif %}</span></li>{% endfor %}</ul>
+<p>In half of years the loss stays under {{ loss.q.p50|money }}. One year in ten it exceeds
+ {{ loss.q.p90|money }}, and one in a hundred {{ loss.q.p99|money }}. The tail loss is the average of the
+ worst {{ loss.worst }} of years, those above {{ loss.q.tail_starts|money }}.</p>{% endif %}
+<h2>Where the loss comes from</h2>{% if not s.top_contributors %}<p class="muted">No priced risks.</p>
+{% else %}<ul class="key"><li>{{ swatch("s1") }} Loss in the tail</li>
+<li>{{ swatch("s2") }} Expected annual loss</li></ul>
+<div class="wrap"><table><tr><th>Risk</th><th>Arises</th><th></th><th class="n">Expected</th>
+<th class="n">In the tail</th><th class="n">Share of tail</th></tr>
+{% for r in s.top_contributors %}<tr><td>{{ r.title }}</td><td>{{ r.origin|origin }}</td>
+<td>{{ pair(r.tail_contribution, r.eal, risk_scale) }}</td><td class="n">{{ r.eal|money }}</td>
+<td class="n">{{ r.tail_contribution|money }}</td>
+<td class="n">{{ "%.0f"|format(r.tail_share * 100) }}%</td></tr>{% endfor %}</table></div>
+{% if origin_chart %}<h2>Inside and outside the company</h2>
+<p class="muted">How the tail loss divides between conditions and decisions within the company and
+ events from outside it.</p>{{ origin_chart }}
+<ul class="key">{% for o in origins %}<li>{{ swatch(o.cls) }} {{ o.label }}
+ <span class="v">{{ o.tail_contribution|money }} of the tail · {{ o.eal|money }} expected</span></li>{% endfor %}</ul>{% endif %}
+{% endif %}
+{% if s.children %}<h2>Scopes beneath</h2><ul class="key"><li>{{ swatch("s1") }} Tail loss</li>
+<li>{{ swatch("s2") }} Expected annual loss</li></ul><div class="wrap"><table>
+<tr><th>Scope</th><th>Owner</th><th></th><th class="n">Expected</th><th class="n">Tail loss</th><th>State</th></tr>
 {% for c in s.children %}<tr><td><a href="/scope/{{ c.scope_id }}">{{ c.name }}</a></td><td>{{ c.owner }}</td>
+<td>{{ pair(c.tail, c.eal, child_scale) }}</td>
 <td class="n">{{ c.eal|money }}</td><td class="n">{{ c.tail|money }}</td>
 <td class="state {{ c.budget_state }}">{{ c.budget_state }}</td></tr>{% endfor %}</table></div>{% endif %}
-<h2>What contributes most to the tail</h2>{% if not s.top_contributors %}<p class="muted">No priced risks.</p>
-{% else %}<div class="wrap"><table><tr><th>Risk</th><th class="n">Expected</th><th class="n">Share of tail</th></tr>
-{% for r in s.top_contributors %}<tr><td>{{ r.title }}</td><td class="n">{{ r.eal|money }}</td>
-<td class="n">{{ "%.0f"|format(r.tail_share * 100) }}%</td></tr>{% endfor %}</table></div>{% endif %}
 {% if s.intangible_risks %}<h2>Intangible risks</h2><div class="wrap"><table>
 <tr><th>Risk</th><th>Class</th><th class="n">Chance in a year</th></tr>
 {% for r in s.intangible_risks %}<tr><td>{{ r.title }}</td><td>{{ r.harm_class|replace("_", " ") }}</td>
@@ -114,23 +165,31 @@ agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
 <p class="muted">These take effect only when you commit them here, yourself. Committing needs a
 sign-in from the last {{ fresh_minutes }} minutes; you will be asked to sign in again if yours is older.</p>
 {% if not drafts and not losses %}<p>Nothing is waiting for you.</p>{% endif %}
-{% for d in drafts %}<div class="card"><h2 style="margin-top:0">{{ d.kind|replace("_", " ")|capitalize }}</h2>
+{% for d in drafts %}<div class="card"><h2>{{ d.kind|replace("_", " ")|capitalize }}</h2>
 <p class="muted">Prepared by {{ d.drafted_by }} on {{ d.created_at[:10] }}. Their reason: “{{ d.untrusted_rationale }}”</p>
 {% if d.cannot_be_committed %}<p class="note">This can no longer be committed: {{ d.cannot_be_committed }}</p>
 {% else %}<p><strong>Committing this will do exactly the following.</strong></p>
-<div class="wrap"><pre>{{ d.would_do|pretty }}</pre></div>{% endif %}
-<p style="margin-bottom:0">{% if not d.cannot_be_committed %}<form class="inline" method="post" action="/approvals/{{ d.draft_id }}">
+{% if d.facts %}<dl class="facts">{% for k, v in d.facts %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}</dl>{% endif %}
+{% for t in d.tables %}<p>{{ t.title }}</p><div class="wrap"><table><tr>{% for h in t.head %}<th>{{ h }}</th>{% endfor %}</tr>
+{% for row in t.rows %}<tr>{% for c in row %}<td>{{ c }}</td>{% endfor %}</tr>{% endfor %}</table></div>{% endfor %}
+{% if d.budget_rows %}<div class="wrap"><table><tr><th>Scope</th><th>Limit</th><th class="n">Now</th>
+<th class="n">If committed</th></tr>
+{% for r in d.budget_rows %}<tr><td>{{ r.scope }}</td><td>{{ r.label }}</td><td class="n">{{ r.now }}</td>
+<td class="n {{ "new" if r.changed else "same" }}">{{ r.new }}{% if not r.changed %} (no change){% endif %}</td></tr>
+{% endfor %}</table></div>{% endif %}
+<details><summary>The exact record</summary><div class="wrap"><pre>{{ d.would_do|pretty }}</pre></div></details>{% endif %}
+<p>{% if not d.cannot_be_committed %}<form class="inline" method="post" action="/approvals/{{ d.draft_id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="commit">
 <button class="primary">Commit</button></form> {% endif %}
 <form class="inline" method="post" action="/approvals/{{ d.draft_id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="decline">
 <button>Decline</button></form></p></div>{% endfor %}
 {% if losses %}<h2>Reported losses to confirm</h2>{% endif %}
-{% for e in losses %}<div class="card"><p style="margin-top:0"><strong>{{ e.kind|replace("_", " ")|capitalize }}</strong>
+{% for e in losses %}<div class="card"><p><strong>{{ e.kind|replace("_", " ")|capitalize }}</strong>
  on {{ e.occurred_at[:10] }}{% if e.cost %}, cost {{ e.cost|money }}{% endif %}
- {% if e.risk %}· {{ e.risk }}{% else %}· matches no risk{% endif %}</p>
+ {% if e.risk %}· {{ e.risk }}{% else %}· matches no risk{% endif %}{% if e.scope %} · {{ e.scope }}{% endif %}</p>
 <p class="muted">Reported by {{ e.reported_by }}: “{{ e.untrusted_summary }}”</p>
-<p style="margin-bottom:0"><form class="inline" method="post" action="/losses/{{ e.event_id }}">
+<p><form class="inline" method="post" action="/losses/{{ e.event_id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="confirm">
 <button class="primary">Confirm it happened</button></form>
 <form class="inline" method="post" action="/losses/{{ e.event_id }}">
@@ -144,6 +203,134 @@ def _money(value) -> str:
         return f"{int(float(value)):,}"
     except (TypeError, ValueError):
         return str(value)
+
+
+LIMITS = {"eal": "Expected annual loss", "tail": "Tail loss", "single_risk": "Single-risk limit"}
+ORIGINS = {"endogenous": "Inside the company", "exogenous": "From outside"}
+
+
+def _words(text) -> str:
+    return str(text).replace("_", " ")
+
+
+def _limit(name: str) -> str:
+    """A limit's name as a person would say it."""
+    if name.startswith("intangible:"):
+        return f"{_words(name.split(':', 1)[1]).capitalize()} (chance in a year)"
+    return LIMITS.get(name, _words(name).capitalize())
+
+
+def _percent(value) -> str:
+    return f"{float(value) * 100:.2f}%"
+
+
+def _amount(row: dict, name: str, field: str) -> str:
+    """One side of a limit: money, or a chance for an intangible limit."""
+    return _percent(row[field]) if name.startswith("intangible:") else _money(row[field])
+
+
+def _action(a: dict) -> str:
+    """One waiting item, in a sentence."""
+    kind = a.get("type")
+    if kind == "commit_draft":
+        return f"{_words(a['kind']).capitalize()} to commit"
+    if kind == "confirm_loss_event":
+        about = f": {a['risk']}" if a.get("risk") else ""
+        return f"Reported {_words(a['kind'])} to confirm{about}"
+    if kind in ("respond_to_breach", "act_on_escalated_breach"):
+        lead = (
+            "Breach to respond to" if kind == "respond_to_breach" else "Escalated breach to act on"
+        )
+        return f"{lead}: {_limit(a['limit'])}"
+    title = a.get("title") or a.get("untrusted_title")
+    return _words(kind).capitalize() + (f": {title}" if title else "")
+
+
+def _budget_rows(budgets: list[dict]) -> list[dict]:
+    """Each limit a draft would set, beside what it is now."""
+    rows = []
+    for b in budgets:
+        now = b.get("now") or {}
+
+        def add(label, before, after, show=_money, b=b, now=now):
+            before = None if not now else before
+            rows.append(
+                {
+                    "scope": b["scope"],
+                    "label": label,
+                    "now": "not set" if before is None else show(before),
+                    "new": "not set" if after is None else show(after),
+                    "changed": before is None or after is None or float(before) != float(after),
+                }
+            )
+
+        for part, lead in (("limits", ""), ("reserve", "Held in reserve: ")):
+            new, old = b[part], now.get(part) or {"intangible": {}}
+            for key in ("eal", "tail"):
+                if part == "limits" or float(new[key]) or float(old.get(key) or 0):
+                    add(lead + LIMITS[key], old.get(key, 0), new[key])
+            for harm in sorted(set(new["intangible"]) | set(old["intangible"])):
+                add(
+                    lead + _limit(f"intangible:{harm}"),
+                    old["intangible"].get(harm, 0),
+                    new["intangible"].get(harm, 0),
+                    _percent,
+                )
+        if b["single_risk_limit"] is not None or now.get("single_risk_limit") is not None:
+            add(LIMITS["single_risk"], now.get("single_risk_limit"), b["single_risk_limit"])
+            if not now:
+                rows[-1]["now"] = "not set"
+    return rows
+
+
+def _draft_view(draft: dict) -> dict:
+    """A draft's effect laid out for reading: facts, tables, and budget rows."""
+    would = draft.get("would_do") or {}
+    facts, tables = [], []
+    for key, value in would.items():
+        if key == "budgets" or value in (None, "", []):
+            continue
+        if isinstance(value, list) and all(isinstance(x, dict) for x in value):
+            head = [k for k in value[0] if not k.endswith("_id")]
+            tables.append(
+                {
+                    "title": _words(key).capitalize(),
+                    "head": [_words(h).capitalize() for h in head],
+                    "rows": [["" if x.get(h) is None else x[h] for h in head] for x in value],
+                }
+            )
+        else:
+            text = ", ".join(map(str, value)) if isinstance(value, list) else value
+            facts.append((_words(key).capitalize(), text))
+    return draft | {
+        "facts": facts,
+        "tables": tables,
+        "budget_rows": _budget_rows(would.get("budgets") or []),
+    }
+
+
+def _loss_view(dist: dict, limits: dict) -> dict:
+    """The loss curve with the measures and limits ruled on it, and its key."""
+    marks = [
+        {"value": dist["eal"], "cls": "now-eal", "label": "Expected annual loss"},
+        {"value": dist["tail"], "cls": "now-tail", "label": "Tail loss"},
+    ]
+    for name in ("eal", "tail"):
+        if name in limits:
+            marks.append(
+                {
+                    "value": limits[name]["limit"],
+                    "cls": f"lim-{name}",
+                    "label": f"Limit on {LIMITS[name].lower()}",
+                }
+            )
+    top = float(dist["curve"][-1][0])
+    return {
+        "chart": charts.exceedance(dist["curve"], marks),
+        "key": [m | {"off": float(m["value"]) > 3 * top} for m in marks],
+        "q": dist["quantiles"],
+        "worst": f"{1 - dist['tail_level']:.0%}",
+    }
 
 
 def _b64(data: bytes) -> str:
@@ -176,6 +363,9 @@ def create_app(
     secure = settings.public_url.startswith("https://")
     env = Environment(loader=DictLoader(TEMPLATES), autoescape=select_autoescape(default=True))
     env.filters["money"] = _money
+    env.filters |= {"limit": _limit, "amount": _amount, "action": _action}
+    env.filters["origin"] = lambda o: ORIGINS.get(o, o)
+    env.globals |= {"meter": charts.meter, "pair": charts.pair, "swatch": charts.swatch}
     env.filters["pretty"] = lambda v: json.dumps(v, indent=2, ensure_ascii=False)
 
     # --- signed cookies ---
@@ -359,13 +549,34 @@ def create_app(
 
     @signed_in
     async def scope(request: Request):
-        view = service.get_scope(request.state.who, request.path_params["scope_id"])
-        return page(request, "scope.html", title=view["scope"]["name"], s=view)
+        who = request.state.who
+        view = service.get_scope(who, request.path_params["scope_id"])
+        dist = service.get_loss_distribution(who, view["scope"]["id"])
+        by_origin = view["by_origin"]
+        origins = [
+            {"label": ORIGINS[o], "cls": cls} | by_origin[o]
+            for o, cls in (("endogenous", "s3"), ("exogenous", "s4"))
+        ]
+        return page(
+            request,
+            "scope.html",
+            title=view["scope"]["name"],
+            s=view,
+            loss=_loss_view(dist, view["limits"]),
+            risk_scale=max(
+                (float(r["tail_contribution"]) for r in view["top_contributors"]), default=0
+            ),
+            child_scale=max((float(c["tail"]) for c in view["children"]), default=0),
+            origins=origins,
+            origin_chart=charts.split(
+                [(o["label"], float(o["tail_contribution"]), o["cls"]) for o in origins]
+            ),
+        )
 
     def waiting(who: Principal):
         actions = service.list_my_actions(who)["actions"]
         drafts = [
-            service.preview_draft(who, a["draft_id"])
+            _draft_view(service.preview_draft(who, a["draft_id"]))
             for a in actions
             if a["type"] == "commit_draft"
         ]

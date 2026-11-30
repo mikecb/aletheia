@@ -126,6 +126,10 @@ used as scope owners. Put both behind TLS. The web view is where budgets, scope
 changes, acceptances and reported losses are committed in person; the
 `approve` and `confirm-loss` commands remain for local use.
 
+![A scope in breach: limits used, the loss curve, and where the loss comes from](docs/screenshots/03-scope-platform-breached.png)
+
+More screenshots are in [`docs/screenshots`](docs/screenshots).
+
 ## Losses and calibration
 
 ```sh

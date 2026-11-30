@@ -325,3 +325,96 @@ def test_the_web_view_refuses_to_start_without_its_secrets(company, idp):
     for bad in ({"session_secret": "short"}, {"client_id": ""}):
         with pytest.raises(SystemExit):
             create_app(company.service, settings(**bad), verifier(idp))
+
+
+# --- reading: names, not identifiers, and pictures of the loss ----------------
+
+
+def test_limits_and_waiting_items_are_named_in_plain_words(browser, company):
+    s = company.service
+    s.commit_draft(
+        browser_person("ceo"),
+        s.draft_budget_allocation(
+            agent("ceo"),
+            company.root,
+            "plan",
+            "b0",
+            limits={"eal": 9_000_000, "tail": 30_000_000},
+            allocations={company.platform: {"eal": 1_000, "tail": 2_000}},
+        )["draft_id"],
+    )
+    draft_budget(company, "b1")
+    s.report_loss_event(
+        agent("pat"),
+        kind="loss",
+        occurred_on="2026-12-01",
+        summary="down",
+        rationale="seen",
+        idempotency_key="l1",
+        risk_id=company.risks["outage"],
+        cost=5_000,
+    )
+    browser.sign_in("ceo")
+    home = browser.client.get("/").text
+    assert "Budget allocation to commit" in home and "<td>Acme</td>" in home
+    assert "Reported loss to confirm: Regional outage" in home and "<td>Platform</td>" in home
+    assert "<td>scope_" not in home and "commit draft" not in home
+    assert "Expected annual loss" in home and "Tail loss" in home and "<td>eal</td>" not in home
+    page = browser.client.get(f"/scope/{company.platform}").text
+    assert (
+        "Expected annual loss" in page
+        and "<td>eal</td>" not in page
+        and "<td>tail</td>" not in page
+    )
+
+
+def test_a_budget_draft_is_shown_as_what_changes(browser, company):
+    draft_budget(company)
+    browser.sign_in("ceo")
+    page = browser.client.get("/approvals").text
+    assert "<th>Scope</th><th>Limit</th>" in page and "If committed" in page
+    assert "not set" in page and "9,000,000" in page and "30,000,000" in page
+    # The exact record is still there for whoever wants it.
+    assert "The exact record" in page and "&#34;eal&#34;: &#34;9000000&#34;" in page
+    company.service.commit_draft(
+        browser_person("ceo"),
+        company.service.list_my_actions(agent("ceo"))["actions"][0]["draft_id"],
+    )
+    draft_budget(company, "again")
+    assert "9,000,000 (no change)" in browser.client.get("/approvals").text
+
+
+def test_a_scope_page_draws_the_loss_and_where_it_comes_from(browser, company):
+    browser.sign_in("pat")
+    page = browser.client.get(f"/scope/{company.platform}")
+    assert "Potential loss in a year" in page.text and '<polyline class="curve"' in page.text
+    assert "Where the loss comes from" in page.text and 'class="pair"' in page.text
+    assert "Inside the company" in page.text and "From outside" in page.text
+    # Nothing on the page needs a script or an inline style to draw.
+    assert "<script" not in page.text and "style=" not in page.text
+    view = company.service.get_scope(agent("pat"), company.platform)
+    split = view["by_origin"]
+    assert int(split["endogenous"]["eal"]) + int(split["exogenous"]["eal"]) == pytest.approx(
+        int(view["eal"]), abs=2
+    )
+
+
+def test_the_loss_distribution_agrees_with_the_measures(company):
+    s = company.service
+    d = s.get_loss_distribution(agent("pat"), company.platform)
+    view = s.get_scope(agent("pat"), company.platform)
+    assert d["eal"] == view["eal"] and d["tail"] == view["tail"]
+    chances = [p for _, p in d["curve"]]
+    assert chances == sorted(chances, reverse=True) and chances[0] == d["chance_of_any_loss"]
+    q = {k: int(v) for k, v in d["quantiles"].items()}
+    assert q["p50"] <= q["p90"] <= q["tail_starts"] <= q["p99"] and q["tail_starts"] <= int(
+        d["tail"]
+    )
+    with pytest.raises(Exception, match="no such scope"):
+        s.get_loss_distribution(agent("pat"), company.data)
+
+
+def browser_person(who):
+    from tests.conftest import person
+
+    return person(who)

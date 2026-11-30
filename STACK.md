@@ -290,6 +290,15 @@ committed. Reported losses are confirmed here too. Pages show text written by
 others as text, never as markup, and carry a restrictive content security
 policy.
 
+A scope's page draws three pictures beside its tables: how much of each limit
+is used; the chance of losing more than each amount in a year, with the
+measures and limits ruled on it; and where the loss comes from, by risk, by
+scope beneath, and by whether it arises inside or outside the company. They
+are inline SVG drawn on the server (`aletheia/charts.py`): the pages run no
+scripts, so each mark carries its value as a tooltip and every number is also
+in a table. Limits, waiting items and drafts are shown in plain words and by
+scope name; a draft's exact record stays one click away.
+
 ## 10. Deployment and operations
 
 - One container image, run as `server` and `worker`, plus a managed Postgres.

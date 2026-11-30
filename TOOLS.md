@@ -97,7 +97,7 @@ most material item comes first.
 
 | Tool | Tier | Purpose |
 |---|---|---|
-| `get_scope` | Read | One scope: owner, budget limits, current measures, state against each limit, reserve, children with their states, and the top contributors to the tail. |
+| `get_scope` | Read | One scope: owner, budget limits, current measures, state against each limit, reserve, children with their states, the top contributors to the tail, and the split between losses arising inside and outside the company. |
 | `list_risks` | Read | Risks in a scope and, optionally, its descendants. Filters: origin, harm class, driver, staleness, response status. Ordered by contribution to the scope's tail. |
 | `get_risk` | Read | One risk in full: description, origin, owner, apportionment, factors with current estimates, drivers, controls, responses, linked decisions and loss events. |
 | `get_estimate_history` | Read | The chain for one factor of one risk: starting prior, each piece of evidence with its source and likelihood, and each resulting posterior. |
