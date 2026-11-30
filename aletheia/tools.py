@@ -41,6 +41,9 @@ ALL_TOOLS = {
     "respond_to_breach",
     "explain_change",
     "withdraw_evidence",
+    "report_loss_event",
+    "get_calibration",
+    "challenge_estimate",
     "get_job",
     "complete_job",
     "list_jobs",
@@ -58,6 +61,7 @@ READ_TOOLS = {
     "search_register",
     "list_drivers",
     "what_if",
+    "get_calibration",
 }
 JOB_TOOLS = {"get_job", "complete_job"}
 
@@ -283,6 +287,62 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         estimate becomes what it would have been without it. Observed
         evidence cannot be withdrawn."""
         return call(service.withdraw_evidence, risk_id, evidence_id, rationale, idempotency_key)
+
+    @server.tool()
+    def report_loss_event(
+        kind: Literal["loss", "near_miss"],
+        occurred_on: str,
+        summary: str,
+        rationale: str,
+        idempotency_key: str,
+        risk_id: str | None = None,
+        scope_id: str | None = None,
+        cost: float | None = None,
+    ) -> dict:
+        """Report something that actually happened: a loss (with its cost if
+        known) or a near miss. Name the risk it belongs to, or only the scope
+        if no risk in the register covers it. It updates estimates once a
+        person has confirmed it; an event that matches no risk is sent to a
+        discovery agent."""
+        return call(
+            service.report_loss_event,
+            kind,
+            occurred_on,
+            summary,
+            rationale,
+            idempotency_key,
+            risk_id,
+            scope_id,
+            cost,
+        )
+
+    @server.tool()
+    def get_calibration(source: str | None = None, scope_id: str | None = None) -> dict:
+        """How estimates have held up against what happened. For a `source`
+        (a person, or an agent role such as "agent:update"): events expected
+        and observed across its risks, how often its ranges contained the
+        outcome, whether its judgements helped, and the weight its estimates
+        now get. For a `scope_id`: realised loss against what was predicted a
+        year ago, estimates that outcomes have surprised, and events that
+        matched no risk."""
+        return call(service.get_calibration, source, scope_id)
+
+    @server.tool()
+    def challenge_estimate(
+        risk_id: str,
+        rationale: str,
+        idempotency_key: str,
+        ranges: dict[str, Any] | None = None,
+        evidence_id: str | None = None,
+    ) -> dict:
+        """Object to a risk's estimate, for its owner to decide. Either give
+        better `ranges` for its starting estimate ({frequency?, vulnerability?,
+        magnitude?}, each a calibrated range; the evidence recorded since still
+        counts), or name a judgement to remove by `evidence_id`. Observed
+        evidence cannot be challenged."""
+        return call(
+            service.challenge_estimate, risk_id, rationale, idempotency_key, ranges, evidence_id
+        )
 
     # --- platform agents ---
 

@@ -631,7 +631,13 @@ def test_a_breach_says_what_moved_the_scope_before_it_opened(company):
     later(company, days=3, minutes=1)
     (b,) = s.list_breaches(agent("pat"))["breaches"]
     cause = s.get_breach(agent("pat"), b["breach_id"])["cause"]
-    assert [e["cause"] for e in cause["events"]] == ["new_information"]
+    # A quiet month lowered the estimate a little; then the incidents raised it.
+    assert [e["what"] for e in cause["events"]][-1] == "evidence recorded"
+    assert {e["what"] for e in cause["events"]} == {
+        "evidence recorded",
+        "time passed without a loss",
+    }
+    assert {e["cause"] for e in cause["events"]} == {"new_information"}
     assert cause["by_risk"][0]["title"] == "Supplier compromise"
     assert int(cause["by_cause"]["new_information"]["eal_change"]) > 0
 
@@ -666,4 +672,9 @@ def test_the_whole_breach_history_replays_from_the_ledger(company):
         "unanswered_at_the_top",
     ]
     engine = [e for e in company.store.entries() if e.principal == escalation.ENGINE]
-    assert engine and all(e.type.startswith("breach_") for e in engine)
+    assert {e.type for e in engine} == {
+        "breach_observed",
+        "breach_opened",
+        "breach_changed",
+        "quiet_period_applied",
+    }

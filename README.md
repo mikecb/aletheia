@@ -11,7 +11,7 @@ in.
 
 ## Status
 
-Phases 1 to 3 are built.
+Phases 1 to 4 are built.
 
 - **Core:** the scope tree, the register, the append-only ledger, Bayesian
   estimates updated by observed evidence, simulation and roll-up, budgets and
@@ -25,11 +25,16 @@ Phases 1 to 3 are built.
   jobs for discovery and update, a runner that drives them with Claude Code,
   and two connectors for the cyber and technology pilot.
 
-24 tools are available.
+- **Calibration:** loss events and near misses (confirmed by a person before
+  they count), time without a loss counted as evidence, every source of
+  estimates scored against what happened, and the weight a source's next
+  estimates get set by its record.
 
-Not built yet: controls, loss events and calibration, the briefing agent and
-notifications, the Claude API and Managed Agents runners, moving and merging
-scopes, sign-in through the company identity provider, and the web view. Until the web view exists, a
+27 tools are available.
+
+Not built yet: controls, the briefing agent and notifications, the Claude API
+and Managed Agents runners, moving and merging scopes, sign-in through the
+company identity provider, and the web view. Until the web view exists, a
 person commits human-only actions from the command line.
 
 ## Run it
@@ -67,6 +72,21 @@ Deadlines only move when the engine is told that time has passed. Run
 scheduler) so that breaches are confirmed, escalated, and reopened on time.
 
 `uv run aletheia verify` checks the register against a replay of the ledger.
+
+## Losses and calibration
+
+```sh
+uv run aletheia report-loss --as alice --kind loss --on 2027-03-02 \
+    --risk <risk_id> --cost 250000 --summary "Regional outage, 6 hours"
+uv run aletheia losses --as alice --status pending     # reported by agents, awaiting you
+uv run aletheia confirm-loss <event_id> --as alice
+uv run aletheia calibrate                              # score sources; run monthly
+```
+
+A loss an agent reports changes nothing until a person confirms it. A loss
+that matches no risk is sent to a discovery agent. `tick` (or the worker)
+counts each month without a recorded loss as evidence, so estimates come down
+over quiet periods; that is only right if losses are actually being reported.
 
 ## Platform agents
 

@@ -184,6 +184,12 @@ class Risk(Model):
     evidence: list[Evidence] = []
     status: Literal["active", "retired"] = "active"
     created_at: datetime
+    # Whose ranges the starting estimate rests on, and since when. Outcomes
+    # from then on are scored against that source.
+    estimated_by: str = ""
+    estimated_at: datetime | None = None
+    # Quiet time has been counted as evidence up to here.
+    clock_at: datetime | None = None
 
     @property
     def scope_id(self) -> str:
@@ -223,10 +229,13 @@ class Budget(Model):
 
 class Proposal(Model):
     id: str
-    kind: Literal["new_risk", "evidence"]
+    kind: Literal["new_risk", "evidence", "estimate", "withdrawal"]
     scope_id: str
     spec: RiskSpec | None = None
     evidence: list[Evidence] = []
+    # For a challenge: restated ranges by factor, or the judgement to remove.
+    ranges: dict[str, Range] = {}
+    evidence_id: str | None = None
     reason: str = ""
     proposed_by: str
     rationale: str
@@ -301,16 +310,34 @@ class Signal(Model):
     recorded_at: datetime
 
 
+class LossEvent(Model):
+    """Something that actually happened: a loss, or an attempt that came to
+    nothing. It updates estimates only once a person has confirmed it."""
+
+    id: str
+    kind: Literal["loss", "near_miss"]
+    scope_id: str
+    risk_id: str | None = None
+    occurred_at: datetime
+    cost: float | None = None
+    summary: str = ""
+    reported_by: str
+    status: Literal["pending", "confirmed", "rejected"] = "pending"
+    decided_by: str | None = None
+    recorded_at: datetime
+
+
 class Job(Model):
     """One assignment for a platform agent."""
 
     id: str
-    role: Literal["discovery", "update"]
+    role: Literal["discovery", "update", "calibration"]
     scope_id: str
     question: str
     reason: str
     risk_ids: list[str] = []
     signal_ids: list[str] = []
+    loss_event_ids: list[str] = []
     status: Literal["queued", "running", "completed", "failed"] = "queued"
     created_at: datetime
     started_at: datetime | None = None
@@ -340,6 +367,8 @@ class Settings(Model):
     materiality_window_days: float = 30.0
     # An estimate with nothing new for this long is sent to an update agent.
     stale_after_days: float = 90.0
+    # Time without a recorded loss is counted as evidence in steps this long.
+    quiet_period_days: float = 30.0
     max_signals_per_job: int = 25
     response_business_days: int = 10
     intangible_response_business_days: int = 2
@@ -378,6 +407,10 @@ EntryType = Literal[
     "job_started",
     "job_completed",
     "job_failed",
+    "loss_reported",
+    "loss_decided",
+    "quiet_period_applied",
+    "calibration_updated",
 ]
 
 

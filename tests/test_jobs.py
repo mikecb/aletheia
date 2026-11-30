@@ -315,7 +315,7 @@ def test_an_agent_is_offered_only_its_roles_tools(company):
         assert hidden not in names(updater) | names(finder)
     person_tools = names(Principal(id="pat"))
     assert "get_job" not in person_tools and "complete_job" not in person_tools
-    assert len(person_tools) == 22
+    assert len(person_tools) == 25
 
 
 # --- running jobs -----------------------------------------------------------

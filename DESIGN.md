@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.8 · 2026-11-30
+Status: draft v0.9 · 2026-11-30
 
 ## 1. Summary
 
@@ -489,6 +489,34 @@ forecasts can be scored.
 Calibration results are visible alongside the estimates they concern, so that a
 budget number comes with an indication of how far it can be trusted.
 
+As built:
+
+- **Quiet time** is counted monthly: each risk's frequency is updated with zero
+  events over the period. A confirmed loss adds one event with no time, so the
+  two together are the full record. This is only right if losses are being
+  reported; an organisation that does not report them will watch its estimates
+  drift down.
+- **A source** is a person, or an agent role taken as a whole (every run of
+  the update agent is one source).
+- **Ranges** are scored by coverage: did the event count over the period fall
+  inside the interval the source's range implied, and did each loss fall
+  inside its stated magnitude range. A source whose ranges contain the outcome
+  less often than claimed has the stated confidence of its next ranges scaled
+  down, which widens them. The scaling is never below one half.
+- **Judgements** are scored by replay: outcomes after a judgement are
+  predicted once with it and once without it, and the difference in log
+  probability is what it was worth. A source whose judgements have made
+  predictions worse has its next judgements counted for less, never below one
+  fifth. A judgement is not scored until 30 days have passed.
+- A record must accumulate before it moves a weight far; a new source starts
+  at full weight.
+- **Flags.** An estimate is flagged when what happened to its risk had less
+  than a 5% chance under its starting estimate. Flagged estimates go to a
+  calibration agent, which may challenge the starting ranges; the owner
+  decides, and the evidence recorded since still counts on the new ranges.
+- **The scope check** compares the last 12 months of confirmed losses with the
+  distribution the engine predicted for that scope a year earlier.
+
 ## 10. Record and architecture
 
 ### 10.1 The ledger
@@ -564,7 +592,7 @@ agents, drivers). Two seams are kept deliberately open:
    connectors for that domain; autonomy tiers. *Built, with the Claude Code
    runner; the briefing agent and the production runners are still to come.* The pilot domain is cyber and
    technology, since FAIR practice and loss data are most mature there.
-4. **Calibration.** Loss events, scoring, source weights.
+4. **Calibration.** Loss events, scoring, source weights. *Built.*
 5. **Breadth.** Further domains; decision and world models.
 
 ## 12. Decisions taken

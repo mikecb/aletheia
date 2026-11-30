@@ -21,6 +21,7 @@ from .model import (
     Entry,
     Evidence,
     Job,
+    LossEvent,
     Model,
     Proposal,
     Risk,
@@ -42,6 +43,9 @@ class RegisterState(Model):
     breaches: dict[str, Breach] = {}
     signals: dict[str, Signal] = {}
     jobs: dict[str, Job] = {}
+    losses: dict[str, LossEvent] = {}
+    # The latest scoring of sources against outcomes (see calibration.py).
+    calibration: dict[str, Any] | None = None
     # "<scope id>|<limit>" -> when the limit was first seen exceeded
     watches: dict[str, datetime] = {}
     roles: dict[str, list[str]] = {}
@@ -108,7 +112,17 @@ def apply(state: RegisterState, entry: Entry) -> None:
             proposal.status = p["status"]
             proposal.decided_by = entry.principal
             proposal.decision_rationale = entry.rationale
-            if p["status"] == "accepted" and proposal.kind == "evidence":
+            if p["status"] == "accepted" and proposal.kind == "estimate":
+                risk = state.risks[p["risk_id"]]
+                proposal.risk_id = risk.id
+                risk.spec = RiskSpec(**p["spec"])
+                risk.priors = Beliefs(**p["priors"])
+                risk.estimated_by = proposal.proposed_by
+                risk.estimated_at = entry.recorded_at
+            elif p["status"] == "accepted" and proposal.kind == "withdrawal":
+                risk = state.risks[p["risk_id"]]
+                risk.evidence = [ev for ev in risk.evidence if ev.id != p["evidence_id"]]
+            elif p["status"] == "accepted" and proposal.kind == "evidence":
                 proposal.risk_id = p["risk_id"]
                 for ev in p["evidence"]:
                     state.risks[p["risk_id"]].evidence.append(Evidence(**ev))
@@ -118,6 +132,13 @@ def apply(state: RegisterState, entry: Entry) -> None:
                     spec=RiskSpec(**p["spec"]),
                     priors=Beliefs(**p["priors"]),
                     created_at=entry.recorded_at,
+                    # An owner who amended the ranges owns the estimate.
+                    estimated_by=(
+                        entry.principal
+                        if p.get("result", {}).get("amended")
+                        else proposal.proposed_by
+                    ),
+                    estimated_at=entry.recorded_at,
                 )
                 state.risks[risk.id] = risk
                 proposal.risk_id = risk.id
@@ -129,6 +150,20 @@ def apply(state: RegisterState, entry: Entry) -> None:
         case "evidence_withdrawn":
             risk = state.risks[p["risk_id"]]
             risk.evidence = [ev for ev in risk.evidence if ev.id != p["evidence_id"]]
+        case "loss_reported":
+            event = LossEvent(**p["event"])
+            state.losses[event.id] = event
+            _apply_loss_evidence(state, p)
+        case "loss_decided":
+            event = state.losses[p["event_id"]]
+            event.status, event.decided_by = p["status"], entry.principal
+            _apply_loss_evidence(state, p)
+        case "quiet_period_applied":
+            risk = state.risks[p["risk_id"]]
+            risk.evidence.append(Evidence(**p["evidence"]))
+            risk.clock_at = datetime.fromisoformat(p["until"])
+        case "calibration_updated":
+            state.calibration = p["calibration"]
         case "signal_recorded":
             signal = Signal(**p["signal"])
             state.signals[signal.id] = signal
@@ -172,6 +207,11 @@ def apply(state: RegisterState, entry: Entry) -> None:
         state.jobs[entry.job_id].calls.append(entry.id)
     if entry.idempotency_key is not None and "result" in p:
         state.results[f"{entry.principal}\x1f{entry.idempotency_key}"] = p["result"]
+
+
+def _apply_loss_evidence(state: RegisterState, p: dict) -> None:
+    for ev in p.get("evidence", []):
+        state.risks[p["risk_id"]].evidence.append(Evidence(**ev))
 
 
 def _change_breach(state: RegisterState, change: dict, entry: Entry) -> None:
