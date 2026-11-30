@@ -44,6 +44,11 @@ ALL_TOOLS = {
     "report_loss_event",
     "get_calibration",
     "challenge_estimate",
+    "propose_decision",
+    "decide_decision",
+    "get_decision",
+    "list_decisions",
+    "record_decision_outcome",
     "get_job",
     "complete_job",
     "list_jobs",
@@ -342,6 +347,87 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         evidence cannot be challenged."""
         return call(
             service.challenge_estimate, risk_id, rationale, idempotency_key, ranges, evidence_id
+        )
+
+    # --- decisions ---
+
+    @server.tool()
+    def propose_decision(
+        scope_id: str,
+        title: str,
+        changes: list[dict[str, Any]],
+        rationale: str,
+        idempotency_key: str,
+        description: str = "",
+        expected_gain: dict[str, Any] | None = None,
+    ) -> dict:
+        """Record a decision a scope is considering and see what it would do
+        before it is taken: the added expected and tail loss at that scope and
+        every scope above it, the effect on each budget, and warnings where a
+        budget would be strained. `changes` are what it does to the scope's own
+        risks: {type: "add_risk", risk: {...}} (as in propose_risk),
+        {type: "retire_risk", risk_id}, or {type: "change_estimate", risk_id,
+        frequency?|vulnerability?|magnitude?: range}. `expected_gain` is what it
+        should bring in over the next 12 months, as a calibrated range; it is
+        shown beside the risk, never netted against it. The scope's owner
+        then takes or declines it."""
+        return call(
+            service.propose_decision,
+            scope_id,
+            title,
+            changes,
+            rationale,
+            idempotency_key,
+            description,
+            expected_gain,
+        )
+
+    @server.tool()
+    def decide_decision(
+        decision_id: str,
+        decision: Literal["take", "decline"],
+        rationale: str,
+        idempotency_key: str,
+    ) -> dict:
+        """The scope owner takes or declines a proposed decision. Taking it
+        applies its changes to the register and records what it was expected
+        to do at that moment. A decision that strains a budget is not blocked;
+        the result says so and any breach follows the usual course."""
+        return call(service.decide_decision, decision_id, decision, rationale, idempotency_key)
+
+    @server.tool()
+    def get_decision(decision_id: str) -> dict:
+        """One decision: what it changes, its expected gain, its expected
+        effect when proposed and when taken, and since then the losses on the
+        risks it created and the gain it actually brought."""
+        return call(service.get_decision, decision_id)
+
+    @server.tool()
+    def list_decisions(
+        scope_id: str | None = None,
+        status: Literal["proposed", "taken", "declined"] | None = None,
+    ) -> dict:
+        """Decisions in your scopes (or one scope and everything beneath it),
+        newest first, optionally only those proposed, taken, or declined."""
+        return call(service.list_decisions, scope_id, status)
+
+    @server.tool()
+    def record_decision_outcome(
+        decision_id: str,
+        realised_gain: float,
+        rationale: str,
+        idempotency_key: str,
+        notes: str = "",
+    ) -> dict:
+        """The owner records what a decision actually gained. It is scored
+        against the expected gain when sources are next calibrated."""
+        return call(
+            service.record_decision_outcome,
+            decision_id,
+            realised_gain,
+            rationale,
+            idempotency_key,
+            notes,
         )
 
     # --- platform agents ---

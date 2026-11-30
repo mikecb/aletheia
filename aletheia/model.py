@@ -190,6 +190,9 @@ class Risk(Model):
     estimated_at: datetime | None = None
     # Quiet time has been counted as evidence up to here.
     clock_at: datetime | None = None
+    # The decision that created this risk, if one did.
+    decision_id: str | None = None
+    retired_at: datetime | None = None
 
     @property
     def scope_id(self) -> str:
@@ -310,6 +313,34 @@ class Signal(Model):
     recorded_at: datetime
 
 
+class Decision(Model):
+    """Something a scope's owner is choosing to do, recorded with what it was
+    expected to do to exposure at the time, so that it can be weighed before
+    it is taken and judged afterwards against what was known then."""
+
+    id: str
+    scope_id: str
+    title: str
+    description: str = ""
+    # The changes it makes to the register, in the what-if vocabulary.
+    changes: list[dict[str, Any]]
+    # What it is expected to gain over the next 12 months, as a calibrated range.
+    expected_gain: Range | None = None
+    status: Literal["proposed", "taken", "declined"] = "proposed"
+    proposed_by: str
+    decided_by: str | None = None
+    created_at: datetime
+    decided_at: datetime | None = None
+    # Its effect on each scope from the deciding one up to the company, as
+    # evaluated when proposed and again when taken.
+    evaluation_when_proposed: list[dict[str, Any]] = []
+    evaluation_when_taken: list[dict[str, Any]] = []
+    risk_ids: list[str] = []
+    realised_gain: float | None = None
+    outcome_notes: str = ""
+    outcome_recorded_at: datetime | None = None
+
+
 class LossEvent(Model):
     """Something that actually happened: a loss, or an attempt that came to
     nothing. It updates estimates only once a person has confirmed it."""
@@ -338,6 +369,7 @@ class Job(Model):
     risk_ids: list[str] = []
     signal_ids: list[str] = []
     loss_event_ids: list[str] = []
+    decision_ids: list[str] = []
     status: Literal["queued", "running", "completed", "failed"] = "queued"
     created_at: datetime
     started_at: datetime | None = None
@@ -411,6 +443,9 @@ EntryType = Literal[
     "loss_decided",
     "quiet_period_applied",
     "calibration_updated",
+    "decision_proposed",
+    "decision_decided",
+    "decision_outcome_recorded",
 ]
 
 

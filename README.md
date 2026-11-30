@@ -30,7 +30,12 @@ Phases 1 to 4 are built.
   estimates scored against what happened, and the weight a source's next
   estimates get set by its record.
 
-27 tools are available.
+- **Decisions:** a decision is recorded with what it does to the register and
+  what it is expected to gain; before it is taken the engine shows the added
+  risk at every level and the effect on each budget, and afterwards what
+  actually happened.
+
+32 tools are available.
 
 Not built yet: controls, the briefing agent and notifications, the Claude API
 and Managed Agents runners, moving and merging scopes, sign-in through the

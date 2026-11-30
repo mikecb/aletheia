@@ -16,6 +16,7 @@ from .model import (
     Beliefs,
     Breach,
     Budget,
+    Decision,
     Draft,
     Driver,
     Entry,
@@ -44,6 +45,7 @@ class RegisterState(Model):
     signals: dict[str, Signal] = {}
     jobs: dict[str, Job] = {}
     losses: dict[str, LossEvent] = {}
+    decisions: dict[str, Decision] = {}
     # The latest scoring of sources against outcomes (see calibration.py).
     calibration: dict[str, Any] | None = None
     # "<scope id>|<limit>" -> when the limit was first seen exceeded
@@ -150,6 +152,32 @@ def apply(state: RegisterState, entry: Entry) -> None:
         case "evidence_withdrawn":
             risk = state.risks[p["risk_id"]]
             risk.evidence = [ev for ev in risk.evidence if ev.id != p["evidence_id"]]
+        case "decision_proposed":
+            decision = Decision(**p["decision"])
+            state.decisions[decision.id] = decision
+        case "decision_decided":
+            decision = state.decisions[p["decision_id"]]
+            decision.status = p["status"]
+            decision.decided_by, decision.decided_at = entry.principal, entry.recorded_at
+            decision.evaluation_when_taken = p.get("evaluation", [])
+            for raw in p.get("risks", []):
+                risk = Risk(**raw)
+                state.risks[risk.id] = risk
+                decision.risk_ids.append(risk.id)
+            for risk_id in p.get("retired", []):
+                state.risks[risk_id].status = "retired"
+                state.risks[risk_id].retired_at = entry.recorded_at
+            for change in p.get("restated", []):
+                risk = state.risks[change["risk_id"]]
+                risk.spec = RiskSpec(**change["spec"])
+                risk.priors = Beliefs(**change["priors"])
+                risk.estimated_by = decision.proposed_by
+                risk.estimated_at = entry.recorded_at
+        case "decision_outcome_recorded":
+            decision = state.decisions[p["decision_id"]]
+            decision.realised_gain = p["realised_gain"]
+            decision.outcome_notes = p.get("notes", "")
+            decision.outcome_recorded_at = entry.recorded_at
         case "loss_reported":
             event = LossEvent(**p["event"])
             state.losses[event.id] = event
