@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.13 · 2026-11-30
+Status: draft v0.14 · 2026-11-30
 
 ## 1. Summary
 
@@ -430,6 +430,25 @@ ancestor budgets directly without waiting for the clock.
 
 The engine itself never blocks anything. Its force comes from the required
 response, the named acceptance, and the permanent record.
+
+### 7.1 Telling people
+
+People are told when something needs them: a limit passing its warning level
+(once, until it has cleared), a breach opening, an escalation reaching them, a
+request for budget or acceptance, an acceptance granted or lapsed, a breach
+passing to them, and anything waiting for their decision or for them to commit
+in person. Nobody is told about what they did themselves.
+
+What the engine tells people is decided by a pure function of the ledger and
+recorded in an outbox before it is delivered, so who was told what, and when,
+is part of the record. Delivery posts each notification to a webhook: a
+person's own if one is configured, otherwise a default. A failed delivery is
+retried a few times and then marked as failed; a notification with nowhere to
+go waits.
+
+A notification is one line. When a breach opens, a **briefing agent** is also
+asked to explain it to the owner: what moved and why, and what each response
+would achieve. It may write only to the owners concerned with its job.
 
 ## 8. Agents
 

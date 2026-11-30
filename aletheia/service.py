@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import copy
 import math
+import os
 import re
 import uuid
 from collections.abc import Callable
@@ -14,7 +15,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from . import calibration, escalation, inference, reorg
+from . import calibration, escalation, inference, notify, reorg
 from . import exposure as exp
 from .model import (
     HARM_CLASSES,
@@ -29,6 +30,7 @@ from .model import (
     Job,
     Limits,
     LossEvent,
+    Notification,
     Principal,
     Proposal,
     Range,
@@ -54,6 +56,7 @@ AGENT_WRITES = {
         "propose_risk_change",
     },
     "calibration": {"challenge_estimate", "report_loss_event"},
+    "briefing": {"post_briefing"},
 }
 CONNECTOR = "aletheia:connector"
 SCHEDULER = "aletheia:scheduler"
@@ -200,7 +203,25 @@ class Service:
 
             result = fn(tx, record)
             self._evaluate(tx)
+            self._queue_notifications(tx)
             return result
+
+    def _queue_notifications(self, tx: Transaction) -> None:
+        """Record who should be told about what this transaction did."""
+        for entry in list(tx.appended):
+            if entry.type.startswith("notification_"):
+                continue
+            for note in notify.for_entry(tx.state, entry):
+                self._queue(tx, escalation.ENGINE, **note)
+
+    def _queue(self, tx: Transaction, sent_by: str, **fields) -> Notification:
+        note = Notification(
+            id=_new("note"), sent_by=sent_by, created_at=self.store.clock(), **fields
+        )
+        self._system(
+            tx, sent_by, "notification_queued", {"notification": note.model_dump(mode="json")}
+        )
+        return note
 
     def _evaluate(self, tx: Transaction) -> int:
         """Bring breaches up to date with the register and the clock."""
@@ -216,6 +237,19 @@ class Service:
                     recorded_at=now,
                 )
             )
+        # A breach is also a prompt for a fuller explanation than a notification.
+        for type_, payload in changes:
+            if type_ == "breach_opened":
+                breach = payload["breach"]
+                self._create_job(
+                    tx,
+                    role="briefing",
+                    scope_id=breach["scope_id"],
+                    breach_ids=[breach["id"]],
+                    reason="a breach opened",
+                    question="Explain this breach to the scope's owner: what moved, why, "
+                    "and what their options are.",
+                )
         return len(changes)
 
     def tick(self) -> dict:
@@ -223,7 +257,9 @@ class Service:
         deadlines, expire acceptances. Run on a timer."""
         with self.store.transaction() as tx:
             quiet = self._accrue(tx)
-            return {"changes": self._evaluate(tx), "quiet_periods": quiet}
+            changes = self._evaluate(tx)
+            self._queue_notifications(tx)
+            return {"changes": changes, "quiet_periods": quiet}
 
     def _accrue(self, tx: Transaction) -> int:
         """Count time without a recorded loss as evidence (DESIGN 5.2). Each
@@ -2513,6 +2549,12 @@ class Service:
             "question": job.question,
             "scope": {"scope_id": scope.id, "name": scope.name},
             "risks": risks,
+            "breaches": [
+                self._breach_summary(state, state.breaches[bid])
+                for bid in job.breach_ids
+                if bid in state.breaches
+            ],
+            "may_brief": self._briefable(state, job) if job.role == "briefing" else [],
             "decisions": [
                 {
                     "decision_id": d.id,
@@ -3987,6 +4029,118 @@ class Service:
         }
         record("proposal_decided", payload, result)
         return result
+
+    # --- notifications -------------------------------------------------------
+
+    @staticmethod
+    def _briefable(state: RegisterState, job: Job) -> list[str]:
+        """Who a briefing agent may write to: the owners of its job's scope
+        and of every scope above, and whoever holds its breaches."""
+        people = {state.scopes[s].owner for s in (job.scope_id, *state.ancestors(job.scope_id))}
+        for bid in job.breach_ids:
+            if bid in state.breaches:
+                people |= {state.breaches[bid].holder, *state.breaches[bid].informed}
+        return sorted(people)
+
+    def post_briefing(
+        self,
+        principal: Principal,
+        to: str,
+        subject: str,
+        body: str,
+        idempotency_key: str,
+        links: list[dict] | None = None,
+    ) -> dict:
+        """A briefing agent's explanation to a person concerned with its job."""
+        if principal.job_id is None:
+            raise _not_found("job; this tool is for platform agents")
+        if not str(subject or "").strip() or not str(body or "").strip():
+            raise AletheiaError("invalid_input", "a briefing needs a subject and a body")
+        clean = []
+        for link in links or []:
+            if not isinstance(link, dict) or set(link) != {"type", "id"}:
+                raise AletheiaError("invalid_input", "each link is {type, id}")
+            clean.append({"type": str(link["type"]), "id": str(link["id"])})
+
+        def run(tx, record):
+            job = tx.state.jobs[principal.job_id]
+            allowed = self._briefable(tx.state, job)
+            if to not in allowed:
+                raise AletheiaError(
+                    "not_permitted_for_tier",
+                    f"this job may brief only {', '.join(allowed)}",
+                )
+            note = Notification(
+                id=_new("note"),
+                to=to,
+                kind="briefing",
+                subject=str(subject).strip(),
+                body=str(body),
+                links=clean,
+                sent_by=principal.id,
+                created_at=self.store.clock(),
+            )
+            result = {"notification_id": note.id, "status": "queued", "to": to}
+            record("notification_queued", {"notification": note.model_dump(mode="json")}, result)
+            return result
+
+        return self._write(principal, idempotency_key, subject or "briefing", run, "post_briefing")
+
+    @staticmethod
+    def _note_view(n: Notification) -> dict:
+        return {
+            "notification_id": n.id,
+            "to": n.to,
+            "kind": n.kind,
+            "subject": n.subject,
+            "untrusted_body": n.body,
+            "links": n.links,
+            "sent_by": n.sent_by,
+            "created_at": n.created_at.isoformat(),
+            "status": n.status,
+            "attempts": n.attempts,
+            "last_error": n.last_error,
+        }
+
+    def list_notifications(self, principal: Principal, status: str | None = None) -> dict:
+        """What you have been told. The risk function and audit see everyone's."""
+        state = self.store.read()
+        everything = self._sees_all(state, principal)
+        notes = [
+            self._note_view(n)
+            for n in sorted(state.notifications.values(), key=lambda n: n.created_at, reverse=True)
+            if (everything or n.to == principal.id) and (status is None or n.status == status)
+        ]
+        return {"notifications": notes}
+
+    def deliver(self, send: notify.Sender = notify.post, environ=None) -> dict:
+        """Post what is waiting in the outbox. Each notification is tried up
+        to a few times; one with nowhere to go waits until somewhere is
+        configured."""
+        environ = os.environ if environ is None else environ
+        waiting = [n for n in self.store.read().notifications.values() if n.status == "queued"]
+        sent = failed = held = 0
+        for note in sorted(waiting, key=lambda n: n.created_at):
+            url = notify.webhook_for(note.to, environ)
+            if not url:
+                held += 1
+                continue
+            try:
+                send(url, notify.payload(note))
+                outcome: dict[str, Any] = {"status": "sent"}
+                sent += 1
+            except Exception as e:  # a failed delivery must not stop the rest
+                last = note.attempts + 1 >= notify.MAX_ATTEMPTS
+                outcome = {"status": "failed" if last else "queued", "error": str(e)[:300]}
+                failed += 1
+            with self.store.transaction() as tx:
+                self._system(
+                    tx,
+                    escalation.ENGINE,
+                    "notification_delivered",
+                    {"notification_id": note.id, **outcome},
+                )
+        return {"sent": sent, "failed": failed, "no_destination": held}
 
     # --- integrity -----------------------------------------------------------
 

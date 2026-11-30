@@ -431,11 +431,29 @@ class LossEvent(Model):
     recorded_at: datetime
 
 
+class Notification(Model):
+    """Something a person should know. It is recorded here first and then
+    delivered, so that what people were told, and when, is on the record."""
+
+    id: str
+    to: str
+    kind: str
+    subject: str
+    body: str = ""
+    links: list[dict[str, str]] = []
+    sent_by: str
+    created_at: datetime
+    status: Literal["queued", "sent", "failed"] = "queued"
+    attempts: int = 0
+    last_error: str | None = None
+    sent_at: datetime | None = None
+
+
 class Job(Model):
     """One assignment for a platform agent."""
 
     id: str
-    role: Literal["discovery", "update", "calibration"]
+    role: Literal["discovery", "update", "calibration", "briefing"]
     scope_id: str
     question: str
     reason: str
@@ -443,6 +461,7 @@ class Job(Model):
     signal_ids: list[str] = []
     loss_event_ids: list[str] = []
     decision_ids: list[str] = []
+    breach_ids: list[str] = []
     status: Literal["queued", "running", "completed", "failed"] = "queued"
     created_at: datetime
     started_at: datetime | None = None
@@ -521,6 +540,10 @@ EntryType = Literal[
     "decision_outcome_recorded",
     "driver_evidence_applied",
     "control_tested",
+    "limit_warning",
+    "limit_warning_cleared",
+    "notification_queued",
+    "notification_delivered",
 ]
 
 
