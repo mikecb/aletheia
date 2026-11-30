@@ -1,6 +1,6 @@
 # Aletheia — Stack
 
-Status: draft v0.1 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.2 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
 [TOOLS.md](TOOLS.md)
 
 ## 1. Decisions
@@ -41,6 +41,10 @@ aletheia/
   connectors/    directory/HR, incidents, change records, outside signals
 ```
 
+These begin as single modules (`aletheia/inference.py` and so on) and become
+packages as they grow. In phase 1 the business rules sit in one module,
+`service.py`, which is the only thing `tools.py` and the command line call.
+
 `tools/` and `web/` contain no business rules. Everything they can do is a call
 into a module that enforces authority and writes to the ledger, so the two
 front doors cannot drift apart.
@@ -55,7 +59,7 @@ without touching the design.
 | Arrays and simulation | NumPy |
 | Distributions and fitting | SciPy |
 | Schemas for tools, ledger entries, agent results | Pydantic |
-| MCP server | the official MCP Python SDK, Streamable HTTP transport |
+| MCP server | the official MCP Python SDK (2.x), stdio first, Streamable HTTP with OAuth later |
 | Web view | a small ASGI app with server-rendered templates; no client framework |
 | Postgres access | psycopg, with plain SQL migrations |
 | Background jobs | a Postgres-backed queue (`SELECT ... FOR UPDATE SKIP LOCKED`) |
@@ -72,16 +76,21 @@ wrote it, `recorded_at`, and `effective_at`. The application role has no
 `UPDATE` or `DELETE` privilege on it, and a trigger rejects both. Entries
 reference what they supersede; nothing is edited in place.
 
-**Derived state.** Current-state tables (risks, estimates, budgets, breach
-status, pending proposals) are projections of the ledger, updated in the same
-transaction as the entry that changes them. They can be dropped and rebuilt by
-replay, which is also how as-of queries for past dates are answered.
+**Derived state.** The current register is a projection of the ledger, updated
+in the same transaction as the entry that changes it. It can be dropped and
+rebuilt by replay, which is also how as-of queries for past dates are
+answered. In phase 1 the projection is a single JSON document, read whole on
+each call and written under a lock that allows one writer at a time. That is
+simple and exactly consistent, and it will not scale past a few thousand risks;
+splitting it into per-entity tables is a storage change behind the same
+interface.
 
-**Trial vectors.** Each risk's per-trial losses are stored as a compressed
-`float32` array in a binary column, keyed by risk and simulation version. At
-the default 10,000 trials this is about 40 KB per risk before compression, so a
-register of 10,000 risks is well under a gigabyte. Scope totals are stored the
-same way.
+**Trial vectors.** Each risk's per-trial event counts and losses are stored as
+a compressed binary column, keyed by a hash of everything that determines them
+(the risk's current beliefs, its drivers, the seed, the trial count). A risk
+whose inputs have not changed is never re-simulated, and nothing needs
+invalidating. At the default 10,000 trials this is about 120 KB per risk before
+compression. Scope totals are summed on demand.
 
 **Jobs.** Simulation runs, escalation timers, connector syncs, and agent
 dispatches are rows in a queue table. No separate broker.
@@ -97,9 +106,12 @@ dispatches are rows in a queue table. No separate broker.
   attributable to the thing that changed.
 - **Order.** Drivers first, then each risk conditional on its drivers, then
   apportionment to scopes.
-- **Incremental roll-up.** When a risk changes, only its vector is recomputed;
-  each ancestor's total is adjusted by the difference. A full re-run is needed
-  only when a driver, the master seed, or the trial count changes.
+- **Incremental roll-up.** When a risk changes, only its vector is recomputed.
+  A driver change re-simulates only the risks linked to it.
+- **Draws.** Rates, vulnerabilities, and event counts are drawn through
+  inverse distribution functions of fixed random numbers, so lowering a risk's
+  frequency never adds an event in any trial. What-if comparisons are therefore
+  free of sampling noise.
 - **Contributions.** A risk's contribution to a scope's tail is its mean loss
   over that scope's worst 5% of trials, computed from the stored vectors.
 - **What-if.** The same code path, run against a copy of the affected vectors
@@ -114,7 +126,16 @@ exact calculation, takes microseconds, and replays identically.
 |---|---|---|
 | Event frequency | Poisson rate with a Gamma prior | event counts over an exposure period, including zero events as time passes |
 | Vulnerability; control effectiveness | probability with a Beta prior | successes and failures: attempts resisted, tests passed |
-| Loss magnitude | lognormal with a conjugate prior on its parameters | observed costs |
+| Loss magnitude | lognormal with fixed spread and a Normal prior on its centre | observed costs |
+
+The magnitude model learns the typical size of a loss from observed costs but
+keeps the spread the estimator gave. Learning the spread as well gives a
+predictive distribution with no finite mean, which would make expected annual
+loss meaningless; a model that learns both safely is left for the sampler.
+
+**Drivers.** A driver is a condition that is either present or absent in a
+simulated year, with a probability set by the risk function. A risk linked to
+it has its frequency multiplied when the driver is present.
 
 **From a range to a prior.** An estimator's calibrated range (low, most likely,
 high, confidence) is fitted to the matching prior family. The fit is recorded,

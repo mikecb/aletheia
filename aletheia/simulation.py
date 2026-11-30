@@ -1,0 +1,126 @@
+"""Monte Carlo simulation over shared trials (DESIGN 5.3, STACK 5).
+
+Each trial is one possible next 12 months. Every driver and every risk draws
+from its own random stream, so changing one risk never shifts another's
+draws, and all vectors line up trial by trial: the exposure of any scope is
+the element-wise sum of the vectors beneath it."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from dataclasses import dataclass
+
+import numpy as np
+from scipy import stats
+
+from .model import AletheiaError, Beliefs, Driver, DriverLink, Settings
+
+MAX_EVENTS_PER_TRIAL = 5_000
+
+
+def _stream(settings: Settings, *key: str) -> np.random.Generator:
+    digest = hashlib.sha256("\x1f".join(key).encode()).digest()
+    return np.random.default_rng(
+        np.random.SeedSequence([settings.master_seed, int.from_bytes(digest[:8], "big")])
+    )
+
+
+def _uniform(settings: Settings, *key: str) -> np.ndarray:
+    # Open interval, so inverse CDFs stay finite.
+    u = _stream(settings, *key).random(settings.trials)
+    return np.clip(u, 1e-12, 1 - 1e-12)
+
+
+def simulate_driver(driver: Driver, settings: Settings) -> np.ndarray:
+    """Whether the driver is present in each trial."""
+    return _uniform(settings, "driver", driver.id) < driver.probability
+
+
+@dataclass(frozen=True)
+class RiskTrials:
+    events: np.ndarray  # int32: loss events in each trial
+    loss: np.ndarray | None  # float64: loss in each trial; None for intangible
+
+
+def simulate_risk(
+    risk_id: str,
+    beliefs: Beliefs,
+    links: list[DriverLink],
+    driver_on: dict[str, np.ndarray],
+    settings: Settings,
+) -> RiskTrials:
+    """Simulate one risk. Parameters are drawn from current belief in every
+    trial, so uncertainty about the risk is part of its loss distribution.
+
+    Draws use inverse CDFs of fixed uniforms: lowering a risk's frequency
+    never raises its event count in any trial, which keeps what-if
+    comparisons free of sampling noise."""
+    n = settings.trials
+    f = beliefs.frequency
+    rate = stats.gamma.ppf(_uniform(settings, "risk", risk_id, "rate"), f.shape, scale=1 / f.rate)
+    if beliefs.vulnerability is not None:
+        v = beliefs.vulnerability
+        rate = rate * stats.beta.ppf(_uniform(settings, "risk", risk_id, "vuln"), v.a, v.b)
+    for link in links:
+        rate = rate * np.where(driver_on[link.driver_id], link.frequency_multiplier, 1.0)
+    events = stats.poisson.ppf(_uniform(settings, "risk", risk_id, "count"), rate)
+    events = np.nan_to_num(events, nan=0.0).astype(np.int32)
+
+    if beliefs.magnitude is None:
+        return RiskTrials(events=events, loss=None)
+
+    most = int(events.max(initial=0))
+    if most > MAX_EVENTS_PER_TRIAL:
+        raise AletheiaError(
+            "invalid_input",
+            f"risk {risk_id} produces over {MAX_EVENTS_PER_TRIAL} events in a year; "
+            "model it as fewer, larger aggregate events",
+        )
+    m = beliefs.magnitude
+    centre = m.mu + math.sqrt(m.tau2) * _stream(settings, "risk", risk_id, "centre").standard_normal(n)
+    sigma = math.sqrt(m.sigma2)
+    loss = np.zeros(n)
+    for k in range(most):
+        z = _stream(settings, "risk", risk_id, "size", str(k)).standard_normal(n)
+        loss += np.where(events > k, np.exp(centre + sigma * z), 0.0)
+    return RiskTrials(events=events, loss=loss)
+
+
+def cache_key(
+    risk_id: str, beliefs: Beliefs, links: list[DriverLink], drivers: dict[str, Driver], settings: Settings
+) -> str:
+    """Identifies a risk's trial vector by everything that determines it."""
+    doc = {
+        "risk": risk_id,
+        "beliefs": beliefs.model_dump(),
+        "links": [
+            [l.driver_id, l.frequency_multiplier, drivers[l.driver_id].probability] for l in links
+        ],
+        "seed": settings.master_seed,
+        "trials": settings.trials,
+    }
+    return hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()
+
+
+# --- measures ----------------------------------------------------------------
+
+
+def tail_count(settings: Settings) -> int:
+    return max(1, math.ceil(settings.trials * (1 - settings.tail_level) - 1e-9))
+
+
+def worst_trials(loss: np.ndarray, settings: Settings) -> np.ndarray:
+    """Indices of the trials that make up the tail."""
+    k = tail_count(settings)
+    return np.argpartition(loss, len(loss) - k)[len(loss) - k :]
+
+
+def expected_loss(loss: np.ndarray) -> float:
+    return float(loss.mean())
+
+
+def tail_loss(loss: np.ndarray, settings: Settings) -> float:
+    """Expected shortfall: the mean loss over the worst trials."""
+    return float(loss[worst_trials(loss, settings)].mean())

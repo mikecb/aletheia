@@ -1,0 +1,105 @@
+"""Command line. Besides running the server, this is the stand-in for the
+approval surface until the web view exists: the commands that commit
+human-only actions are meant to be typed by the person named in `--as`."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+
+from .model import AletheiaError, Principal
+from .service import Service
+from .store import PostgresStore
+
+DEFAULT_DSN = "postgresql://aletheia:aletheia@localhost/aletheia"
+
+
+def _service() -> tuple[Service, PostgresStore]:
+    store = PostgresStore(os.environ.get("ALETHEIA_DATABASE_URL", DEFAULT_DSN))
+    return Service(store), store
+
+
+def main(argv: list[str] | None = None) -> None:
+    parser = argparse.ArgumentParser(prog="aletheia")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("init-db", help="create the tables")
+
+    p = sub.add_parser("bootstrap", help="create the company scope (once)")
+    p.add_argument("--company", required=True)
+    p.add_argument("--owner", required=True)
+    p.add_argument("--currency", default="USD")
+
+    p = sub.add_parser("grant-role", help="give someone the risk_function or audit role")
+    p.add_argument("--as", dest="who", required=True)
+    p.add_argument("--to", required=True)
+    p.add_argument("--role", required=True)
+
+    p = sub.add_parser("set-driver", help="create or revise a shared driver")
+    p.add_argument("--as", dest="who", required=True)
+    p.add_argument("--id", required=True)
+    p.add_argument("--name", required=True)
+    p.add_argument("--probability", type=float, required=True)
+    p.add_argument("--description", default="")
+    p.add_argument("--rationale", required=True)
+
+    p = sub.add_parser("approvals", help="what is waiting for you to commit")
+    p.add_argument("--as", dest="who", required=True)
+
+    for name in ("approve", "decline"):
+        p = sub.add_parser(name, help=f"{name} a prepared action, in person")
+        p.add_argument("draft_id")
+        p.add_argument("--as", dest="who", required=True)
+
+    sub.add_parser("verify", help="check the register against a replay of the ledger")
+    sub.add_parser("serve", help="run the MCP server on stdio for ALETHEIA_PRINCIPAL")
+
+    args = parser.parse_args(argv)
+    service, store = _service()
+    try:
+        out = _run(args, service, store)
+    except AletheiaError as e:
+        print(f"{e.code}: {e.message}", file=sys.stderr)
+        raise SystemExit(1) from None
+    if out is not None:
+        print(json.dumps(out, indent=2, default=str))
+
+
+def _run(args, service: Service, store: PostgresStore):
+    def person() -> Principal:
+        return Principal(id=args.who, human=True)
+
+    match args.command:
+        case "init-db":
+            store.init_schema()
+            return {"ok": True}
+        case "bootstrap":
+            return service.bootstrap(
+                Principal(id=args.owner, human=True), args.company, args.owner,
+                {"currency": args.currency},
+            )
+        case "grant-role":
+            return service.grant_role(person(), args.to, args.role)
+        case "set-driver":
+            return service.set_driver(
+                person(),
+                {"id": args.id, "name": args.name, "probability": args.probability,
+                 "description": args.description},
+                args.rationale,
+                f"driver:{args.id}:{args.probability}:{args.name}",
+            )
+        case "approvals":
+            return service.list_my_actions(person())
+        case "approve":
+            return service.commit_draft(person(), args.draft_id, "commit")
+        case "decline":
+            return service.commit_draft(person(), args.draft_id, "decline")
+        case "verify":
+            return service.verify()
+        case "serve":
+            from .tools import build_server, principal_from_env
+
+            build_server(service, principal_from_env()).run("stdio")
+            return None

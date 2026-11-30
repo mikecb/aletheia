@@ -1,0 +1,133 @@
+"""The register as derived from the ledger.
+
+`apply` is the only place state changes. Current state is the fold of `apply`
+over every ledger entry; state at a past time is the fold over the entries
+recorded up to then (DESIGN 10.1). Commands are validated before an entry is
+written, so `apply` itself never rejects."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from pydantic import Field
+
+from .model import (
+    Beliefs,
+    Budget,
+    Draft,
+    Driver,
+    Entry,
+    Evidence,
+    Model,
+    Proposal,
+    Risk,
+    RiskSpec,
+    Scope,
+    Settings,
+)
+
+
+class RegisterState(Model):
+    settings: Settings = Settings()
+    scopes: dict[str, Scope] = {}
+    drivers: dict[str, Driver] = {}
+    risks: dict[str, Risk] = {}
+    budgets: dict[str, Budget] = {}
+    proposals: dict[str, Proposal] = {}
+    drafts: dict[str, Draft] = {}
+    roles: dict[str, list[str]] = {}
+    # principal + idempotency key -> the result first returned
+    results: dict[str, Any] = Field(default_factory=dict)
+
+    # --- tree helpers ---
+
+    def root(self) -> Scope | None:
+        return next((s for s in self.scopes.values() if s.parent_id is None), None)
+
+    def children(self, scope_id: str) -> list[Scope]:
+        return sorted(
+            (s for s in self.scopes.values() if s.parent_id == scope_id), key=lambda s: s.name
+        )
+
+    def subtree(self, scope_id: str) -> set[str]:
+        """The scope and all its descendants."""
+        out, frontier = {scope_id}, [scope_id]
+        while frontier:
+            current = frontier.pop()
+            for s in self.scopes.values():
+                if s.parent_id == current and s.id not in out:
+                    out.add(s.id)
+                    frontier.append(s.id)
+        return out
+
+    def ancestors(self, scope_id: str) -> list[str]:
+        """Parent, grandparent, ... up to the root."""
+        out: list[str] = []
+        current = self.scopes[scope_id].parent_id
+        while current is not None:
+            out.append(current)
+            current = self.scopes[current].parent_id
+        return out
+
+    def active_risks(self) -> list[Risk]:
+        return [r for r in self.risks.values() if r.status == "active"]
+
+
+def apply(state: RegisterState, entry: Entry) -> None:
+    """Apply one ledger entry to the register."""
+    p = entry.payload
+    match entry.type:
+        case "company_bootstrapped":
+            state.settings = Settings(**p["settings"])
+            scope = Scope(**p["scope"])
+            state.scopes[scope.id] = scope
+        case "role_granted":
+            roles = state.roles.setdefault(p["principal"], [])
+            if p["role"] not in roles:
+                roles.append(p["role"])
+        case "driver_set":
+            driver = Driver(**p["driver"])
+            state.drivers[driver.id] = driver
+        case "risk_proposed":
+            proposal = Proposal(**p["proposal"])
+            state.proposals[proposal.id] = proposal
+        case "proposal_decided":
+            proposal = state.proposals[p["proposal_id"]]
+            proposal.status = p["status"]
+            proposal.decided_by = entry.principal
+            proposal.decision_rationale = entry.rationale
+            if p["status"] == "accepted":
+                risk = Risk(
+                    id=p["risk_id"],
+                    spec=RiskSpec(**p["spec"]),
+                    priors=Beliefs(**p["priors"]),
+                    created_at=entry.recorded_at,
+                )
+                state.risks[risk.id] = risk
+                proposal.risk_id = risk.id
+                proposal.spec = risk.spec
+        case "evidence_applied":
+            risk = state.risks[p["risk_id"]]
+            for ev in p["evidence"]:
+                risk.evidence.append(Evidence(**ev))
+        case "draft_created":
+            draft = Draft(**p["draft"])
+            state.drafts[draft.id] = draft
+        case "draft_declined":
+            state.drafts[p["draft_id"]].status = "declined"
+        case "draft_committed":
+            draft = state.drafts[p["draft_id"]]
+            draft.status = "committed"
+            for scope in p.get("scopes", []):
+                state.scopes[scope["id"]] = Scope(**scope)
+            for budget in p.get("budgets", []):
+                state.budgets[budget["scope_id"]] = Budget(**budget)
+    if entry.idempotency_key is not None and "result" in p:
+        state.results[f"{entry.principal}\x1f{entry.idempotency_key}"] = p["result"]
+
+
+def fold(entries: list[Entry]) -> RegisterState:
+    state = RegisterState()
+    for entry in entries:
+        apply(state, entry)
+    return state
