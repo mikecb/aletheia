@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.12 · 2026-11-30
+Status: draft v0.13 · 2026-11-30
 
 ## 1. Summary
 
@@ -353,11 +353,27 @@ noise: when a limit is raised above the measure, the breach closes at once.
 
 ### 6.4 Re-organisation
 
-When scopes are moved, split, or merged mid-year, budget follows the risks:
-each risk carries budget to its new scope in proportion to its contribution to
-the old scope's measures. Open breaches and accepted excesses transfer to the
-new owner, who must reconfirm the response within the normal deadline. History
-stays attached to the risks, so it survives any change to the tree.
+When scopes are moved, split, or merged mid-year, budget follows the risks.
+Whatever moves takes its budget with it, and every scope between the old place
+and the new one is adjusted by the same amount, so the allocation invariant
+holds throughout and the company's own budget is untouched.
+
+- **Moving a scope** takes its whole budget, and everything beneath it, to the
+  new parent.
+- **Moving a risk** takes budget in proportion to the risk's contribution to
+  its old scope's measures, but no more than that scope holds in reserve for
+  the risks it owns directly. A scope is split by adding a scope and moving
+  risks to it.
+- **Merging a scope** into another hands over its risks, its child scopes, its
+  budget, and its records.
+- **Open breaches** go with the scope they concern. A new owner must confirm
+  the response within the normal deadline; what the previous owner promised
+  stays on the record. An accepted excess stays accepted.
+- **Who decides.** The owner of the lowest scope that contains both the old
+  place and the new one, in person.
+
+History stays attached to the risks, so it survives any change to the tree,
+and the tree as it was can still be read as of any earlier time.
 
 ### 6.5 Default thresholds
 

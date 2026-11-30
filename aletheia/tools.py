@@ -600,17 +600,26 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
 
     @server.tool()
     def draft_scope_change(
-        action: Literal["add", "change_owner"],
+        action: Literal["add", "change_owner", "move", "merge", "move_risk"],
         rationale: str,
         idempotency_key: str,
         parent_id: str | None = None,
         scope_id: str | None = None,
         name: str | None = None,
         owner: str | None = None,
+        target_id: str | None = None,
+        risk_id: str | None = None,
     ) -> dict:
-        """Prepare a change to the scope tree for a person to commit: add a
-        scope under `parent_id` (name, owner), or change the owner of
-        `scope_id`."""
+        """Prepare a change to the scope tree for a person to commit.
+        "add": a scope under `parent_id` (name, owner). "change_owner": a new
+        `owner` for `scope_id`. "move": `scope_id`, with everything beneath
+        it, to a new `parent_id`. "merge": `scope_id` into `target_id`, which
+        takes its risks, its child scopes and its budget. "move_risk":
+        `risk_id` to the scope `target_id` (to split a scope, add one and move
+        risks to it). Budget follows whatever moves, and open breaches pass to
+        the new owner to confirm. The result shows the budgets as they would
+        be. The owner of the lowest scope containing everything affected
+        commits it."""
         return call(
             service.draft_scope_change,
             action,
@@ -620,6 +629,8 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
             scope_id,
             name,
             owner,
+            target_id,
+            risk_id,
         )
 
     @server.tool()
