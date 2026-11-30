@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.7 · 2026-11-30
+Status: draft v0.8 · 2026-11-30
 
 ## 1. Summary
 
@@ -194,7 +194,9 @@ down, and the engine can show an owner where it would help most.
 - Evidence that is later corrected or withdrawn is reversed by replaying the
   chain without it, not by a compensating guess.
 - An owner can challenge a prior or a judged likelihood, but cannot decline an
-  observed update.
+  observed update. An owner may withdraw a judgement from one of their risks
+  at any time, whoever made it and whether or not it was applied without them;
+  the estimate becomes what it would have been without it.
 
 ### 5.3 Simulation
 
@@ -447,8 +449,8 @@ and no owner can read it all and weigh it. Agents watch the sources, decide
 what bears on which risk, judge how strongly, and keep beliefs current between
 the moments a person looks.
 
-Many small auto-applied changes in one direction are summed over a window and
-treated as one change, so the threshold cannot be passed in slices.
+Everything applied without the owner within a 30-day window is counted as one
+change when the threshold is tested, so it cannot be passed in slices.
 
 Proposals that sit unanswered are themselves reported, and a stale estimate is
 marked as such wherever it is shown.
@@ -559,7 +561,8 @@ agents, drivers). Two seams are kept deliberately open:
 2. **Accountability.** Breach records, responses, escalation, acceptance,
    attribution of exposure changes. *Built.*
 3. **Platform agents in one pilot domain.** Discovery and update agents with
-   connectors for that domain; autonomy tiers. The pilot domain is cyber and
+   connectors for that domain; autonomy tiers. *Built, with the Claude Code
+   runner; the briefing agent and the production runners are still to come.* The pilot domain is cyber and
    technology, since FAIR practice and loss data are most mature there.
 4. **Calibration.** Loss events, scoring, source weights.
 5. **Breadth.** Further domains; decision and world models.

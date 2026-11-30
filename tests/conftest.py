@@ -40,6 +40,18 @@ def _postgres(clock):
     return store
 
 
+@pytest.fixture(autouse=True)
+def repeatable_ids(monkeypatch):
+    """Ids seed each risk's random stream, so fixed ids make every simulated
+    number in a test the same on every run and on both stores."""
+    import itertools
+
+    from aletheia import service
+
+    counter = itertools.count(1)
+    monkeypatch.setattr(service, "_new", lambda prefix: f"{prefix}_{next(counter):010d}")
+
+
 @pytest.fixture(params=["memory", "postgres"])
 def store(request):
     clock = Clock()

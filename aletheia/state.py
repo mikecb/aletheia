@@ -20,12 +20,14 @@ from .model import (
     Driver,
     Entry,
     Evidence,
+    Job,
     Model,
     Proposal,
     Risk,
     RiskSpec,
     Scope,
     Settings,
+    Signal,
 )
 
 
@@ -38,6 +40,8 @@ class RegisterState(Model):
     proposals: dict[str, Proposal] = {}
     drafts: dict[str, Draft] = {}
     breaches: dict[str, Breach] = {}
+    signals: dict[str, Signal] = {}
+    jobs: dict[str, Job] = {}
     # "<scope id>|<limit>" -> when the limit was first seen exceeded
     watches: dict[str, datetime] = {}
     roles: dict[str, list[str]] = {}
@@ -104,7 +108,11 @@ def apply(state: RegisterState, entry: Entry) -> None:
             proposal.status = p["status"]
             proposal.decided_by = entry.principal
             proposal.decision_rationale = entry.rationale
-            if p["status"] == "accepted":
+            if p["status"] == "accepted" and proposal.kind == "evidence":
+                proposal.risk_id = p["risk_id"]
+                for ev in p["evidence"]:
+                    state.risks[p["risk_id"]].evidence.append(Evidence(**ev))
+            elif p["status"] == "accepted":
                 risk = Risk(
                     id=p["risk_id"],
                     spec=RiskSpec(**p["spec"]),
@@ -118,6 +126,24 @@ def apply(state: RegisterState, entry: Entry) -> None:
             risk = state.risks[p["risk_id"]]
             for ev in p["evidence"]:
                 risk.evidence.append(Evidence(**ev))
+        case "evidence_withdrawn":
+            risk = state.risks[p["risk_id"]]
+            risk.evidence = [ev for ev in risk.evidence if ev.id != p["evidence_id"]]
+        case "signal_recorded":
+            signal = Signal(**p["signal"])
+            state.signals[signal.id] = signal
+        case "job_created":
+            job = Job(**p["job"])
+            state.jobs[job.id] = job
+        case "job_started":
+            job = state.jobs[p["job_id"]]
+            job.status, job.started_at = "running", entry.recorded_at
+        case "job_completed":
+            job = state.jobs[p["job_id"]]
+            job.status, job.finished_at, job.report = "completed", entry.recorded_at, p["report"]
+        case "job_failed":
+            job = state.jobs[p["job_id"]]
+            job.status, job.finished_at, job.failure = "failed", entry.recorded_at, p["reason"]
         case "draft_created":
             draft = Draft(**p["draft"])
             state.drafts[draft.id] = draft
@@ -142,6 +168,8 @@ def apply(state: RegisterState, entry: Entry) -> None:
             state.watches.pop(f"{breach.scope_id}|{breach.limit}", None)
         case "breach_changed":
             _change_breach(state, p, entry)
+    if entry.job_id is not None and not entry.type.startswith("job_"):
+        state.jobs[entry.job_id].calls.append(entry.id)
     if entry.idempotency_key is not None and "result" in p:
         state.results[f"{entry.principal}\x1f{entry.idempotency_key}"] = p["result"]
 

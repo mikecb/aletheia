@@ -78,11 +78,25 @@ class Beliefs(Model):
 
 
 class Evidence(Model):
-    """One piece of observed evidence bearing on one factor of one risk."""
+    """One piece of evidence bearing on one factor of one risk.
+
+    Observed evidence is data the engine can use directly. Judged evidence is
+    someone's reading of what a piece of information means, given either as
+    the observations it is worth (`observations`) or as a likelihood ratio:
+    the information is `likelihood_ratio` times as probable if the factor is
+    at or above `threshold` as if it is below. `weight` scales how far a
+    judgement moves the estimate."""
 
     id: str
     factor: Factor
-    observations: dict[str, Any]
+    kind: Literal["observed", "judged"] = "observed"
+    observations: dict[str, Any] = {}
+    likelihood_ratio: float | None = None
+    threshold: float | None = None
+    weight: float = 1.0
+    reasoning: str = ""
+    auto_applied: bool = False
+    job_id: str | None = None
     summary: str
     source_ref: str | None = None
     derived_from: str | None = None
@@ -209,9 +223,11 @@ class Budget(Model):
 
 class Proposal(Model):
     id: str
-    kind: Literal["new_risk"]
+    kind: Literal["new_risk", "evidence"]
     scope_id: str
-    spec: RiskSpec
+    spec: RiskSpec | None = None
+    evidence: list[Evidence] = []
+    reason: str = ""
     proposed_by: str
     rationale: str
     status: Literal["pending", "accepted", "rejected"] = "pending"
@@ -269,6 +285,42 @@ class Draft(Model):
     created_at: datetime
 
 
+class Signal(Model):
+    """Something a connector saw that may bear on the register: a published
+    vulnerability, an incident, a change. Its text comes from outside and is
+    never trusted as an instruction."""
+
+    id: str
+    source: str
+    kind: str = "other"
+    title: str
+    body: str = ""
+    url: str | None = None
+    observed_at: datetime | None = None
+    scope_id: str
+    recorded_at: datetime
+
+
+class Job(Model):
+    """One assignment for a platform agent."""
+
+    id: str
+    role: Literal["discovery", "update"]
+    scope_id: str
+    question: str
+    reason: str
+    risk_ids: list[str] = []
+    signal_ids: list[str] = []
+    status: Literal["queued", "running", "completed", "failed"] = "queued"
+    created_at: datetime
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    report: dict[str, Any] | None = None
+    failure: str | None = None
+    # Ledger entries written under this job.
+    calls: list[str] = []
+
+
 class Settings(Model):
     company: str = ""
     currency: str = "USD"
@@ -281,6 +333,14 @@ class Settings(Model):
     # A money limit must stay over (or back under) this long before a breach
     # opens (or closes). Intangible limits take effect at once.
     confirmation_days: float = 3.0
+    # A judged update is applied without the owner only if it moves the
+    # scope's measures by less than this share, counting every such update
+    # applied within the window as one.
+    materiality: float = 0.02
+    materiality_window_days: float = 30.0
+    # An estimate with nothing new for this long is sent to an update agent.
+    stale_after_days: float = 90.0
+    max_signals_per_job: int = 25
     response_business_days: int = 10
     intangible_response_business_days: int = 2
 
@@ -291,6 +351,9 @@ class Principal(Model):
 
     id: str
     human: bool = False
+    # Set for a platform agent: the job it is running and its role.
+    job_id: str | None = None
+    role: str | None = None
 
 
 # --- ledger ------------------------------------------------------------------
@@ -309,6 +372,12 @@ EntryType = Literal[
     "breach_observation_cleared",
     "breach_opened",
     "breach_changed",
+    "evidence_withdrawn",
+    "signal_recorded",
+    "job_created",
+    "job_started",
+    "job_completed",
+    "job_failed",
 ]
 
 
@@ -322,4 +391,5 @@ class Entry(Model):
     principal: str
     rationale: str = ""
     idempotency_key: str | None = None
+    job_id: str | None = None
     recorded_at: datetime

@@ -11,7 +11,7 @@ in.
 
 ## Status
 
-Phases 1 and 2 are built.
+Phases 1 to 3 are built.
 
 - **Core:** the scope tree, the register, the append-only ledger, Bayesian
   estimates updated by observed evidence, simulation and roll-up, budgets and
@@ -20,11 +20,16 @@ Phases 1 and 2 are built.
   escalation up the tree when deadlines pass, acceptance from the level above
   for a fixed term, and an explanation of why a scope's exposure moved.
 
-20 of the 28 tools are available.
+- **Agents:** judged evidence with the autonomy tiers (small, sourced
+  judgements apply at once; material ones go to the owner), platform agent
+  jobs for discovery and update, a runner that drives them with Claude Code,
+  and two connectors for the cyber and technology pilot.
 
-Not built yet: judged evidence and autonomy tiers, controls, loss events and
-calibration, platform-run agents, notifications, moving and merging scopes,
-sign-in through the company identity provider, and the web view. Until the web view exists, a
+24 tools are available.
+
+Not built yet: controls, loss events and calibration, the briefing agent and
+notifications, the Claude API and Managed Agents runners, moving and merging
+scopes, sign-in through the company identity provider, and the web view. Until the web view exists, a
 person commits human-only actions from the command line.
 
 ## Run it
@@ -62,6 +67,29 @@ Deadlines only move when the engine is told that time has passed. Run
 scheduler) so that breaches are confirmed, escalated, and reopened on time.
 
 `uv run aletheia verify` checks the register against a replay of the ledger.
+
+## Platform agents
+
+Agents are given work as jobs. Signals come in through connectors, the
+scheduler turns them (and estimates gone stale) into jobs, and a runner hands
+each job to an agent that can only read its job's scope and write what its role
+allows.
+
+```sh
+# what the outside world or your own systems saw
+uv run aletheia ingest kev --match "vendor-a,product-b"      # CISA known exploited vulnerabilities
+uv run aletheia ingest file incidents.jsonl --source tickets  # one JSON object per line: id, title, body...
+
+uv run aletheia plan-jobs                    # queue update and discovery jobs
+uv run aletheia run-jobs --limit 2           # run them with Claude Code, under your Claude login
+uv run aletheia jobs --as rita               # what each agent did (risk function or audit)
+```
+
+`run-jobs` uses the `claude` command on this machine and whatever account it is
+signed in to. That is for testing only: it spends that account's usage and is
+one person's identity, not a production one. An agent's small, sourced
+judgements are applied directly; anything material appears in the owner's
+`list_my_actions` to accept, amend, or reject.
 
 ## Develop
 
