@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.4 · 2026-11-30
+Status: draft v0.5 · 2026-11-30
 
 ## 1. Summary
 
@@ -43,8 +43,11 @@ Non-goals (for now)
 - **Money, as a distribution.** Every risk is a loss distribution in the
   company's reporting currency over a rolling 12-month horizon. Ordinal scores
   and heat maps are not used, because they cannot be summed against a budget.
-  The one exception is intangible risk (5.4), which is limited by probability
+  The one exception is intangible risk (5.5), which is limited by probability
   rather than priced.
+- **Beliefs, updated by evidence.** Every estimate is a belief held with stated
+  uncertainty. It starts as a prior and is updated by Bayes' rule whenever new
+  information or an actual loss arrives, at any time, not on a review cycle.
 - **One accountable owner per risk.** Shared concern is modelled as apportioned
   loss, not shared accountability.
 - **Authority bounds everything.** An owner, and any agent acting for them, can
@@ -66,7 +69,8 @@ Non-goals (for now)
 | **Origin** | *Endogenous* (arises from the company's own conditions or decisions) or *exogenous* (arises outside it). |
 | **Intangible risk** | A risk whose central harm the company will not price, such as loss of life or loss of licence. Limited by probability, not money. |
 | **Driver** | A shared uncertain factor that several risks depend on, e.g. a recession, a regional outage, a regulatory change. |
-| **Estimate** | The current quantified belief about a risk's frequency and magnitude, with its evidence. |
+| **Estimate** | The current belief about a risk's frequency and magnitude: a prior, updated by each piece of evidence since. |
+| **Evidence** | An observation that bears on an estimate: a loss, a near miss, a control test, an outside signal, a quiet period. |
 | **Control** | Something that reduces a risk's frequency or magnitude. |
 | **Exposure** | The loss distribution of a scope: all risks it owns plus all risks in its descendant scopes. |
 | **Budget** | The limits on a scope's exposure, set by the parent scope's owner. |
@@ -98,8 +102,8 @@ Both origins count against the budget. The distinction matters in three places:
 - **Levers.** For an exogenous risk the owner usually cannot change how often
   the threat arises, only the company's susceptibility and the size of the loss.
 - **Accountability.** When exposure moves, the engine attributes the movement
-  to its cause: the owner's own decisions, a change in the outside world, or a
-  revised estimate. A breach caused by an outside shift is still a breach, but
+  to its cause: the owner's own decisions, a change in the outside world, or new
+  information about a risk that was already there. A breach caused by an outside shift is still a breach, but
   it is a different conversation from one caused by the owner's choices.
 
 Endogenous risks link to the decision or condition that produced them.
@@ -123,7 +127,7 @@ Risk
 
 Each factor is a distribution, not a point. Estimators give a calibrated range
 (low, most likely, high, with a stated confidence) and the engine fits a
-distribution to it. An estimate may be given at any level of the tree: frequency
+distribution to it, which serves as the prior (5.2). An estimate may be given at any level of the tree: frequency
 directly where loss data exists, or the deeper factors where it does not.
 
 Controls act on named factors: a preventive control lowers vulnerability, a
@@ -133,16 +137,74 @@ rising exposure.
 
 Non-financial harm that the company is willing to price (most reputational and
 regulatory harm) is translated to money through secondary loss. Harm it will
-not price is handled as intangible risk (5.4).
+not price is handled as intangible risk (5.5).
 
-### 5.2 Simulation
+### 5.2 Belief and updating
+
+Estimates are Bayesian. Each factor of each risk carries a distribution that
+expresses what is currently believed about it and how firmly.
+
+**Priors.** A new risk starts from a prior. In order of preference it comes
+from a reference class (outside loss data, industry base rates, similar risks
+already in the register), adjusted by a calibrated range from an estimator. A
+prior with little behind it is wide, and says so.
+
+**Updating.** Evidence updates the prior to a posterior, which becomes the prior
+for whatever arrives next. Updates happen when the evidence arrives. Evidence
+includes:
+
+- an actual loss, with its cost;
+- a near miss, which informs threat frequency and vulnerability separately;
+- a control test or failure;
+- movement in a driver or another outside signal;
+- outside loss data for the same reference class; and
+- the passage of time without a loss, which is evidence too and is applied
+  automatically.
+
+**Two kinds of update.**
+
+- *Observed* evidence has a likelihood the engine can compute directly: counts
+  of events over a period update a frequency, observed costs update a
+  magnitude, test results update a control's effect. The arithmetic is
+  mechanical.
+- *Judged* evidence (a threat report, a vendor's financial trouble, a new
+  regulation in draft) has no ready-made likelihood. Someone must judge how much
+  more probable the evidence is under one state of the world than another. This
+  is the judgement agents are mostly called on to make, and it is recorded with
+  its rationale.
+
+Each source's judgements are weighted by its calibration record (section 9).
+
+**Pooling.** Most risks have little data of their own. Similar risks share
+strength: a risk's estimate is drawn toward its reference class when its own
+evidence is thin and moves away as its own evidence accumulates.
+
+**Uncertainty counts as exposure.** The simulation draws from the full
+posterior, so not knowing is itself part of the loss distribution. A thinly
+evidenced risk has a fatter tail and uses more budget than the same risk well
+understood. Gathering evidence is therefore a legitimate way to bring exposure
+down, and the engine can show an owner where it would help most.
+
+**Discipline.**
+
+- Each piece of evidence is applied once. The ledger records the prior, the
+  evidence, the likelihood used, and the posterior, so any estimate can be
+  replayed from its starting prior.
+- Evidence from sources that share an origin is not counted as independent.
+- Evidence that is later corrected or withdrawn is reversed by replaying the
+  chain without it, not by a compensating guess.
+- An owner can challenge a prior or a judged likelihood, but cannot decline an
+  observed update.
+
+### 5.3 Simulation
 
 Exposure is computed by Monte Carlo simulation. Each trial is one possible next
 12 months:
 
 1. Sample every driver once for the trial.
-2. For each risk, sample frequency and magnitude conditional on its drivers,
-   giving that risk's loss in that trial.
+2. For each risk, draw its factors from current belief, then sample frequency
+   and magnitude conditional on its drivers, giving that risk's loss in that
+   trial.
 3. Apportion the loss to scopes.
 
 Every risk therefore yields a vector of per-trial losses, and all vectors share
@@ -155,7 +217,7 @@ every level of the roll-up.
 Trials use fixed seeds so that a re-run with unchanged inputs gives an unchanged
 answer, and a changed input changes only what depends on it.
 
-### 5.3 Measures
+### 5.4 Measures
 
 Two measures are taken from each scope's exposure:
 
@@ -173,7 +235,7 @@ For any scope the engine also reports each risk's *contribution* to the tail
 (its average loss in the scope's worst years). Contributions sum to the scope's
 tail loss, so an owner can see exactly which risks are consuming the budget.
 
-### 5.4 Intangible risk
+### 5.5 Intangible risk
 
 Some harms should not be traded against money: a death or serious injury, loss
 of a licence to operate, a grave ethical or legal breach. Pricing them would let
@@ -290,7 +352,7 @@ These are starting values; the risk function may tune them.
 
 When a scope is breached, the engine opens a breach record and notifies the
 owner with the cause: which risks moved, by how much, and whether the movement
-came from a decision, an outside change, or a revised estimate.
+came from a decision, an outside change, or new information.
 
 The owner must respond within the deadline in 6.5. The available responses are:
 
@@ -336,8 +398,8 @@ in response to events:
 
 | Role | Triggered by | Produces |
 |---|---|---|
-| **Discovery** | schedules; new decisions, changes, vendors, incidents; outside signals | proposed new risks |
-| **Update** | new evidence; stale estimates; control status changes; driver movement | revised estimates |
+| **Discovery** | schedules; new decisions, changes, vendors, incidents; outside signals | proposed new risks, each with a prior and its reference class |
+| **Update** | new evidence; stale estimates; control status changes; driver movement | evidence with a judged likelihood and rationale; the resulting posterior |
 | **Calibration** | loss events; period close | scores for each estimator; adjusted source weights; flagged estimates |
 | **Briefing** | state changes; breach deadlines; an owner's question | explanations and notifications for people |
 
@@ -356,6 +418,20 @@ the register directly. The engine validates the result and then routes it.
 | **Proposal** | a new risk, a retired risk, any change to an intangible risk, a change above the materiality threshold, or any change that would move a budget state | waits for the owner to accept, amend, or reject |
 | **Human only** | accepting risk, setting or moving budgets, changing the scope tree, changing thresholds | agents may draft; only a person with authority may commit |
 
+The tiers govern *judged* updates, where an agent has decided what a piece of
+evidence means. *Observed* updates (5.2) are applied automatically whatever
+their size: once a loss or a test result is recorded, the arithmetic is not a
+matter of opinion, and an owner should not be able to delay bad news by leaving
+a proposal unanswered. If an observed update moves a budget state, the owner is
+told at once. The point of human control is the recording of the observation
+itself: a loss event entered by an agent is confirmed by a person before it
+updates anything.
+
+Agents matter most here. Evidence arrives continuously and from many places,
+and no owner can read it all and weigh it. Agents watch the sources, decide
+what bears on which risk, judge how strongly, and keep beliefs current between
+the moments a person looks.
+
 Many small auto-applied changes in one direction are summed over a window and
 treated as one change, so the threshold cannot be passed in slices.
 
@@ -373,7 +449,10 @@ marked as such wherever it is shown.
 
 ## 9. Calibration
 
-An estimate is a forecast, and forecasts can be scored.
+Bayesian updating keeps beliefs consistent with the evidence, but it cannot
+tell whether the priors and judged likelihoods were any good to begin with.
+Calibration checks that against outcomes. An estimate is a forecast, and
+forecasts can be scored.
 
 - **Loss events** and near misses are recorded against the risks they belong
   to, with actual cost. An event that matches no risk is a discovery failure and
@@ -490,6 +569,8 @@ agents, drivers). Two seams are kept deliberately open:
 | Org model | Own scope tree, seeded by sync |
 | Budget setting | Top-down; parent approves reallocation |
 | Diversification credit | Not allowed for now; child budgets plus reserve never exceed the parent's. Revisit once the world model gives measured cross-scope dependence |
+| Estimation | Bayesian: priors updated by evidence and actual losses as they arrive |
+| Observed vs judged updates | Observed evidence updates automatically at any size; judged evidence follows the autonomy tiers |
 | Stack | Not chosen in this document |
 
 ## 13. Open questions
@@ -512,6 +593,8 @@ the implementation stack and specify the tool interface.
 - IIA, *Three Lines Model* (2020).
 - D. Hubbard and R. Seiersen, *How to Measure Anything in Cybersecurity Risk*.
   Calibrated estimation and the case against ordinal scoring.
+- A. Gelman et al., *Bayesian Data Analysis* (3rd ed.). Updating, hierarchical
+  pooling, and predictive checks.
 - D. Tasche, "Capital Allocation to Business Units and Sub-Portfolios: the
   Euler Principle" (arXiv:0708.2542); C. Acerbi and D. Tasche, "Expected
   Shortfall: a natural coherent alternative to Value at Risk"
