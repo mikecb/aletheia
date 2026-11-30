@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.1 · 2026-11-30
+Status: draft v0.2 · 2026-11-30
 
 ## 1. Summary
 
@@ -43,6 +43,8 @@ Non-goals (for now)
 - **Money, as a distribution.** Every risk is a loss distribution in the
   company's reporting currency over a rolling 12-month horizon. Ordinal scores
   and heat maps are not used, because they cannot be summed against a budget.
+  The one exception is intangible risk (5.4), which is limited by probability
+  rather than priced.
 - **One accountable owner per risk.** Shared concern is modelled as apportioned
   loss, not shared accountability.
 - **Authority bounds everything.** An owner, and any agent acting for them, can
@@ -62,6 +64,7 @@ Non-goals (for now)
 | **Owner** | The person accountable for a scope. Exactly one per scope. |
 | **Risk** | A loss scenario: something of value, something that can harm it, and the resulting loss. Owned by one scope. |
 | **Origin** | *Endogenous* (arises from the company's own conditions or decisions) or *exogenous* (arises outside it). |
+| **Intangible risk** | A risk whose central harm the company will not price, such as loss of life or loss of licence. Limited by probability, not money. |
 | **Driver** | A shared uncertain factor that several risks depend on, e.g. a recession, a regional outage, a regulatory change. |
 | **Estimate** | The current quantified belief about a risk's frequency and magnitude, with its evidence. |
 | **Control** | Something that reduces a risk's frequency or magnitude. |
@@ -128,9 +131,9 @@ detective or responsive control lowers magnitude. A control's effect is itself
 an estimate with evidence, so a control that has stopped working shows up as
 rising exposure.
 
-Non-financial harm (safety, reputation, regulatory standing) is translated to
-money through secondary loss. Where the company will not put a price on a harm,
-it is handled as a hard constraint outside the budget (see open questions).
+Non-financial harm that the company is willing to price (most reputational and
+regulatory harm) is translated to money through secondary loss. Harm it will
+not price is handled as intangible risk (5.4).
 
 ### 5.2 Simulation
 
@@ -169,17 +172,47 @@ For any scope the engine also reports each risk's *contribution* to the tail
 (its average loss in the scope's worst years). Contributions sum to the scope's
 tail loss, so an owner can see exactly which risks are consuming the budget.
 
+### 5.4 Intangible risk
+
+Some harms should not be traded against money: a death or serious injury, loss
+of a licence to operate, a grave ethical or legal breach. Pricing them would let
+an owner offset them with savings elsewhere in the budget, which is the wrong
+incentive. These are modelled as **intangible risks**.
+
+- **Classes.** The risk function maintains a short list of intangible harm
+  classes (for example: life and safety, licence to operate, integrity). The
+  list is deliberately small; anything that can reasonably be priced should be.
+- **Estimate.** An intangible risk has a frequency estimate, built from the same
+  factors and evidence as any other risk, and a harm class in place of a loss
+  magnitude.
+- **Measure.** For each scope and class, the engine reports the probability of
+  at least one such event in the next 12 months. It is read from the same
+  trials as everything else (the share of trials in which any event of that
+  class occurs in the scope's subtree), so shared drivers are respected.
+- **Aggregation.** The probability of at least one event in a parent is never
+  more than the sum of its children's probabilities, so intangible limits roll
+  up under the same invariant as money budgets (6.2).
+- **No offsetting.** Intangible limits are separate from the money limits and
+  from each other. Headroom in one cannot be spent in another.
+- **Money still counts.** The priceable consequences of the same event (fines,
+  claims, lost revenue, response cost) are modelled as ordinary loss and count
+  against the money budget.
+
 ## 6. Budgets
 
 ### 6.1 Shape
 
-A budget belongs to a scope for a period and has three limits:
+A budget belongs to a scope for a period and has these limits:
 
 - an **EAL limit**,
-- a **tail limit**, and
+- a **tail limit**,
 - a **single-risk limit**: the largest tail loss any one risk may carry within
   the owner's authority. A risk above it is escalated even if the scope is
-  within budget overall.
+  within budget overall, and
+- an **intangible limit** per harm class: the highest acceptable probability of
+  at least one event of that class in the period. A scope with no business
+  reason to carry a class has a limit of zero, so any such risk found there is
+  escalated at once.
 
 ### 6.2 Allocation
 
@@ -188,7 +221,7 @@ risk appetite and bounded by risk capacity (what the company could absorb and
 survive). Each owner allocates their budget across child scopes and may hold a
 **reserve** for risks they own directly and for later reallocation.
 
-Invariant, for both EAL and tail limits:
+Invariant, for the EAL, tail, and intangible limits:
 
 ```
 sum(child budgets) + reserve  <=  parent budget
@@ -204,7 +237,7 @@ parent's owner. An owner can always reallocate among their own children.
 
 ### 6.3 States
 
-| State | Condition (either limit) | Effect |
+| State | Condition (any limit) | Effect |
 |---|---|---|
 | Within | below warning threshold | none |
 | Warning | at or above warning threshold (default 80%) | owner informed |
@@ -232,7 +265,8 @@ The owner must respond within a deadline. The available responses are:
 
 An owner cannot accept their own breach. Acceptance above a budget always comes
 from the level above, always expires, and is recorded with the accepting
-person's name.
+person's name. Acceptance above an intangible limit is reserved to a level the
+risk function names for each harm class, typically the executive or the board.
 
 Escalation to the parent owner happens when:
 
@@ -389,8 +423,8 @@ agents, drivers). Two seams are kept deliberately open:
 2. **Accountability.** Breach records, responses, escalation, acceptance,
    attribution of exposure changes.
 3. **Platform agents in one pilot domain.** Discovery and update agents with
-   connectors for that domain; autonomy tiers. Cyber and technology is the
-   suggested pilot, since FAIR practice and loss data are most mature there.
+   connectors for that domain; autonomy tiers. The pilot domain is cyber and
+   technology, since FAIR practice and loss data are most mature there.
 4. **Calibration.** Loss events, scoring, source weights.
 5. **Breadth.** Further domains; decision and world models.
 
@@ -399,7 +433,8 @@ agents, drivers). Two seams are kept deliberately open:
 | Question | Decision |
 |---|---|
 | Budget unit | Money, as a loss distribution |
-| First-version coverage | Domain-agnostic core, one pilot domain |
+| First-version coverage | Domain-agnostic core; pilot domain is cyber and technology |
+| Unpriceable harm | Intangible risk category, limited by probability per harm class |
 | Force on breach | Inform and escalate; never block |
 | Agent autonomy | Tiered by materiality |
 | Deployment | One company, internal |
@@ -409,20 +444,19 @@ agents, drivers). Two seams are kept deliberately open:
 
 ## 13. Open questions
 
-1. **Pilot domain.** Cyber and technology is suggested; not yet confirmed.
-2. **Unpriceable harm.** Should some harms (loss of life, loss of licence) be
-   hard constraints outside the money budget rather than priced into it?
-3. **Tail confidence level.** 95% is the default. A higher level looks further
+1. **Intangible harm classes.** The initial list of classes, and who may
+   accept above each limit, need to be set by the risk function.
+2. **Tail confidence level.** 95% is the default. A higher level looks further
    into the tail but rests on thinner evidence.
-4. **Diversification credit.** Should a parent be allowed to allocate more tail
+3. **Diversification credit.** Should a parent be allowed to allocate more tail
    budget to children than it holds, on the strength of measured
    diversification? The current invariant forbids it.
-5. **Upside.** The model covers loss only. Whether budgets should be weighed
+4. **Upside.** The model covers loss only. Whether budgets should be weighed
    against the return a risk is taken for belongs with the decision model.
-6. **Budget period and re-baselining.** Annual with a rolling horizon is
+5. **Budget period and re-baselining.** Annual with a rolling horizon is
    assumed; how mid-period re-orgs carry budgets and breach history is not yet
    specified.
-7. **Thresholds.** Materiality, warning level, response deadlines, and
+6. **Thresholds.** Materiality, warning level, response deadlines, and
    confirmation window need defaults from the risk function.
 
 ## 14. References
