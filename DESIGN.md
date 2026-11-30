@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.5 · 2026-11-30
+Status: draft v0.6 · 2026-11-30
 
 ## 1. Summary
 
@@ -408,7 +408,9 @@ in response to events:
 A platform-invoked agent receives a bounded context (the scope, the relevant
 risks, the evidence, the question) and returns a structured result: proposed
 changes, the evidence for each, and a stated confidence. It does not write to
-the register directly. The engine validates the result and then routes it.
+the register directly. It makes its proposals through the same tools as any
+other agent (see [TOOLS.md](TOOLS.md)), under an identity tied to its job, and
+the engine validates and routes each one.
 
 ### 8.3 Autonomy tiers
 
@@ -508,8 +510,8 @@ was known at the time, and gives calibration the forecasts it needs to score.
               change and decision records, outside signals
 ```
 
-The design is stack-neutral; implementation choices are deferred to a later
-document.
+This document is stack-neutral; implementation choices are in
+[STACK.md](STACK.md).
 
 ### 10.3 Roles
 
@@ -571,14 +573,18 @@ agents, drivers). Two seams are kept deliberately open:
 | Diversification credit | Not allowed for now; child budgets plus reserve never exceed the parent's. Revisit once the world model gives measured cross-scope dependence |
 | Estimation | Bayesian: priors updated by evidence and actual losses as they arrive |
 | Observed vs judged updates | Observed evidence updates automatically at any size; judged evidence follows the autonomy tiers |
-| Stack | Not chosen in this document |
+| Stack | Python, PostgreSQL, MCP tool interface; see [STACK.md](STACK.md) |
+| Agent runtime | Pluggable: Claude Code with a developer login for testing, then Claude API and Claude Managed Agents for production |
+| Tool interface | Task-level tools; see [TOOLS.md](TOOLS.md) |
+| What-if | In the first tool interface, read-only |
+| Human UI | Read-only web view plus approvals for human-only actions |
 
 ## 13. Open questions
 
 None outstanding at the design level. Upside and return are deferred to the
 decision model; diversification credit is deferred until the world model
-supplies measured dependence between scopes. The next document should choose
-the implementation stack and specify the tool interface.
+supplies measured dependence between scopes. The stack is in
+[STACK.md](STACK.md) and the tool interface in [TOOLS.md](TOOLS.md).
 
 ## 14. References
 

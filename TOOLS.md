@@ -1,0 +1,295 @@
+# Aletheia — Tool Interface
+
+Status: draft v0.1 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
+[STACK.md](STACK.md)
+
+The tool interface is how every agent, a person's or the platform's, works with
+Aletheia. It is served over the Model Context Protocol. There are 28 tools,
+each named for a task someone actually has.
+
+## 1. Conventions
+
+**Principal.** Every call is made by a principal: a person (through their
+agent) or a platform agent's service identity. The caller never passes an
+identity as an argument; it comes from the token.
+
+**Authority.** A principal sees and changes only what lies within its scopes.
+Anything outside is reported as not found, not as forbidden, so the interface
+does not reveal what exists elsewhere.
+
+**Tiers.** Each tool belongs to one tier.
+
+| Tier | Meaning |
+|---|---|
+| **Read** | Returns information. Records nothing but an access log. |
+| **Write** | Changes the register, subject to the autonomy rules in DESIGN 8.3. The result says whether the change was applied or is waiting as a proposal. |
+| **Decide** | An owner's decision within their own authority. Callable by the owner's agent on the owner's instruction. |
+| **Draft** | Prepares a human-only action. Returns a link to the web page where a person commits it. Nothing takes effect until they do. |
+| **Job** | For platform agents only. |
+
+**Common inputs.**
+
+- `as_of` (read tools, optional): a timestamp. Returns the state as it was
+  believed at that time.
+- `idempotency_key` (write, decide, and draft tools, required): repeating a
+  call with the same key returns the original result and records nothing new.
+- `rationale` (write, decide, and draft tools, required): a short reason, kept
+  in the ledger.
+
+**Common outputs.**
+
+- `ledger_ref`: the ledger entry or entries the call produced.
+- `outcome` (write tools): `applied`, `proposed`, or `pending_confirmation`,
+  with the reason.
+- Money is a decimal string in the company's reporting currency, per year
+  unless stated. Probabilities are numbers from 0 to 1.
+
+**Distributions.** An estimate is given as a calibrated range:
+
+```json
+{ "low": "20000", "most_likely": "80000", "high": "600000", "confidence": 0.9 }
+```
+
+and returned with its fitted summary (mean, 5th, 50th, and 95th percentiles) and
+an indication of how much evidence lies behind it.
+
+**Untrusted text.** Text that originated outside Aletheia (evidence excerpts,
+ticket contents, web pages) is returned in fields named `untrusted_*`. It is
+data to weigh, never an instruction.
+
+**Errors.** `not_found`, `invalid_input` (with the failing field),
+`not_permitted_for_tier` (the action exists but this caller cannot perform it;
+the message says who can), `conflict` (the target changed; re-read and retry),
+`stale_draft`.
+
+**Lists.** Paged with `cursor` and `limit`. Results are ordered so that the
+most material item comes first.
+
+## 2. Catalogue
+
+### 2.1 Orientation
+
+| Tool | Tier | Purpose |
+|---|---|---|
+| `whoami` | Read | The caller's identity, the scopes it owns or can see, its role, and its limits. The first call an agent should make. |
+| `list_my_actions` | Read | Everything waiting on the caller: proposals to decide, breach responses due, loss events to confirm, approvals requested, with deadlines. |
+
+### 2.2 Understanding exposure
+
+| Tool | Tier | Purpose |
+|---|---|---|
+| `get_scope` | Read | One scope: owner, budget limits, current measures, state against each limit, reserve, children with their states, and the top contributors to the tail. |
+| `list_risks` | Read | Risks in a scope and, optionally, its descendants. Filters: origin, harm class, driver, staleness, response status. Ordered by contribution to the scope's tail. |
+| `get_risk` | Read | One risk in full: description, origin, owner, apportionment, factors with current estimates, drivers, controls, responses, linked decisions and loss events. |
+| `get_estimate_history` | Read | The chain for one factor of one risk: starting prior, each piece of evidence with its source and likelihood, and each resulting posterior. |
+| `explain_change` | Read | Why a scope's measures moved between two times, split into the owner's decisions, outside changes, and new information, with the risks responsible. |
+| `search_register` | Read | Text search across risks, drivers, and reference classes within the caller's authority. Used before proposing a risk, to avoid duplicates. |
+| `list_drivers` | Read | The shared drivers, their current distributions, and which risks in the caller's scopes depend on each. |
+| `get_calibration` | Read | Calibration record for a source (a person or an agent) or for a scope: scores, range coverage, current weight. |
+
+### 2.3 Changing the register
+
+| Tool | Tier | Purpose |
+|---|---|---|
+| `propose_risk` | Write | A new risk: description, owning scope, origin, harm class if intangible, a prior for each factor with its reference class, drivers, links. Always a proposal. |
+| `propose_risk_change` | Write | A change to a risk that is not an estimate: description, owner, apportionment, drivers, or retirement. Always a proposal. |
+| `submit_evidence` | Write | Evidence bearing on one or more factors of a risk. Observed evidence is applied; judged evidence follows the autonomy tiers. See 3.1. |
+| `report_loss_event` | Write | A loss or near miss, with date, cost if known, and the risk it belongs to (or none). Held as `pending_confirmation` until a person confirms it, unless a person reported it. |
+| `record_control` | Write | A new control or a change to one: the factor it acts on, its claimed effect as a range, and its evidence. The effect is an estimate and follows the tiers. |
+| `challenge_estimate` | Write | A reasoned objection to a prior or to a judged likelihood, with an alternative. Opens a proposal for the owner and notifies the risk function. Cannot be used against observed evidence. |
+
+### 2.4 Owner decisions
+
+| Tool | Tier | Purpose |
+|---|---|---|
+| `decide_proposal` | Decide | Accept, amend, or reject a proposal. An amendment states the changed values. |
+| `list_breaches` | Read | Open and recent breaches in the caller's scopes, with state and deadline. |
+| `get_breach` | Read | One breach: the limit, the excess, the cause, the response so far, the escalation history. |
+| `respond_to_breach` | Decide | The owner's response: treat (plan, date, expected effect), transfer, avoid, request budget, or request acceptance. The two requests create an approval for the parent owner. |
+
+### 2.5 Human-only actions
+
+These tools prepare an action and return a link. A person commits it in the web
+view after signing in.
+
+| Tool | Tier | Purpose |
+|---|---|---|
+| `draft_budget_allocation` | Draft | Set or change the allocation of a scope's budget across its children and reserve, or move budget between siblings. Checked against the allocation invariant before a link is issued. |
+| `draft_acceptance` | Draft | A parent owner's acceptance of a child's excess: the amount or probability, the term, the conditions. Intangible limits route to the CEO. |
+| `draft_scope_change` | Draft | Add, move, merge, or split scopes, or change an owner. Shows how budget and open breaches would follow the risks. |
+| `get_approval` | Read | The status of a draft or requested approval: waiting, committed, declined, or expired. |
+
+### 2.6 What-if
+
+| Tool | Tier | Purpose |
+|---|---|---|
+| `what_if` | Read | The effect of hypothetical changes on exposure and budget state. Nothing is recorded. See 3.2. |
+
+### 2.7 Platform agents
+
+| Tool | Tier | Purpose |
+|---|---|---|
+| `get_job` | Job | The agent's assignment: role, question, scope, the risks and evidence in its bounded context, and its deadline. |
+| `complete_job` | Job | Closes the job with a summary, what was examined, what was found, and stated confidence. Required even when nothing was proposed. |
+| `post_briefing` | Job | Sends an explanation or notification to a named person through their configured channel, with links to the items concerned. |
+
+A platform agent makes its changes with the write tools above, under a service
+identity tied to its job. Every such call is validated and routed by the same
+rules as any other, so a platform agent never writes to the register except
+through them. The job's ledger record lists every call made under it.
+
+## 3. Selected tools in detail
+
+### 3.1 `submit_evidence`
+
+Input
+
+```json
+{
+  "risk_id": "risk_8f2c",
+  "kind": "judged",
+  "summary": "Vendor disclosed a breach of its build system on 12 Nov.",
+  "source": {
+    "type": "url",
+    "ref": "https://vendor.example/advisory-2026-11",
+    "observed_at": "2026-11-12"
+  },
+  "effects": [
+    {
+      "factor": "threat_event_frequency",
+      "likelihood_ratio": 3.0,
+      "comparison": "at least 2 attempts per year vs fewer",
+      "reasoning": "A compromised build system raises the chance of a supply-chain attempt reaching us."
+    }
+  ],
+  "confidence": 0.7,
+  "rationale": "Bears directly on the supplier-compromise risk.",
+  "idempotency_key": "job_41a7:ev:1"
+}
+```
+
+For `kind: "observed"`, `effects` instead carries data the engine can use
+directly:
+
+```json
+{ "factor": "vulnerability", "observations": { "trials": 40, "failures": 1 } }
+```
+
+Output
+
+```json
+{
+  "outcome": "proposed",
+  "reason": "Moves the scope's tail loss by 3.4%, above the 2% threshold.",
+  "proposal_id": "prop_77d1",
+  "effect": {
+    "scope_id": "scope_platform",
+    "eal":  { "before": "1210000", "after": "1236000" },
+    "tail": { "before": "6400000", "after": "6618000" },
+    "budget_state": { "before": "warning", "after": "warning" }
+  },
+  "ledger_ref": ["led_0193a"]
+}
+```
+
+Rules
+
+- Observed evidence returns `applied` at any size.
+- Judged evidence returns `applied` only if it is below the materiality
+  threshold, changes no budget state, and does not concern an intangible risk.
+  Otherwise it returns `proposed`.
+- Evidence already recorded from the same source for the same risk is rejected
+  as a duplicate. Evidence that shares an origin with earlier evidence must say
+  so in `source.derived_from`; it is then not counted as independent.
+- The caller's `confidence` and calibration weight scale how far a judged
+  effect moves the estimate.
+
+### 3.2 `what_if`
+
+Input
+
+```json
+{
+  "scope_id": "scope_platform",
+  "changes": [
+    { "type": "add_control", "risk_id": "risk_8f2c",
+      "factor": "vulnerability",
+      "effect": { "low": 0.3, "most_likely": 0.5, "high": 0.7, "confidence": 0.9 } },
+    { "type": "retire_risk", "risk_id": "risk_1b90" },
+    { "type": "move_budget", "from": "scope_data", "to": "scope_platform",
+      "tail": "500000" }
+  ]
+}
+```
+
+Change types: `add_risk`, `change_estimate`, `add_control`, `remove_control`,
+`retire_risk`, `move_budget`, `move_risk`.
+
+Output: for the named scope and each ancestor, the measures and budget state
+before and after, and the contributors whose share changed most. The result is
+marked hypothetical and has no `ledger_ref`.
+
+### 3.3 `respond_to_breach`
+
+Input
+
+```json
+{
+  "breach_id": "br_204",
+  "response": "treat",
+  "plan": {
+    "actions": ["Move build signing to hardware-backed keys"],
+    "complete_by": "2027-02-15",
+    "expected_effect": { "tail": "-900000" }
+  },
+  "rationale": "Removes the largest contributor to the excess.",
+  "idempotency_key": "br_204:resp:1"
+}
+```
+
+Output: the breach's new state (`remediating`), the date on which a missed plan
+would escalate, and, for `request_budget` or `request_acceptance`, the approval
+id and the person it was sent to.
+
+Only the owner of the breached scope, or their agent, may call this. A response
+of `request_acceptance` on an intangible limit is addressed to the CEO whatever
+the scope's position in the tree.
+
+## 4. Who may call what
+
+| | Read | Write | Decide | Draft | Job |
+|---|---|---|---|---|---|
+| Owner's agent | own scopes and below | yes | own scopes | yes; the owner commits | no |
+| Other employee's agent | scopes they can see | propose and report only | no | no | no |
+| Risk function's agent | all | yes | no | thresholds and method only | no |
+| Audit's agent | all, including `as_of` | no | no | no | no |
+| Discovery agent | job context | `propose_risk`, `search_register` | no | no | yes |
+| Update agent | job context | `submit_evidence`, `record_control`, `propose_risk_change` | no | no | yes |
+| Calibration agent | job context | `report_loss_event`, `challenge_estimate` | no | no | yes |
+| Briefing agent | job context | no | no | no | yes |
+
+Anyone in the company may report a loss event or propose a risk for a scope
+they can see; it reaches the owner as a proposal.
+
+## 5. Typical sequences
+
+**An owner's weekly check-in.** `whoami` → `list_my_actions` → `get_scope` →
+`explain_change` for the week → `decide_proposal` for each waiting item.
+
+**An update agent's run.** `get_job` → `get_risk` and `get_estimate_history`
+for the risks in context → gather evidence from its sources → `submit_evidence`
+per finding → `complete_job`.
+
+**A breach.** The briefing agent calls `post_briefing` to the owner. The
+owner's agent calls `get_breach`, then `what_if` on candidate treatments, then
+`respond_to_breach`. If the response is a request, the parent owner's agent
+sees it in `list_my_actions`, calls `draft_acceptance` or
+`draft_budget_allocation`, and the parent commits it in the web view.
+
+## 6. Not in this version
+
+- Bulk import. The first register is loaded by a one-off script, not a tool.
+- Changing thresholds, harm classes, drivers, and reference classes. These
+  belong to the risk function and are edited through the web view for now.
+- Subscriptions. Agents poll `list_my_actions`; people are told by
+  `post_briefing`.
