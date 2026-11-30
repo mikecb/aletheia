@@ -82,8 +82,13 @@ def main(argv: list[str] | None = None) -> None:
 
     sub.add_parser("plan-jobs", help="queue routine agent work: new signals, stale estimates")
     p = sub.add_parser("run-jobs", help="run queued agent jobs")
-    p.add_argument("--backend", default="claude-code", choices=["claude-code"])
+    p.add_argument(
+        "--backend", default="claude-code", choices=["claude-code", "claude-api", "managed-agents"]
+    )
     p.add_argument("--limit", type=int)
+    p.add_argument("--model")
+    p = sub.add_parser("agents", help="create or update the agents on Claude Managed Agents")
+    p.add_argument("action", choices=["sync"])
     p.add_argument("--model")
     p = sub.add_parser("jobs", help="list agent jobs")
     p.add_argument("--as", dest="who", required=True)
@@ -189,7 +194,25 @@ def _run(args, service: Service, store: PostgresStore):
         case "run-jobs":
             from .agents import ClaudeCodeRunner, run_queued
 
-            return run_queued(service, ClaudeCodeRunner(model=args.model), args.limit)
+            if args.backend == "claude-api":
+                from .agents.runners import DEFAULT_MODEL, ClaudeApiRunner
+
+                runner = ClaudeApiRunner(service, model=args.model or DEFAULT_MODEL)
+            elif args.backend == "managed-agents":
+                from .agents.runners import ManagedAgentsRunner
+
+                runner = ManagedAgentsRunner(service)
+            else:
+                runner = ClaudeCodeRunner(model=args.model)
+            return run_queued(service, runner, args.limit)
+        case "agents":
+            import anthropic
+
+            from .agents.runners import DEFAULT_MODEL, sync_managed_agents
+
+            return sync_managed_agents(
+                service, anthropic.Anthropic(), model=args.model or DEFAULT_MODEL
+            )
         case "jobs":
             return service.list_jobs(person(), args.status)
         case "report-loss":
