@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.2 · 2026-11-30
+Status: draft v0.3 · 2026-11-30
 
 ## 1. Summary
 
@@ -232,6 +232,12 @@ every child is within budget, the parent is too. For the tail this is
 conservative: diversification means the parent usually has headroom the
 children cannot see. That headroom is the parent's to reallocate.
 
+A parent may not allocate more than it holds on the strength of expected
+diversification. That would rest on the engine's estimate of how independent
+the child scopes are, which is the least trusted part of the model early on.
+The rule is to be revisited once the world model (10.4) supplies dependence
+between scopes that is measured from data rather than assumed.
+
 Moving budget between sibling scopes requires the approval of their common
 parent's owner. An owner can always reallocate among their own children.
 
@@ -410,7 +416,9 @@ agents, drivers). Two seams are kept deliberately open:
 
 - **Drivers** are the join with a future **world model**: today they are
   estimated distributions; later a world model can supply them, with the risk
-  model unchanged.
+  model unchanged. Better-grounded drivers also mean better-measured
+  dependence between scopes, which is the precondition for allowing
+  diversification credit in budget allocation (6.2).
 - **What-if evaluation** is the join with a future **decision model**: the
   simulation can already evaluate a hypothetical change to the register, which
   is what a decision model needs in order to show a decision's marginal effect
@@ -440,6 +448,7 @@ agents, drivers). Two seams are kept deliberately open:
 | Deployment | One company, internal |
 | Org model | Own scope tree, seeded by sync |
 | Budget setting | Top-down; parent approves reallocation |
+| Diversification credit | Not allowed for now; child budgets plus reserve never exceed the parent's. Revisit once the world model gives measured cross-scope dependence |
 | Stack | Not chosen in this document |
 
 ## 13. Open questions
@@ -448,15 +457,12 @@ agents, drivers). Two seams are kept deliberately open:
    accept above each limit, need to be set by the risk function.
 2. **Tail confidence level.** 95% is the default. A higher level looks further
    into the tail but rests on thinner evidence.
-3. **Diversification credit.** Should a parent be allowed to allocate more tail
-   budget to children than it holds, on the strength of measured
-   diversification? The current invariant forbids it.
-4. **Upside.** The model covers loss only. Whether budgets should be weighed
+3. **Upside.** The model covers loss only. Whether budgets should be weighed
    against the return a risk is taken for belongs with the decision model.
-5. **Budget period and re-baselining.** Annual with a rolling horizon is
+4. **Budget period and re-baselining.** Annual with a rolling horizon is
    assumed; how mid-period re-orgs carry budgets and breach history is not yet
    specified.
-6. **Thresholds.** Materiality, warning level, response deadlines, and
+5. **Thresholds.** Materiality, warning level, response deadlines, and
    confirmation window need defaults from the risk function.
 
 ## 14. References
