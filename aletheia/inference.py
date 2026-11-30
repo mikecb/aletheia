@@ -13,6 +13,7 @@ from .model import (
     AletheiaError,
     Beliefs,
     BetaBelief,
+    Driver,
     Evidence,
     GammaBelief,
     LogNormalBelief,
@@ -247,6 +248,41 @@ def update_ratio(
         return beliefs.model_copy(update={"vulnerability": new_v})
     new_m = LogNormalBelief(mu=mean, tau2=var, sigma2=beliefs.magnitude.sigma2)
     return beliefs.model_copy(update={"magnitude": new_m})
+
+
+def driver_belief(driver: Driver) -> BetaBelief | None:
+    """A driver's current belief about its probability: its prior updated by
+    each piece of evidence in order. None for a driver with a fixed number.
+
+    Evidence on a driver is either {years, occurred} (in how many of those
+    years the condition was present) or a likelihood ratio at a threshold
+    probability, and is applied exactly as evidence on a risk's vulnerability
+    is, since both are beliefs about a probability."""
+    if driver.prior is None:
+        return None
+    holder = Beliefs(frequency=GammaBelief(shape=1, rate=1), vulnerability=driver.prior)
+    for ev in driver.evidence:
+        if ev.likelihood_ratio is not None:
+            holder = update_ratio(
+                holder, "vulnerability", ev.likelihood_ratio, ev.threshold, ev.weight
+            )
+        else:
+            holder = update(
+                holder,
+                "vulnerability",
+                {"trials": ev.observations["years"], "losses": ev.observations["occurred"]},
+                ev.weight,
+                whole=ev.kind == "observed",
+            )
+    return holder.vulnerability
+
+
+def check_driver_observations(obs: dict) -> None:
+    years, occurred = obs.get("years"), obs.get("occurred")
+    if set(obs) != {"years", "occurred"} or not _pos(years) or not _nonneg(occurred):
+        raise _bad("driver observations are {years > 0, occurred >= 0}")
+    if occurred > years:
+        raise _bad("a driver cannot have been present in more years than were observed")
 
 
 def apply_evidence(beliefs: Beliefs, ev: Evidence) -> Beliefs:

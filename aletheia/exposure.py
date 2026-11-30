@@ -35,8 +35,11 @@ class Trials:
 
     def driver(self, driver_id: str) -> np.ndarray:
         if driver_id not in self._drivers:
+            driver = self.state.drivers[driver_id]
             self._drivers[driver_id] = simulation.simulate_driver(
-                self.state.drivers[driver_id], self.state.settings
+                driver,
+                {i.driver_id: self.driver(i.driver_id) for i in driver.influenced_by},
+                self.state.settings,
             )
         return self._drivers[driver_id]
 

@@ -106,6 +106,9 @@ def apply(state: RegisterState, entry: Entry) -> None:
         case "driver_set":
             driver = Driver(**p["driver"])
             state.drivers[driver.id] = driver
+        case "driver_evidence_applied":
+            for ev in p["evidence"]:
+                state.drivers[p["driver_id"]].evidence.append(Evidence(**ev))
         case "risk_proposed":
             proposal = Proposal(**p["proposal"])
             state.proposals[proposal.id] = proposal
@@ -114,7 +117,10 @@ def apply(state: RegisterState, entry: Entry) -> None:
             proposal.status = p["status"]
             proposal.decided_by = entry.principal
             proposal.decision_rationale = entry.rationale
-            if p["status"] == "accepted" and proposal.kind == "estimate":
+            if p["status"] == "accepted" and proposal.kind == "driver_evidence":
+                for ev in p["evidence"]:
+                    state.drivers[p["driver_id"]].evidence.append(Evidence(**ev))
+            elif p["status"] == "accepted" and proposal.kind == "estimate":
                 risk = state.risks[p["risk_id"]]
                 proposal.risk_id = risk.id
                 risk.spec = RiskSpec(**p["spec"])

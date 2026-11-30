@@ -44,6 +44,8 @@ ALL_TOOLS = {
     "report_loss_event",
     "get_calibration",
     "challenge_estimate",
+    "get_driver",
+    "submit_driver_evidence",
     "propose_decision",
     "decide_decision",
     "get_decision",
@@ -67,6 +69,7 @@ READ_TOOLS = {
     "list_drivers",
     "what_if",
     "get_calibration",
+    "get_driver",
 }
 JOB_TOOLS = {"get_job", "complete_job"}
 
@@ -347,6 +350,54 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         evidence cannot be challenged."""
         return call(
             service.challenge_estimate, risk_id, rationale, idempotency_key, ranges, evidence_id
+        )
+
+    # --- the world model ---
+
+    @server.tool()
+    def get_driver(driver_id: str) -> dict:
+        """One driver: how likely it is in a year, what influences it and what
+        it influences, the risks that depend on it, and, where it is held as a
+        belief, the evidence behind that belief step by step."""
+        return call(service.get_driver, driver_id)
+
+    @server.tool()
+    def submit_driver_evidence(
+        driver_id: str,
+        kind: Literal["observed", "judged"],
+        summary: str,
+        rationale: str,
+        idempotency_key: str,
+        observations: dict[str, Any] | None = None,
+        likelihood_ratio: float | None = None,
+        threshold: float | None = None,
+        reasoning: str | None = None,
+        source: dict[str, Any] | None = None,
+        confidence: float | None = None,
+    ) -> dict:
+        """Evidence about how likely a driver is, which moves every risk that
+        depends on it. kind "observed": `observations` {years, occurred}, the
+        number of years looked at and in how many the condition was present;
+        applied at once. kind "judged": your `confidence` and `reasoning`, and
+        either `observations` it is worth (fractions allowed) or a
+        `likelihood_ratio` with a `threshold` probability (the information is
+        that many times as probable if the driver's yearly probability is at
+        or above the threshold as if it is below). A small, sourced judgement
+        is applied at once; a material one goes to the risk function. `source`
+        is {ref, derived_from?}."""
+        return call(
+            service.submit_driver_evidence,
+            driver_id,
+            kind,
+            summary,
+            rationale,
+            idempotency_key,
+            observations,
+            likelihood_ratio,
+            threshold,
+            reasoning,
+            source,
+            confidence,
         )
 
     # --- decisions ---

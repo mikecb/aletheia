@@ -35,7 +35,11 @@ Phases 1 to 4 are built.
   risk at every level and the effect on each budget, and afterwards what
   actually happened.
 
-32 tools are available.
+- **The world model:** a driver can be held as a belief updated by evidence,
+  and drivers can influence one another, so that one update about the world
+  reaches every risk that depends on it.
+
+34 tools are available.
 
 Not built yet: controls, the briefing agent and notifications, the Claude API
 and Managed Agents runners, moving and merging scopes, sign-in through the
@@ -54,7 +58,7 @@ uv run aletheia init-db
 uv run aletheia bootstrap --company "Acme" --owner alice
 uv run aletheia grant-role --as alice --to rita --role risk_function
 uv run aletheia set-driver --as rita --id drv_recession --name "Recession" \
-    --probability 0.15 --rationale "Current outlook"
+    --low 0.05 --high 0.3 --rationale "Current outlook"
 ```
 
 Then connect an agent. The repository's `.mcp.json` lets Claude Code start the

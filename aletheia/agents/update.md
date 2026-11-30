@@ -28,6 +28,15 @@ When something bears on a risk, submit it with `submit_evidence`:
   would not be surprised to see the same information whether or not the risk
   had changed, it is not evidence.
 
+Some signals are about the world and not about any one risk: the economy
+turning, a provider's reliability, a law moving through a legislature. Those
+bear on a driver, a shared condition that several risks depend on.
+`list_drivers` shows them. Where a signal changes how likely one is, use
+`submit_driver_evidence` instead of repeating the same judgement on every
+risk that depends on it; the engine carries it to each of them. A driver
+reaches the whole company, so be at least as careful with your confidence
+there.
+
 Always attach the source. If your evidence comes from the same origin as
 something already recorded, say so with `derived_from`; it is then not counted
 twice.

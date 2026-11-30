@@ -41,7 +41,16 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--as", dest="who", required=True)
     p.add_argument("--id", required=True)
     p.add_argument("--name", required=True)
-    p.add_argument("--probability", type=float, required=True)
+    p.add_argument("--probability", type=float, help="a fixed yearly probability")
+    p.add_argument("--low", type=float, help="with --high: a range, held as a belief")
+    p.add_argument("--high", type=float)
+    p.add_argument(
+        "--influenced-by",
+        action="append",
+        default=[],
+        metavar="DRIVER:ODDS",
+        help="another driver that multiplies this one's odds when present",
+    )
     p.add_argument("--description", default="")
     p.add_argument("--rationale", required=True)
 
@@ -131,16 +140,20 @@ def _run(args, service: Service, store: PostgresStore):
         case "grant-role":
             return service.grant_role(person(), args.to, args.role)
         case "set-driver":
+            driver = {"id": args.id, "name": args.name, "description": args.description}
+            if args.low is not None or args.high is not None:
+                driver["range"] = {"low": args.low, "high": args.high}
+            else:
+                driver["probability"] = args.probability
+            driver["influenced_by"] = [
+                {"driver_id": x.rsplit(":", 1)[0], "odds_multiplier": float(x.rsplit(":", 1)[1])}
+                for x in args.influenced_by
+            ]
             return service.set_driver(
                 person(),
-                {
-                    "id": args.id,
-                    "name": args.name,
-                    "probability": args.probability,
-                    "description": args.description,
-                },
+                driver,
                 args.rationale,
-                f"driver:{args.id}:{args.probability}:{args.name}",
+                f"driver:{args.id}:{json.dumps(driver, sort_keys=True)}",
             )
         case "approvals":
             return service.list_my_actions(person())
