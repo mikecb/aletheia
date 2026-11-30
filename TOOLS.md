@@ -1,18 +1,21 @@
 # Aletheia — Tool Interface
 
-Status: draft v0.3 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.4 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
 [STACK.md](STACK.md)
 
 The tool interface is how every agent, a person's or the platform's, works with
 Aletheia. It is served over the Model Context Protocol. There are 28 tools,
 each named for a task someone actually has.
 
-**Built so far (phases 1 and 2):** `whoami`, `list_my_actions`, `get_scope`,
+**Built so far (phases 1 to 3):** `whoami`, `list_my_actions`, `get_scope`,
 `list_risks`, `get_risk`, `get_estimate_history`, `search_register`,
 `list_drivers`, `propose_risk`, `submit_evidence` (observed evidence only),
 `decide_proposal`, `draft_budget_allocation`, `draft_scope_change` (add a
 scope, change an owner), `get_approval`, `what_if`, `list_breaches`,
-`get_breach`, `respond_to_breach`, `draft_acceptance`, and `explain_change`. The rest arrive with
+`get_breach`, `respond_to_breach`, `draft_acceptance`, `explain_change`,
+`withdraw_evidence`, `get_job`, `complete_job`, and `list_jobs`. Two of these
+were added to the catalogue in phase 3: `withdraw_evidence` (2.4) and
+`list_jobs` (2.7). The rest arrive with
 the phases they belong to. Until the web view exists, a person commits a draft
 with `aletheia approve <draft_id>`.
 
@@ -115,6 +118,7 @@ most material item comes first.
 | `list_breaches` | Read | Open and recent breaches in the caller's scopes, with state and deadline. |
 | `get_breach` | Read | One breach: the limit, the excess, the cause, the response so far, the escalation history. |
 | `respond_to_breach` | Decide | The owner's response: treat (plan, date, expected effect), transfer, avoid, request budget, or request acceptance. The two requests create an approval for the parent owner. |
+| `withdraw_evidence` | Decide | Remove a judgement from one of the owner's risks. The estimate becomes what it would have been without it. Observed evidence cannot be withdrawn. |
 
 ### 2.5 Human-only actions
 
@@ -141,6 +145,7 @@ view after signing in.
 | `get_job` | Job | The agent's assignment: role, question, scope, the risks and evidence in its bounded context, and its deadline. |
 | `complete_job` | Job | Closes the job with a summary, what was examined, what was found, and stated confidence. Required even when nothing was proposed. |
 | `post_briefing` | Job | Sends an explanation or notification to a named person through their configured channel, with links to the items concerned. |
+| `list_jobs` | Read | Platform agent runs: role, scope, status, the agent's report, and the ledger entries written under each. For the risk function and audit. |
 
 A platform agent makes its changes with the write tools above, under a service
 identity tied to its job. Every such call is validated and routed by the same
@@ -165,9 +170,9 @@ Input
   },
   "effects": [
     {
-      "factor": "threat_event_frequency",
+      "factor": "frequency",
       "likelihood_ratio": 3.0,
-      "comparison": "at least 2 attempts per year vs fewer",
+      "threshold": 2.0,
       "reasoning": "A compromised build system raises the chance of a supply-chain attempt reaching us."
     }
   ],
@@ -177,11 +182,22 @@ Input
 }
 ```
 
-For `kind: "observed"`, `effects` instead carries data the engine can use
-directly:
+A likelihood ratio reads: this information is `likelihood_ratio` times as
+probable if the factor is at or above `threshold` as if it is below. The
+threshold is in the factor's own units: events per year for frequency, a
+probability for vulnerability, a typical loss per event for magnitude. A
+judged effect may instead say what it is worth:
 
 ```json
-{ "factor": "vulnerability", "observations": { "trials": 40, "failures": 1 } }
+{ "factor": "frequency", "reasoning": "...",
+  "equivalent_observations": { "events": 2, "years": 1 } }
+```
+
+For `kind: "observed"`, `effects` carries data the engine can use directly, and
+`confidence` is not used:
+
+```json
+{ "factor": "vulnerability", "observations": { "trials": 40, "losses": 1 } }
 ```
 
 Output
@@ -210,8 +226,11 @@ Rules
 - Evidence already recorded from the same source for the same risk is rejected
   as a duplicate. Evidence that shares an origin with earlier evidence must say
   so in `source.derived_from`; it is then not counted as independent.
-- The caller's `confidence` and calibration weight scale how far a judged
-  effect moves the estimate.
+- The caller's `confidence` (required for judged evidence) scales how far a
+  judged effect moves the estimate, and so will the source's calibration weight
+  once it exists.
+- Everything applied without the owner in the last 30 days counts toward the
+  threshold together.
 
 ### 3.2 `what_if`
 

@@ -54,6 +54,32 @@ def main(argv: list[str] | None = None) -> None:
         p.add_argument("--as", dest="who", required=True)
 
     sub.add_parser("verify", help="check the register against a replay of the ledger")
+    p = sub.add_parser("ingest", help="record signals from a connector")
+    kinds = p.add_subparsers(dest="connector", required=True)
+    k = kinds.add_parser("kev", help="CISA Known Exploited Vulnerabilities")
+    k.add_argument("--since-days", type=float, default=14)
+    k.add_argument("--match", default="", help="comma-separated vendors or products you run")
+    k.add_argument("--scope", help="scope the signals belong to (default: the company)")
+    k = kinds.add_parser("file", help="a file of JSON lines")
+    k.add_argument("path")
+    k.add_argument("--source", required=True, help="a name for where these came from")
+    k.add_argument("--scope")
+
+    p = sub.add_parser("job", help="queue one agent job by hand")
+    p.add_argument("--role", required=True, choices=["discovery", "update"])
+    p.add_argument("--scope", required=True)
+    p.add_argument("--question", required=True)
+    p.add_argument("--risk", action="append", default=[])
+
+    sub.add_parser("plan-jobs", help="queue routine agent work: new signals, stale estimates")
+    p = sub.add_parser("run-jobs", help="run queued agent jobs")
+    p.add_argument("--backend", default="claude-code", choices=["claude-code"])
+    p.add_argument("--limit", type=int)
+    p.add_argument("--model")
+    p = sub.add_parser("jobs", help="list agent jobs")
+    p.add_argument("--as", dest="who", required=True)
+    p.add_argument("--status")
+
     sub.add_parser("tick", help="apply the passage of time to breaches (run on a timer)")
     p = sub.add_parser("worker", help="run tick repeatedly")
     p.add_argument("--interval", type=float, default=300.0, help="seconds between ticks")
@@ -107,6 +133,30 @@ def _run(args, service: Service, store: PostgresStore):
             return service.commit_draft(person(), args.draft_id, "decline")
         case "verify":
             return service.verify()
+        case "ingest":
+            from . import connectors
+
+            root = service.store.read().root()
+            scope = args.scope or (root.id if root else "")
+            if args.connector == "kev":
+                signals = connectors.parse_kev(
+                    connectors.fetch_kev(),
+                    service.store.clock(),
+                    args.since_days,
+                    args.match.split(","),
+                )
+                return service.ingest("cisa-kev", scope, signals)
+            return service.ingest(args.source, scope, connectors.read_jsonl(args.path))
+        case "job":
+            return service.create_job(args.role, args.scope, args.question, args.risk)
+        case "plan-jobs":
+            return service.plan_jobs()
+        case "run-jobs":
+            from .agents import ClaudeCodeRunner, run_queued
+
+            return run_queued(service, ClaudeCodeRunner(model=args.model), args.limit)
+        case "jobs":
+            return service.list_jobs(person(), args.status)
         case "tick":
             return service.tick()
         case "worker":
@@ -120,5 +170,9 @@ def _run(args, service: Service, store: PostgresStore):
         case "serve":
             from .tools import build_server, principal_from_env
 
-            build_server(service, principal_from_env()).run("stdio")
+            build_server(service, principal_from_env(service)).run("stdio")
             return None
+
+
+if __name__ == "__main__":
+    main()

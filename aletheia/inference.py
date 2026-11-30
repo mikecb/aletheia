@@ -99,13 +99,15 @@ def _bad(message: str) -> AletheiaError:
     return AletheiaError("invalid_input", message)
 
 
-def check_observations(beliefs: Beliefs, factor: str, obs: dict) -> None:
-    """Reject observations the factor's model cannot use."""
+def check_observations(beliefs: Beliefs, factor: str, obs: dict, whole: bool = True) -> None:
+    """Reject observations the factor's model cannot use. Counts must be whole
+    numbers when they were actually observed; a judgement of what something
+    is worth may be fractional."""
     if factor == "frequency":
         events, years = obs.get("events"), obs.get("years")
         if set(obs) != {"events", "years"} or not _nonneg(events) or not _pos(years):
             raise _bad("frequency observations are {events >= 0, years > 0}")
-        if float(events) != int(events):
+        if whole and float(events) != int(events):
             raise _bad("events must be a whole number")
     elif factor == "vulnerability":
         if beliefs.vulnerability is None:
@@ -113,8 +115,10 @@ def check_observations(beliefs: Beliefs, factor: str, obs: dict) -> None:
         trials, losses = obs.get("trials"), obs.get("losses")
         if set(obs) != {"trials", "losses"} or not _nonneg(trials) or not _nonneg(losses):
             raise _bad("vulnerability observations are {trials, losses}")
-        if losses > trials or float(trials) != int(trials) or float(losses) != int(losses):
-            raise _bad("losses must be a whole number no greater than trials")
+        if losses > trials:
+            raise _bad("losses cannot exceed trials")
+        if whole and (float(trials) != int(trials) or float(losses) != int(losses)):
+            raise _bad("trials and losses must be whole numbers")
     elif factor == "magnitude":
         if beliefs.magnitude is None:
             raise _bad("an intangible risk has no magnitude factor")
@@ -135,32 +139,116 @@ def _pos(x: object) -> bool:
     return isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0
 
 
-def update(beliefs: Beliefs, factor: str, obs: dict) -> Beliefs:
-    """The posterior after one piece of observed evidence."""
-    check_observations(beliefs, factor, obs)
+def update(
+    beliefs: Beliefs, factor: str, obs: dict, weight: float = 1.0, whole: bool = True
+) -> Beliefs:
+    """The posterior after observations, each counted `weight` times."""
+    check_observations(beliefs, factor, obs, whole)
+    if not 0 < weight <= 1:
+        raise _bad("weight must be above 0 and at most 1")
+    w = weight
     if factor == "frequency":
         f = beliefs.frequency
-        new = GammaBelief(shape=f.shape + obs["events"], rate=f.rate + obs["years"])
+        new = GammaBelief(shape=f.shape + w * obs["events"], rate=f.rate + w * obs["years"])
         return beliefs.model_copy(update={"frequency": new})
     if factor == "vulnerability":
         v = beliefs.vulnerability
         assert v is not None
-        new_v = BetaBelief(a=v.a + obs["losses"], b=v.b + obs["trials"] - obs["losses"])
+        new_v = BetaBelief(a=v.a + w * obs["losses"], b=v.b + w * (obs["trials"] - obs["losses"]))
         return beliefs.model_copy(update={"vulnerability": new_v})
     m = beliefs.magnitude
     assert m is not None
     logs = [math.log(c) for c in obs["costs"]]
-    precision = 1 / m.tau2 + len(logs) / m.sigma2
-    mu = (m.mu / m.tau2 + sum(logs) / m.sigma2) / precision
+    precision = 1 / m.tau2 + w * len(logs) / m.sigma2
+    mu = (m.mu / m.tau2 + w * sum(logs) / m.sigma2) / precision
     new_m = LogNormalBelief(mu=mu, tau2=1 / precision, sigma2=m.sigma2)
     return beliefs.model_copy(update={"magnitude": new_m})
+
+
+def update_ratio(
+    beliefs: Beliefs, factor: str, ratio: float, threshold: float, weight: float = 1.0
+) -> Beliefs:
+    """The posterior after a judgement given as a likelihood ratio: the
+    information is `ratio` times as probable if the factor is at or above
+    `threshold` as if it is below.
+
+    Bayes' rule gives the exact mean and variance of the posterior. The belief
+    is then fitted back to the factor's own distribution with that mean and
+    variance, so that later evidence can still update it in closed form."""
+    if not (isinstance(ratio, (int, float)) and ratio > 0 and math.isfinite(ratio)):
+        raise _bad("likelihood_ratio must be a positive number")
+    if not (isinstance(threshold, (int, float)) and math.isfinite(threshold)):
+        raise _bad("a likelihood ratio needs a threshold for the factor")
+    if not 0 < weight <= 1:
+        raise _bad("weight must be above 0 and at most 1")
+    extra = float(ratio) ** weight - 1  # added likelihood at or above the threshold
+
+    # For each family: the prior's first two moments (m1, m2), and the share
+    # of the prior's mass, mean, and second moment at or above the threshold.
+    if factor == "frequency":
+        if threshold <= 0:
+            raise _bad("a frequency threshold is in events per year, above zero")
+        k, r = beliefs.frequency.shape, beliefs.frequency.rate
+        m1, m2 = k / r, k * (k + 1) / r**2
+        s0, s1, s2 = (float(stats.gamma.sf(threshold, k + n, scale=1 / r)) for n in (0, 1, 2))
+    elif factor == "vulnerability":
+        v = beliefs.vulnerability
+        if v is None:
+            raise _bad("this risk has no vulnerability factor")
+        if not 0 < threshold < 1:
+            raise _bad("a vulnerability threshold is a probability between 0 and 1")
+        m1 = v.a / (v.a + v.b)
+        m2 = m1 * (v.a + 1) / (v.a + v.b + 1)
+        s0, s1, s2 = (float(stats.beta.sf(threshold, v.a + n, v.b)) for n in (0, 1, 2))
+    elif factor == "magnitude":
+        m = beliefs.magnitude
+        if m is None:
+            raise _bad("an intangible risk has no magnitude factor")
+        if threshold <= 0:
+            raise _bad("a magnitude threshold is a typical loss per event, above zero")
+        # The belief is about the centre of log loss; the threshold is a loss.
+        c, tau = math.log(threshold), math.sqrt(m.tau2)
+        alpha = (c - m.mu) / tau
+        density, s0 = float(stats.norm.pdf(alpha)), float(stats.norm.sf(alpha))
+        m1, m2 = m.mu, m.mu**2 + m.tau2
+        # Partial moments of a normal above c, as shares of the full moments.
+        p1 = m.mu * s0 + tau * density
+        p2 = m2 * s0 + tau * (m.mu + c) * density
+    else:
+        raise _bad(f"unknown factor {factor!r}")
+
+    if factor != "magnitude":
+        p1, p2 = m1 * s1, m2 * s2
+    z = 1 + extra * s0
+    mean = (m1 + extra * p1) / z
+    var = (m2 + extra * p2) / z - mean**2
+    if var <= 0:
+        return beliefs
+    if factor == "frequency":
+        new = GammaBelief(shape=mean * mean / var, rate=mean / var)
+        return beliefs.model_copy(update={"frequency": new})
+    if factor == "vulnerability":
+        common = mean * (1 - mean) / var - 1
+        if common <= 0:
+            return beliefs
+        new_v = BetaBelief(a=mean * common, b=(1 - mean) * common)
+        return beliefs.model_copy(update={"vulnerability": new_v})
+    new_m = LogNormalBelief(mu=mean, tau2=var, sigma2=beliefs.magnitude.sigma2)
+    return beliefs.model_copy(update={"magnitude": new_m})
+
+
+def apply_evidence(beliefs: Beliefs, ev: Evidence) -> Beliefs:
+    """The posterior after one piece of evidence, observed or judged."""
+    if ev.likelihood_ratio is not None:
+        return update_ratio(beliefs, ev.factor, ev.likelihood_ratio, ev.threshold, ev.weight)
+    return update(beliefs, ev.factor, ev.observations, ev.weight, whole=ev.kind == "observed")
 
 
 def replay(priors: Beliefs, evidence: list[Evidence]) -> Beliefs:
     """Current beliefs: the priors updated by each piece of evidence in order."""
     beliefs = priors
     for ev in evidence:
-        beliefs = update(beliefs, ev.factor, ev.observations)
+        beliefs = apply_evidence(beliefs, ev)
     return beliefs
 
 

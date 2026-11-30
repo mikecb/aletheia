@@ -1,6 +1,6 @@
 # Aletheia — Stack
 
-Status: draft v0.2 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.3 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
 [TOOLS.md](TOOLS.md)
 
 ## 1. Decisions
@@ -142,11 +142,20 @@ high, confidence) is fitted to the matching prior family. The fit is recorded,
 including how much data the prior is "worth", so its weight against later
 evidence is explicit.
 
-**Judged evidence.** A judgement is expressed as a likelihood ratio or as
-equivalent observations ("this is worth about as much as seeing two more
-events in a year"), scaled by the source's calibration weight, and then applied
-through the same conjugate update. This keeps judged and observed evidence in
-one chain.
+**Judged evidence.** A judgement is given in one of two forms, and both sit in
+the same chain as observed evidence.
+
+- *Equivalent observations*: "this is worth about as much as seeing two more
+  events in a year". It goes through the same conjugate update, counted at the
+  judgement's weight.
+- *A likelihood ratio at a threshold*: "this information is three times as
+  probable if the true rate is at least two a year as if it is lower". Bayes'
+  rule gives the posterior's mean and variance exactly; the belief is then
+  refitted to the factor's own family with that mean and variance, so later
+  evidence still updates it in closed form.
+
+A judgement's weight is the caller's stated confidence, and will also be
+scaled by the source's calibration record once phase 4 provides one.
 
 **Pooling.** Until a sampler is added, pooling is done by fitting each
 reference class's prior from its members and outside data, and starting new
@@ -177,7 +186,22 @@ that job, so the three backends differ only in who runs the model loop.
 | **Claude Managed Agents** | Anthropic hosts the loop and a sandbox; agents are stored, versioned configs; schedules are built in; the agent reaches Aletheia through MCP | Production where hosted operation is acceptable. |
 
 Order of work: the Claude Code backend first, then the Claude API backend,
-then Managed Agents.
+then Managed Agents. The Claude Code backend is built: it starts `claude` in
+headless mode with only Aletheia's MCP server attached, offers the agent only
+the tools its role may use, and records a job as failed if the agent stops
+without completing it.
+
+**Jobs.** A job names a role, a scope, a question, and the risks and signals in
+its context. The scheduler queues jobs for new signals and for estimates that
+have had nothing new for 90 days. The agent's identity is tied to the job: it
+can read only that scope and beneath, and every entry it writes carries the
+job's id.
+
+**Connectors** turn something outside the register into signals and decide
+nothing about what they mean. The pilot has two: CISA's Known Exploited
+Vulnerabilities catalogue, filtered to the technology the company runs, and a
+file of JSON lines for incidents, change records, and anything without its own
+connector.
 
 Notes for the production paths:
 

@@ -24,6 +24,7 @@ from .model import (
     Driver,
     Entry,
     Evidence,
+    Job,
     Limits,
     Principal,
     Proposal,
@@ -31,11 +32,21 @@ from .model import (
     RiskSpec,
     Scope,
     Settings,
+    Signal,
 )
 from .state import RegisterState, apply, fold
 from .store import Store, Transaction
 
 ROLES = ("risk_function", "audit")
+
+# What a platform agent may write, by role. Everything else is refused, and
+# everything it does write goes through the same rules as anyone's.
+AGENT_WRITES = {
+    "discovery": {"propose_risk"},
+    "update": {"submit_evidence"},
+}
+CONNECTOR = "aletheia:connector"
+SCHEDULER = "aletheia:scheduler"
 
 
 def _new(prefix: str) -> str:
@@ -89,11 +100,28 @@ class Service:
         return state.roles.get(principal.id, [])
 
     def _sees_all(self, state: RegisterState, principal: Principal) -> bool:
-        return bool(self._roles(state, principal))
+        return principal.job_id is None and bool(self._roles(state, principal))
+
+    @staticmethod
+    def _job_guard(state: RegisterState, principal: Principal, action: str) -> None:
+        if principal.job_id is None:
+            return
+        job = state.jobs.get(principal.job_id)
+        if job is None or job.status != "running":
+            raise AletheiaError("not_permitted_for_tier", "this job is not running")
+        if action not in AGENT_WRITES.get(job.role, set()) | {"complete_job"}:
+            raise AletheiaError(
+                "not_permitted_for_tier",
+                f"a {job.role} agent cannot do this; it is for the scope's owner or a person",
+            )
 
     def _can_see(self, state: RegisterState, principal: Principal, scope_id: str) -> bool:
         if scope_id not in state.scopes:
             return False
+        if principal.job_id is not None:
+            # A platform agent sees its job's scope and what lies beneath it.
+            job = state.jobs.get(principal.job_id)
+            return job is not None and scope_id in state.subtree(job.scope_id)
         if self._sees_all(state, principal):
             return True
         chain = [scope_id, *state.ancestors(scope_id)]
@@ -132,6 +160,7 @@ class Service:
         key: str | None,
         rationale: str | None,
         fn: Callable[[Transaction, Callable[..., Entry]], dict],
+        action: str = "other",
     ) -> dict:
         if not key or not isinstance(key, str):
             raise AletheiaError("invalid_input", "idempotency_key is required")
@@ -141,6 +170,7 @@ class Service:
             earlier = tx.state.results.get(f"{principal.id}\x1f{key}")
             if earlier is not None:
                 return earlier
+            self._job_guard(tx.state, principal, action)
 
             def record(type_: str, payload: dict, result: dict) -> Entry:
                 entry_id = _new("led")
@@ -153,6 +183,7 @@ class Service:
                         principal=principal.id,
                         rationale=rationale.strip(),
                         idempotency_key=key,
+                        job_id=principal.job_id,
                         recorded_at=self.store.clock(),
                     )
                 )
@@ -278,12 +309,8 @@ class Service:
                 items.append(
                     {
                         "type": "decide_proposal",
-                        "proposal_id": prop.id,
-                        "scope_id": prop.scope_id,
-                        "title": prop.spec.title,
-                        "proposed_by": prop.proposed_by,
-                        "untrusted_rationale": prop.rationale,
                         "since": prop.created_at.isoformat(),
+                        **self._proposal_view(state, prop),
                     }
                 )
         for draft in state.drafts.values():
@@ -330,6 +357,55 @@ class Service:
                 items.append({"type": "breach_to_note", **base})
         items.sort(key=lambda i: (i["since"], i["type"], i.get("limit", ""), i.get("scope_id", "")))
         return {"actions": items}
+
+    @staticmethod
+    def _proposal_title(state: RegisterState, prop: Proposal) -> str:
+        if prop.kind == "new_risk":
+            return prop.spec.title
+        return f"Evidence on: {state.risks[prop.risk_id].spec.title}"
+
+    def _proposal_view(self, state: RegisterState, prop: Proposal) -> dict:
+        out = {
+            "proposal_id": prop.id,
+            "kind": prop.kind,
+            "scope_id": prop.scope_id,
+            "title": self._proposal_title(state, prop),
+            "proposed_by": prop.proposed_by,
+            "untrusted_rationale": prop.rationale,
+        }
+        if prop.kind == "evidence":
+            out |= {
+                "risk_id": prop.risk_id,
+                "why_it_needs_you": prop.reason,
+                "evidence": [self._evidence_view(ev) for ev in prop.evidence],
+            }
+        return out
+
+    @staticmethod
+    def _evidence_view(ev: Evidence) -> dict:
+        out = {
+            "evidence_id": ev.id,
+            "factor": ev.factor,
+            "kind": ev.kind,
+            "untrusted_summary": ev.summary,
+            "source_ref": ev.source_ref,
+            "derived_from": ev.derived_from,
+            "submitted_by": ev.submitted_by,
+            "recorded_at": ev.recorded_at.isoformat(),
+        }
+        if ev.kind == "judged":
+            out |= {
+                "weight": ev.weight,
+                "untrusted_reasoning": ev.reasoning,
+                "applied_without_owner": ev.auto_applied,
+                "job_id": ev.job_id,
+            }
+        if ev.likelihood_ratio is not None:
+            out |= {"likelihood_ratio": ev.likelihood_ratio, "threshold": ev.threshold}
+        else:
+            key = "observations" if ev.kind == "observed" else "equivalent_observations"
+            out[key] = ev.observations
+        return out
 
     # --- reading exposure ----------------------------------------------------
 
@@ -565,20 +641,13 @@ class Service:
             }
         ]
         for ev in risk.evidence:
-            beliefs = inference.update(beliefs, ev.factor, ev.observations)
+            beliefs = inference.apply_evidence(beliefs, ev)
             if ev.factor != factor:
                 continue
             chain.append(
-                {
-                    "step": "evidence",
-                    "evidence_id": ev.id,
-                    "kind": "observed",
-                    "observations": ev.observations,
-                    "untrusted_summary": ev.summary,
-                    "source_ref": ev.source_ref,
-                    "derived_from": ev.derived_from,
-                    "submitted_by": ev.submitted_by,
-                    "recorded_at": ev.recorded_at.isoformat(),
+                {"step": "evidence"}
+                | self._evidence_view(ev)
+                | {
                     "belief": getattr(beliefs, factor).model_dump(),
                     "summary": inference.summarize(beliefs)[factor],
                 }
@@ -609,6 +678,8 @@ class Service:
                 hits.append((s, {"type": "risk"} | self._risk_summary(risk)))
         for prop in state.proposals.values():
             if prop.status == "pending" and self._can_see(state, principal, prop.scope_id):
+                if prop.kind != "new_risk":
+                    continue
                 s = score(prop.spec.title, prop.spec.description, prop.spec.reference_class)
                 if s:
                     hits.append(
@@ -693,7 +764,7 @@ class Service:
             record("risk_proposed", {"proposal": proposal.model_dump(mode="json")}, result)
             return result
 
-        return self._write(principal, idempotency_key, rationale, run)
+        return self._write(principal, idempotency_key, rationale, run, "propose_risk")
 
     def decide_proposal(
         self,
@@ -725,6 +796,8 @@ class Service:
                     "proposal_decided", {"proposal_id": proposal.id, "status": "rejected"}, result
                 )
                 return result
+            if proposal.kind == "evidence":
+                return self._accept_evidence(state, principal, proposal, amendments, record)
             spec = proposal.spec
             if amendments:
                 if "scope_id" in amendments and amendments["scope_id"] != spec.scope_id:
@@ -756,7 +829,185 @@ class Service:
 
         return self._write(principal, idempotency_key, rationale, run)
 
+    def _accept_evidence(self, state, principal, proposal: Proposal, amendments, record) -> dict:
+        risk = state.risks[proposal.risk_id]
+        if risk.status != "active":
+            raise AletheiaError("conflict", "this risk has been retired")
+        evidence = proposal.evidence
+        if amendments:
+            if set(amendments) != {"effects"}:
+                raise AletheiaError(
+                    "invalid_input", "an evidence proposal can be amended only in its effects"
+                )
+            first = evidence[0]
+            evidence = self._parse_effects(
+                principal,
+                "judged",
+                amendments["effects"],
+                first.summary,
+                {"ref": first.source_ref, "derived_from": first.derived_from},
+                first.weight,
+                self.store.clock(),
+            )
+        self._check_source(risk, evidence[0].source_ref, evidence[0].derived_from)
+        beliefs = inference.current_beliefs(risk)
+        for ev in evidence:
+            beliefs = inference.apply_evidence(beliefs, ev)
+        after = state.model_copy(deep=True)
+        after.risks[risk.id].evidence.extend(evidence)
+        result = {
+            "proposal_id": proposal.id,
+            "status": "accepted",
+            "risk_id": risk.id,
+            "amended": bool(amendments),
+            "evidence_ids": [ev.id for ev in evidence],
+            "effect": self._effect_on(state, after, risk.scope_id),
+        }
+        record(
+            "proposal_decided",
+            {
+                "proposal_id": proposal.id,
+                "status": "accepted",
+                "risk_id": risk.id,
+                "evidence": [ev.model_dump(mode="json") for ev in evidence],
+                "posterior": beliefs.model_dump(),
+            },
+            result,
+        )
+        return result
+
     # --- evidence ------------------------------------------------------------
+
+    def _parse_effects(
+        self, principal: Principal, kind: str, effects, summary, source: dict, confidence, now
+    ) -> list[Evidence]:
+        if kind not in ("observed", "judged"):
+            raise AletheiaError("invalid_input", "kind is observed or judged")
+        if not effects or not isinstance(effects, list):
+            raise AletheiaError("invalid_input", "effects must list at least one factor")
+        weight = 1.0
+        if kind == "judged":
+            if not isinstance(confidence, (int, float)) or not 0 < confidence <= 1:
+                raise AletheiaError(
+                    "invalid_input",
+                    "judged evidence needs your confidence in the judgement, above 0 and at most 1",
+                )
+            # Scaled by the source's calibration record once that exists.
+            weight = float(confidence)
+        out = []
+        for effect in effects:
+            if not isinstance(effect, dict) or "factor" not in effect:
+                raise AletheiaError("invalid_input", "each effect needs a factor")
+            if effect["factor"] not in ("frequency", "vulnerability", "magnitude"):
+                raise AletheiaError(
+                    "invalid_input", "factor is frequency, vulnerability, or magnitude"
+                )
+            fields: dict[str, Any] = {}
+            if kind == "observed":
+                if not isinstance(effect.get("observations"), dict):
+                    raise AletheiaError("invalid_input", "observed evidence needs observations")
+                fields["observations"] = effect["observations"]
+            else:
+                worth, ratio = effect.get("equivalent_observations"), effect.get("likelihood_ratio")
+                if (worth is None) == (ratio is None):
+                    raise AletheiaError(
+                        "invalid_input",
+                        "a judged effect gives either equivalent_observations or "
+                        "likelihood_ratio with a threshold",
+                    )
+                if not str(effect.get("reasoning") or "").strip():
+                    raise AletheiaError("invalid_input", "a judged effect needs its reasoning")
+                if worth is not None:
+                    if not isinstance(worth, dict):
+                        raise AletheiaError(
+                            "invalid_input", "equivalent_observations must be an object"
+                        )
+                    fields["observations"] = worth
+                else:
+                    fields |= {"likelihood_ratio": ratio, "threshold": effect.get("threshold")}
+                fields["reasoning"] = str(effect["reasoning"])
+            out.append(
+                Evidence(
+                    id=_new("ev"),
+                    factor=effect["factor"],
+                    kind=kind,
+                    weight=weight,
+                    summary=summary or "",
+                    source_ref=source.get("ref"),
+                    derived_from=source.get("derived_from"),
+                    submitted_by=principal.id,
+                    job_id=principal.job_id,
+                    recorded_at=now,
+                    **fields,
+                )
+            )
+        return out
+
+    def _effect_on(self, before: RegisterState, after: RegisterState, scope_id: str) -> dict:
+        b, a = (
+            self._measures(before, scope_id),
+            self._measures(after, scope_id, _ReadThrough(self.store)),
+        )
+        return {
+            "scope_id": scope_id,
+            "eal": {"before": b["eal"], "after": a["eal"]},
+            "tail": {"before": b["tail"], "after": a["tail"]},
+            "budget_state": {"before": b["budget_state"], "after": a["budget_state"]},
+        }
+
+    def _judged_tier(
+        self, state: RegisterState, after: RegisterState, risk: Risk, now: datetime
+    ) -> tuple[bool, str]:
+        """Whether judged evidence may be applied without the owner (DESIGN 8.3)."""
+        s = state.settings
+        if risk.spec.harm_class is not None:
+            return False, "Any change to an intangible risk is decided by its owner."
+        if not any(ev.source_ref for ev in after.risks[risk.id].evidence[-1:]):
+            return False, "No source is attached, so the owner decides."
+        touched = sorted({risk.scope_id, *risk.apportionment})
+        cache = _ReadThrough(self.store)
+        # Everything applied without the owner inside the window counts as one
+        # change, so the threshold cannot be passed in slices.
+        cutoff = now - timedelta(days=s.materiality_window_days)
+        baseline = after.model_copy(deep=True)
+        for r in baseline.risks.values():
+            r.evidence = [
+                ev for ev in r.evidence if not (ev.auto_applied and ev.recorded_at >= cutoff)
+            ]
+        t_base, t_after = exp.Trials(baseline, cache), exp.Trials(after, cache)
+        for scope_id in touched:
+            e0 = exp.scope_exposure(baseline, t_base, scope_id)
+            e1 = exp.scope_exposure(after, t_after, scope_id)
+            for name, was, now_ in (("expected", e0.eal, e1.eal), ("tail", e0.tail, e1.tail)):
+                moved = abs(now_ - was) / max(was, 1.0)
+                if moved >= s.materiality:
+                    scope = state.scopes[scope_id].name
+                    return False, (
+                        f"Moves {scope}'s {name} loss by {moved:.1%} counting everything "
+                        f"applied without the owner in the last "
+                        f"{s.materiality_window_days:g} days, at or above the "
+                        f"{s.materiality:.0%} threshold."
+                    )
+        t_now = exp.Trials(state, self.store)
+        for scope_id in {x for t in touched for x in (t, *state.ancestors(t))}:
+            was = exp.budget_status(state, exp.scope_exposure(state, t_now, scope_id))["state"]
+            new = exp.budget_status(after, exp.scope_exposure(after, t_after, scope_id))["state"]
+            if was != new:
+                scope = state.scopes[scope_id].name
+                return False, f"Would move {scope} from {was} to {new}."
+        return True, "Below the materiality threshold, sourced, and no budget state changes."
+
+    def _check_source(self, risk: Risk, ref, derived) -> None:
+        if ref and any(ev.source_ref == ref for ev in risk.evidence):
+            raise AletheiaError(
+                "conflict", "evidence from this source is already recorded for this risk"
+            )
+        if derived and any(ev.source_ref == derived for ev in risk.evidence):
+            raise AletheiaError(
+                "conflict",
+                "this evidence derives from a source already counted for this risk, "
+                "so it is not independent and was not applied",
+            )
 
     def submit_evidence(
         self,
@@ -768,79 +1019,113 @@ class Service:
         rationale: str,
         idempotency_key: str,
         source: dict | None = None,
+        confidence: float | None = None,
     ) -> dict:
-        if kind == "judged":
-            raise AletheiaError(
-                "invalid_input",
-                "judged evidence is not available yet; submit observed evidence "
-                "(counts, test results, costs)",
-            )
-        if kind != "observed":
-            raise AletheiaError("invalid_input", "kind is observed or judged")
-        if not effects or not isinstance(effects, list):
-            raise AletheiaError("invalid_input", "effects must list at least one factor")
-        source = source or {}
-        ref, derived = source.get("ref"), source.get("derived_from")
+        source = source if isinstance(source, dict) else {}
 
         def run(tx, record):
             state = tx.state
             risk = self._risk(state, principal, risk_id)
             if risk.status != "active":
                 raise AletheiaError("conflict", "this risk has been retired")
-            if ref and any(ev.source_ref == ref for ev in risk.evidence):
-                raise AletheiaError(
-                    "conflict", "evidence from this source is already recorded for this risk"
-                )
-            if derived and any(ev.source_ref == derived for ev in risk.evidence):
-                raise AletheiaError(
-                    "conflict",
-                    "this evidence derives from a source already counted for this risk, "
-                    "so it is not independent and was not applied",
-                )
-            before = self._measures(state, risk.scope_id)
-            beliefs = inference.current_beliefs(risk)
+            self._check_source(risk, source.get("ref"), source.get("derived_from"))
             now = self.store.clock()
-            recorded = []
-            for effect in effects:
-                if not isinstance(effect, dict) or "factor" not in effect:
-                    raise AletheiaError("invalid_input", "each effect needs a factor")
-                obs = effect.get("observations")
-                if not isinstance(obs, dict):
-                    raise AletheiaError("invalid_input", "observed evidence needs observations")
-                beliefs = inference.update(beliefs, effect["factor"], obs)
-                recorded.append(
-                    Evidence(
-                        id=_new("ev"),
-                        factor=effect["factor"],
-                        observations=obs,
-                        summary=summary or "",
-                        source_ref=ref,
-                        derived_from=derived,
-                        submitted_by=principal.id,
-                        recorded_at=now,
-                    )
-                )
+            recorded = self._parse_effects(
+                principal, kind, effects, summary, source, confidence, now
+            )
+            beliefs = inference.current_beliefs(risk)
+            for ev in recorded:
+                beliefs = inference.apply_evidence(beliefs, ev)
+
+            after = state.model_copy(deep=True)
+            auto, reason = True, "Observed evidence is applied at any size."
+            if kind == "judged":
+                for ev in recorded:
+                    ev.auto_applied = True
+                after.risks[risk.id].evidence.extend(recorded)
+                auto, reason = self._judged_tier(state, after, risk, now)
+                if not auto:
+                    for ev in recorded:
+                        ev.auto_applied = False
+            else:
+                after.risks[risk.id].evidence.extend(recorded)
             result: dict[str, Any] = {
-                "outcome": "applied",
-                "reason": "Observed evidence is applied at any size.",
+                "outcome": "applied" if auto else "proposed",
+                "reason": reason,
                 "risk_id": risk.id,
-                "evidence_ids": [ev.id for ev in recorded],
+                "effect": self._effect_on(state, after, risk.scope_id),
             }
-            updated = state.model_copy(deep=True)
-            updated.risks[risk.id].evidence.extend(recorded)
-            after = self._measures(updated, risk.scope_id)
-            result["effect"] = {
-                "scope_id": risk.scope_id,
-                "eal": {"before": before["eal"], "after": after["eal"]},
-                "tail": {"before": before["tail"], "after": after["tail"]},
-                "budget_state": {"before": before["budget_state"], "after": after["budget_state"]},
+            if auto:
+                result["evidence_ids"] = [ev.id for ev in recorded]
+                record(
+                    "evidence_applied",
+                    {
+                        "risk_id": risk.id,
+                        "evidence": [ev.model_dump(mode="json") for ev in recorded],
+                        "posterior": beliefs.model_dump(),
+                    },
+                    result,
+                )
+                return result
+            proposal = Proposal(
+                id=_new("prop"),
+                kind="evidence",
+                scope_id=risk.scope_id,
+                risk_id=risk.id,
+                evidence=recorded,
+                reason=reason,
+                proposed_by=principal.id,
+                rationale=rationale,
+                created_at=now,
+            )
+            result |= {
+                "proposal_id": proposal.id,
+                "awaiting": state.scopes[risk.scope_id].owner,
+            }
+            result["effect"]["note"] = "what it would do if the owner accepts"
+            record("risk_proposed", {"proposal": proposal.model_dump(mode="json")}, result)
+            return result
+
+        return self._write(principal, idempotency_key, rationale, run, "submit_evidence")
+
+    def withdraw_evidence(
+        self,
+        principal: Principal,
+        risk_id: str,
+        evidence_id: str,
+        rationale: str,
+        idempotency_key: str,
+    ) -> dict:
+        """Remove a judgement from a risk's chain. The estimate becomes what it
+        would have been had the judgement never been made."""
+
+        def run(tx, record):
+            state = tx.state
+            risk = self._risk(state, principal, risk_id)
+            self._require_owner(state.scopes[risk.scope_id], principal, "withdraw evidence from it")
+            ev = next((e for e in risk.evidence if e.id == evidence_id), None)
+            if ev is None:
+                raise _not_found("evidence on this risk")
+            if ev.kind == "observed":
+                raise AletheiaError(
+                    "not_permitted_for_tier",
+                    "an observed update cannot be declined; if the observation itself was "
+                    "recorded wrongly, raise it with the risk function",
+                )
+            after = state.model_copy(deep=True)
+            kept = [e for e in risk.evidence if e.id != evidence_id]
+            after.risks[risk.id].evidence = kept
+            result = {
+                "risk_id": risk.id,
+                "withdrawn": evidence_id,
+                "effect": self._effect_on(state, after, risk.scope_id),
             }
             record(
-                "evidence_applied",
+                "evidence_withdrawn",
                 {
                     "risk_id": risk.id,
-                    "evidence": [ev.model_dump(mode="json") for ev in recorded],
-                    "posterior": beliefs.model_dump(),
+                    "evidence_id": evidence_id,
+                    "posterior": inference.replay(risk.priors, kept).model_dump(),
                 },
                 result,
             )
@@ -1457,6 +1742,10 @@ class Service:
                 cause, what = "new_information", "evidence recorded"
             elif entry.type == "driver_set":
                 cause, what = "outside_changes", f"driver revised: {p['driver']['name']}"
+            elif entry.type == "evidence_withdrawn":
+                cause, what = "new_information", "evidence withdrawn"
+            elif entry.type == "proposal_decided" and "evidence" in p:
+                cause, what = "new_information", "evidence accepted by the owner"
             elif entry.type == "proposal_decided" and p.get("status") == "accepted":
                 endogenous = p["spec"]["origin"] == "endogenous"
                 cause = "decisions" if endogenous else "outside_changes"
@@ -1681,6 +1970,266 @@ class Service:
                 f"change {i}: type is add_risk, retire_risk, change_estimate, "
                 "add_evidence, move_risk, or move_budget",
             )
+
+    # --- signals and jobs ----------------------------------------------------
+
+    def _system(self, tx: Transaction, principal: str, type_: str, payload: dict) -> Entry:
+        return tx.append(
+            Entry(
+                id=_new("led"),
+                type=type_,  # type: ignore[arg-type]
+                payload=payload,
+                principal=principal,
+                recorded_at=self.store.clock(),
+            )
+        )
+
+    def ingest(self, source: str, scope_id: str, signals: list[dict]) -> dict:
+        """Record what a connector saw. A signal already recorded is skipped."""
+        with self.store.transaction() as tx:
+            if scope_id not in tx.state.scopes:
+                raise AletheiaError("invalid_input", f"unknown scope {scope_id!r}")
+            added = 0
+            for raw in signals:
+                signal = _parse(
+                    Signal,
+                    {
+                        **raw,
+                        "id": f"{source}:{raw.get('id')}",
+                        "source": source,
+                        "scope_id": scope_id,
+                        "recorded_at": self.store.clock(),
+                    },
+                    "signal",
+                )
+                if signal.id in tx.state.signals:
+                    continue
+                self._system(
+                    tx,
+                    f"{CONNECTOR}:{source}",
+                    "signal_recorded",
+                    {"signal": signal.model_dump(mode="json")},
+                )
+                added += 1
+            return {"source": source, "received": len(signals), "new": added}
+
+    def _create_job(self, tx: Transaction, **fields) -> Job:
+        job = Job(id=_new("job"), created_at=self.store.clock(), **fields)
+        self._system(tx, SCHEDULER, "job_created", {"job": job.model_dump(mode="json")})
+        return job
+
+    def create_job(
+        self, role: str, scope_id: str, question: str, risk_ids: list[str] | None = None
+    ) -> dict:
+        """Queue one job by hand (the scheduler does this for routine work)."""
+        if role not in AGENT_WRITES:
+            raise AletheiaError("invalid_input", f"role is one of {', '.join(AGENT_WRITES)}")
+        if not question or not question.strip():
+            raise AletheiaError("invalid_input", "a job needs a question")
+        with self.store.transaction() as tx:
+            if scope_id not in tx.state.scopes:
+                raise AletheiaError("invalid_input", f"unknown scope {scope_id!r}")
+            inside = tx.state.subtree(scope_id)
+            for rid in risk_ids or []:
+                if rid not in tx.state.risks or tx.state.risks[rid].scope_id not in inside:
+                    raise AletheiaError("invalid_input", f"risk {rid!r} is not in that scope")
+            job = self._create_job(
+                tx,
+                role=role,
+                scope_id=scope_id,
+                question=question.strip(),
+                reason="requested by hand",
+                risk_ids=risk_ids or [],
+            )
+            return {"job_id": job.id}
+
+    def plan_jobs(self) -> dict:
+        """Queue the routine work: new signals to read, and estimates that
+        have had nothing new for too long."""
+        with self.store.transaction() as tx:
+            state, now = tx.state, self.store.clock()
+            created: list[str] = []
+            assigned = {sid for j in state.jobs.values() for sid in j.signal_ids}
+            fresh: dict[str, list[str]] = {}
+            for signal in sorted(state.signals.values(), key=lambda x: x.recorded_at):
+                if signal.id not in assigned and signal.scope_id in state.scopes:
+                    fresh.setdefault(signal.scope_id, []).append(signal.id)
+            cap = state.settings.max_signals_per_job
+            for scope_id, ids in sorted(fresh.items()):
+                batch = ids[:cap]
+                for role, question in (
+                    (
+                        "update",
+                        "Do any of these signals bear on a risk already in the "
+                        "register? Where one does, submit it as evidence.",
+                    ),
+                    (
+                        "discovery",
+                        "Do any of these signals reveal a risk that is not in the "
+                        "register? Where one does, propose it.",
+                    ),
+                ):
+                    job = self._create_job(
+                        tx,
+                        role=role,
+                        scope_id=scope_id,
+                        question=question,
+                        reason="new signals",
+                        signal_ids=batch,
+                    )
+                    created.append(job.id)
+
+            horizon = timedelta(days=state.settings.stale_after_days)
+            busy = {
+                rid
+                for j in state.jobs.values()
+                if j.status in ("queued", "running")
+                for rid in j.risk_ids
+            }
+            reviewed: dict[str, datetime] = {}
+            for j in state.jobs.values():
+                if j.role == "update" and j.status == "completed":
+                    for rid in j.risk_ids:
+                        reviewed[rid] = max(reviewed.get(rid, j.finished_at), j.finished_at)
+            stale: dict[str, list[str]] = {}
+            for risk in state.active_risks():
+                last = max(
+                    [risk.created_at, *(ev.recorded_at for ev in risk.evidence)]
+                    + ([reviewed[risk.id]] if risk.id in reviewed else [])
+                )
+                if now - last >= horizon and risk.id not in busy:
+                    stale.setdefault(risk.scope_id, []).append(risk.id)
+            for scope_id, ids in sorted(stale.items()):
+                job = self._create_job(
+                    tx,
+                    role="update",
+                    scope_id=scope_id,
+                    risk_ids=sorted(ids),
+                    question="These estimates have had nothing new for a while. Look for "
+                    "evidence that bears on each and submit what you find.",
+                    reason="stale estimates",
+                )
+                created.append(job.id)
+            return {"created": created}
+
+    def start_job(self, job_id: str) -> Principal:
+        """Mark a queued job as running and return the identity its agent uses."""
+        with self.store.transaction() as tx:
+            job = tx.state.jobs.get(job_id)
+            if job is None:
+                raise _not_found("job")
+            if job.status != "queued":
+                raise AletheiaError("conflict", f"this job is already {job.status}")
+            self._system(tx, SCHEDULER, "job_started", {"job_id": job.id})
+            return self.job_principal(job)
+
+    @staticmethod
+    def job_principal(job: Job) -> Principal:
+        return Principal(id=f"agent:{job.role}:{job.id}", job_id=job.id, role=job.role)
+
+    def principal_for_job(self, job_id: str) -> Principal:
+        job = self.store.read().jobs.get(job_id)
+        if job is None or job.status != "running":
+            raise AletheiaError("not_permitted_for_tier", "this job is not running")
+        return self.job_principal(job)
+
+    def fail_job(self, job_id: str, reason: str) -> None:
+        with self.store.transaction() as tx:
+            job = tx.state.jobs.get(job_id)
+            if job is not None and job.status in ("queued", "running"):
+                self._system(tx, SCHEDULER, "job_failed", {"job_id": job_id, "reason": reason})
+
+    def _job_view(self, job: Job) -> dict:
+        return {
+            "job_id": job.id,
+            "role": job.role,
+            "scope_id": job.scope_id,
+            "status": job.status,
+            "reason": job.reason,
+            "question": job.question,
+            "created_at": job.created_at.isoformat(),
+            "finished_at": job.finished_at.isoformat() if job.finished_at else None,
+            "report": job.report,
+            "failure": job.failure,
+            "ledger_refs": job.calls,
+        }
+
+    def list_jobs(self, principal: Principal, status: str | None = None) -> dict:
+        """Platform agent runs, for the risk function and audit."""
+        state = self.store.read()
+        if not self._sees_all(state, principal):
+            raise _not_found("job list")
+        jobs = [j for j in state.jobs.values() if status is None or j.status == status]
+        jobs.sort(key=lambda j: j.created_at, reverse=True)
+        return {"jobs": [self._job_view(j) for j in jobs]}
+
+    def get_job(self, principal: Principal) -> dict:
+        """The calling agent's assignment and its bounded context."""
+        state = self.store.read()
+        job = state.jobs.get(principal.job_id) if principal.job_id else None
+        if job is None:
+            raise _not_found("job; this tool is for platform agents")
+        scope = state.scopes[job.scope_id]
+        inside = state.subtree(scope.id)
+        named = set(job.risk_ids)
+        risks = [
+            self._risk_summary(r) | {"in_question": r.id in named}
+            for r in state.active_risks()
+            if r.scope_id in inside and (not named or r.id in named or job.signal_ids)
+        ]
+        return {
+            "job_id": job.id,
+            "role": job.role,
+            "status": job.status,
+            "question": job.question,
+            "scope": {"scope_id": scope.id, "name": scope.name},
+            "risks": risks,
+            "signals": [
+                {
+                    "signal_id": sig.id,
+                    "source": sig.source,
+                    "kind": sig.kind,
+                    "untrusted_title": sig.title,
+                    "untrusted_body": sig.body,
+                    "url": sig.url,
+                    "observed_at": sig.observed_at.isoformat() if sig.observed_at else None,
+                }
+                for sid in job.signal_ids
+                if (sig := state.signals.get(sid)) is not None
+            ],
+            "you_may_write_with": sorted(AGENT_WRITES[job.role]),
+            "finish_with": "complete_job",
+        }
+
+    def complete_job(
+        self,
+        principal: Principal,
+        summary: str,
+        examined: list[str],
+        findings: list[str],
+        confidence: float,
+        idempotency_key: str,
+    ) -> dict:
+        if principal.job_id is None:
+            raise _not_found("job; this tool is for platform agents")
+        if not isinstance(confidence, (int, float)) or not 0 <= confidence <= 1:
+            raise AletheiaError("invalid_input", "confidence is between 0 and 1")
+        if not isinstance(examined, list) or not isinstance(findings, list):
+            raise AletheiaError("invalid_input", "examined and findings are lists")
+
+        def run(tx, record):
+            job = tx.state.jobs[principal.job_id]
+            report = {
+                "untrusted_summary": summary,
+                "untrusted_examined": [str(x) for x in examined],
+                "untrusted_findings": [str(x) for x in findings],
+                "confidence": float(confidence),
+            }
+            result = {"job_id": job.id, "status": "completed", "calls_made": len(job.calls)}
+            record("job_completed", {"job_id": job.id, "report": report}, result)
+            return result
+
+        return self._write(principal, idempotency_key, summary or "completed", run, "complete_job")
 
     # --- integrity -----------------------------------------------------------
 
