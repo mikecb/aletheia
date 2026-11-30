@@ -52,6 +52,16 @@ uv run aletheia approve <draft_id> --as alice
 
 `uv run aletheia verify` checks the register against a replay of the ledger.
 
+## Develop
+
+```sh
+uv run ruff check . && uv run ruff format --check .   # lint and formatting
+uv run pytest                                         # tests
+```
+
+CI runs both on every pull request, on Python 3.12 and 3.13 against
+PostgreSQL 16. Changes reach `main` through a pull request.
+
 ## Test
 
 ```sh

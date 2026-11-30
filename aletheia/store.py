@@ -6,9 +6,10 @@ from __future__ import annotations
 
 import json
 import zlib
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
-from typing import Callable, Iterator, Protocol
+from datetime import UTC, datetime
+from typing import Protocol
 
 import numpy as np
 
@@ -20,7 +21,7 @@ Clock = Callable[[], datetime]
 
 
 def utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class Transaction(Protocol):
@@ -32,7 +33,7 @@ class Transaction(Protocol):
 class Store(Protocol):
     clock: Clock
 
-    def transaction(self) -> "contextmanager[Transaction]": ...
+    def transaction(self) -> contextmanager[Transaction]: ...
     def read(self, as_of: datetime | None = None) -> RegisterState: ...
     def entries(self, until: datetime | None = None) -> list[Entry]: ...
     def get_trials(self, key: str) -> RiskTrials | None: ...
@@ -60,15 +61,13 @@ def _unpack(blob: bytes) -> RiskTrials:
 
 
 class _MemoryTx:
-    def __init__(self, store: "MemoryStore"):
+    def __init__(self, store: MemoryStore):
         self._store = store
         self.state = store._state.model_copy(deep=True)
         self.pending: list[Entry] = []
 
     def append(self, entry: Entry) -> Entry:
-        entry = entry.model_copy(
-            update={"seq": len(self._store._entries) + len(self.pending) + 1}
-        )
+        entry = entry.model_copy(update={"seq": len(self._store._entries) + len(self.pending) + 1})
         apply(self.state, entry)
         self.pending.append(entry)
         return entry
@@ -223,8 +222,14 @@ class PostgresStore:
             )
             return [
                 Entry(
-                    seq=r[0], id=r[1], type=r[2], payload=r[3], principal=r[4],
-                    rationale=r[5], idempotency_key=r[6], recorded_at=r[7],
+                    seq=r[0],
+                    id=r[1],
+                    type=r[2],
+                    payload=r[3],
+                    principal=r[4],
+                    rationale=r[5],
+                    idempotency_key=r[6],
+                    recorded_at=r[7],
                 )
                 for r in cur.fetchall()
             ]

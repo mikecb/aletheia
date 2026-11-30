@@ -4,7 +4,15 @@ import numpy as np
 import pytest
 
 from aletheia import inference, simulation
-from aletheia.model import Beliefs, Driver, DriverLink, GammaBelief, LogNormalBelief, Range, Settings
+from aletheia.model import (
+    Beliefs,
+    Driver,
+    DriverLink,
+    GammaBelief,
+    LogNormalBelief,
+    Range,
+    Settings,
+)
 
 S = Settings(trials=20_000)
 
@@ -60,10 +68,14 @@ def test_lower_frequency_never_adds_events_in_any_trial():
 
 
 def test_uncertainty_fattens_the_tail():
-    sure = Beliefs(frequency=GammaBelief(shape=400, rate=400),
-                   magnitude=LogNormalBelief(mu=10, tau2=1e-6, sigma2=0.5))
-    unsure = Beliefs(frequency=GammaBelief(shape=1, rate=1),
-                     magnitude=LogNormalBelief(mu=10, tau2=0.5, sigma2=0.5))
+    sure = Beliefs(
+        frequency=GammaBelief(shape=400, rate=400),
+        magnitude=LogNormalBelief(mu=10, tau2=1e-6, sigma2=0.5),
+    )
+    unsure = Beliefs(
+        frequency=GammaBelief(shape=1, rate=1),
+        magnitude=LogNormalBelief(mu=10, tau2=0.5, sigma2=0.5),
+    )
     a = simulation.simulate_risk("r", sure, [], {}, S)
     b = simulation.simulate_risk("r", unsure, [], {}, S)
     assert simulation.tail_loss(b.loss, S) > 1.5 * simulation.tail_loss(a.loss, S)

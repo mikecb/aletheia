@@ -1,8 +1,7 @@
 import pytest
 
 from aletheia.model import AletheiaError
-from aletheia.service import Service
-from tests.conftest import FREQ, MAG, add_risk, add_scope, agent, person
+from tests.conftest import FREQ, MAG, add_risk, agent, person
 
 
 def err(fn, *a, **k) -> AletheiaError:
@@ -42,14 +41,29 @@ def test_what_lies_outside_your_authority_does_not_exist(company):
     assert err(s.get_scope, agent("pat"), company.data).code == "not_found"
     assert err(s.get_scope, agent("pat"), company.root).code == "not_found"
     assert err(s.get_risk, agent("pat"), company.risks["leak"]).code == "not_found"
-    assert err(s.get_risk, agent("pat"), "risk_nonexistent").message == \
-        err(s.get_risk, agent("pat"), company.risks["leak"]).message
+    assert (
+        err(s.get_risk, agent("pat"), "risk_nonexistent").message
+        == err(s.get_risk, agent("pat"), company.risks["leak"]).message
+    )
     assert err(s.list_risks, agent("stranger"), company.root).code == "not_found"
     assert err(s.get_scope, agent("stranger")).code == "not_found"
-    assert err(s.what_if, agent("pat"), company.data, [{"type": "retire_risk", "risk_id": "x"}]).code == "not_found"
-    assert err(s.submit_evidence, agent("pat"), company.risks["leak"], "observed", "x",
-               [{"factor": "frequency", "observations": {"events": 9, "years": 1}}],
-               "r", "k").code == "not_found"
+    assert (
+        err(s.what_if, agent("pat"), company.data, [{"type": "retire_risk", "risk_id": "x"}]).code
+        == "not_found"
+    )
+    assert (
+        err(
+            s.submit_evidence,
+            agent("pat"),
+            company.risks["leak"],
+            "observed",
+            "x",
+            [{"factor": "frequency", "observations": {"events": 9, "years": 1}}],
+            "r",
+            "k",
+        ).code
+        == "not_found"
+    )
     found = s.search_register(agent("pat"), "leak outage")["results"]
     assert [r["title"] for r in found if r["type"] == "risk"] == ["Regional outage"]
     # The risk function and audit see everything; an ancestor's owner sees below.
@@ -75,8 +89,14 @@ def test_list_risks_orders_by_contribution_and_pages(company):
 
 def test_a_new_risk_waits_for_the_scope_owner(company):
     s = company.service
-    spec = {"scope_id": company.platform, "title": "Key person leaves", "origin": "endogenous",
-            "arises_from": "single maintainer", "frequency": FREQ, "magnitude": MAG}
+    spec = {
+        "scope_id": company.platform,
+        "title": "Key person leaves",
+        "origin": "endogenous",
+        "arises_from": "single maintainer",
+        "frequency": FREQ,
+        "magnitude": MAG,
+    }
     before = s.get_scope(agent("pat"))["eal"]
     prop = s.propose_risk(agent("ceo"), spec, "noticed in review", "p1")
     assert prop["outcome"] == "proposed" and prop["awaiting"] == "pat"
@@ -84,22 +104,39 @@ def test_a_new_risk_waits_for_the_scope_owner(company):
     actions = s.list_my_actions(agent("pat"))["actions"]
     assert [a["proposal_id"] for a in actions] == [prop["proposal_id"]]
     # Only the owner of that scope decides, not even the owner above.
-    assert err(s.decide_proposal, agent("ceo"), prop["proposal_id"], "accept", "r", "d0").code \
+    assert (
+        err(s.decide_proposal, agent("ceo"), prop["proposal_id"], "accept", "r", "d0").code
         == "not_permitted_for_tier"
-    done = s.decide_proposal(agent("pat"), prop["proposal_id"], "amend", "narrower", "d1",
-                             amendments={"frequency": {"low": 0.05, "high": 0.5}})
+    )
+    done = s.decide_proposal(
+        agent("pat"),
+        prop["proposal_id"],
+        "amend",
+        "narrower",
+        "d1",
+        amendments={"frequency": {"low": 0.05, "high": 0.5}},
+    )
     assert done["status"] == "accepted" and done["amended"]
     assert int(s.get_scope(agent("pat"))["eal"]) > int(before)
     assert s.list_my_actions(agent("pat"))["actions"] == []
-    assert err(s.decide_proposal, agent("pat"), prop["proposal_id"], "reject", "r", "d2").code == "conflict"
+    assert (
+        err(s.decide_proposal, agent("pat"), prop["proposal_id"], "reject", "r", "d2").code
+        == "conflict"
+    )
     hist = s.get_estimate_history(agent("pat"), done["risk_id"], "frequency")
     assert hist["chain"][0]["from_range"]["high"] == 0.5
 
 
 def test_a_rejected_proposal_changes_nothing(company):
     s = company.service
-    spec = {"scope_id": company.data, "title": "Nope", "origin": "endogenous",
-            "arises_from": "x", "frequency": FREQ, "magnitude": MAG}
+    spec = {
+        "scope_id": company.data,
+        "title": "Nope",
+        "origin": "endogenous",
+        "arises_from": "x",
+        "frequency": FREQ,
+        "magnitude": MAG,
+    }
     before = s.get_scope(agent("dee"))["eal"]
     prop = s.propose_risk(agent("dee"), spec, "r", "p")
     s.decide_proposal(agent("dee"), prop["proposal_id"], "reject", "duplicate", "d")
@@ -122,8 +159,14 @@ def test_a_rejected_proposal_changes_nothing(company):
     ],
 )
 def test_malformed_risks_are_refused_with_a_reason(company, change, needle):
-    spec = {"scope_id": company.platform, "title": "t", "origin": "endogenous",
-            "arises_from": "x", "frequency": FREQ, "magnitude": MAG} | change
+    spec = {
+        "scope_id": company.platform,
+        "title": "t",
+        "origin": "endogenous",
+        "arises_from": "x",
+        "frequency": FREQ,
+        "magnitude": MAG,
+    } | change
     e = err(company.service.propose_risk, agent("pat"), spec, "r", "k")
     assert e.code == "invalid_input" and needle in e.message
 
@@ -132,8 +175,16 @@ def test_malformed_risks_are_refused_with_a_reason(company, change, needle):
 
 
 def evidence(s, who, risk_id, factor, obs, key, **source):
-    return s.submit_evidence(agent(who), risk_id, "observed", "seen", [
-        {"factor": factor, "observations": obs}], "bears on it", key, source or None)
+    return s.submit_evidence(
+        agent(who),
+        risk_id,
+        "observed",
+        "seen",
+        [{"factor": factor, "observations": obs}],
+        "bears on it",
+        key,
+        source or None,
+    )
 
 
 def test_observed_evidence_updates_the_estimate_at_once(company):
@@ -153,10 +204,24 @@ def test_observed_evidence_updates_the_estimate_at_once(company):
 def test_a_source_is_counted_once(company):
     s, rid = company.service, company.risks["outage"]
     evidence(s, "pat", rid, "frequency", {"events": 1, "years": 1}, "e1", ref="INC-1")
-    assert err(evidence, s, "pat", rid, "frequency", {"events": 1, "years": 1}, "e2",
-               ref="INC-1").code == "conflict"
-    assert err(evidence, s, "pat", rid, "frequency", {"events": 1, "years": 1}, "e3",
-               ref="blog-about-INC-1", derived_from="INC-1").code == "conflict"
+    assert (
+        err(evidence, s, "pat", rid, "frequency", {"events": 1, "years": 1}, "e2", ref="INC-1").code
+        == "conflict"
+    )
+    assert (
+        err(
+            evidence,
+            s,
+            "pat",
+            rid,
+            "frequency",
+            {"events": 1, "years": 1},
+            "e3",
+            ref="blog-about-INC-1",
+            derived_from="INC-1",
+        ).code
+        == "conflict"
+    )
     evidence(s, "pat", rid, "frequency", {"events": 1, "years": 1}, "e4", ref="INC-2")
     assert s.get_risk(agent("pat"), rid)["evidence_count"] == 2
 
@@ -164,12 +229,31 @@ def test_a_source_is_counted_once(company):
 def test_bad_evidence_leaves_the_register_untouched(company):
     s, rid = company.service, company.risks["outage"]
     before = s.get_risk(agent("pat"), rid)
-    assert err(evidence, s, "pat", rid, "frequency", {"events": -3, "years": 1}, "e1").code == "invalid_input"
-    assert err(s.submit_evidence, agent("pat"), rid, "judged", "x", [{}], "r", "e2").code == "invalid_input"
+    assert (
+        err(evidence, s, "pat", rid, "frequency", {"events": -3, "years": 1}, "e1").code
+        == "invalid_input"
+    )
+    assert (
+        err(s.submit_evidence, agent("pat"), rid, "judged", "x", [{}], "r", "e2").code
+        == "invalid_input"
+    )
     # One bad effect rejects the whole submission.
-    assert err(s.submit_evidence, agent("pat"), rid, "observed", "x", [
-        {"factor": "frequency", "observations": {"events": 1, "years": 1}},
-        {"factor": "magnitude", "observations": {"costs": [0]}}], "r", "e3").code == "invalid_input"
+    assert (
+        err(
+            s.submit_evidence,
+            agent("pat"),
+            rid,
+            "observed",
+            "x",
+            [
+                {"factor": "frequency", "observations": {"events": 1, "years": 1}},
+                {"factor": "magnitude", "observations": {"costs": [0]}},
+            ],
+            "r",
+            "e3",
+        ).code
+        == "invalid_input"
+    )
     assert s.get_risk(agent("pat"), rid) == before
 
 
@@ -183,7 +267,10 @@ def test_repeating_a_call_with_the_same_key_does_nothing_new(company):
     other = evidence(s, "ceo", rid, "frequency", {"events": 0, "years": 1}, "same")
     assert other["ledger_ref"] != first["ledger_ref"]
     assert err(s.propose_risk, agent("pat"), {}, "r", "").code == "invalid_input"
-    assert err(evidence, s, "pat", rid, "frequency", {"events": 1, "years": 1}, None).code == "invalid_input"
+    assert (
+        err(evidence, s, "pat", rid, "frequency", {"events": 1, "years": 1}, None).code
+        == "invalid_input"
+    )
 
 
 # --- budgets and human-only actions -----------------------------------------
@@ -192,10 +279,15 @@ def test_repeating_a_call_with_the_same_key_does_nothing_new(company):
 def set_budgets(company, root_eal=10_000_000, root_tail=40_000_000):
     s = company.service
     d = s.draft_budget_allocation(
-        agent("ceo"), company.root, "annual plan", "b-root",
+        agent("ceo"),
+        company.root,
+        "annual plan",
+        "b-root",
         limits={"eal": root_eal, "tail": root_tail},
-        allocations={company.platform: {"eal": root_eal * 0.5, "tail": root_tail * 0.5},
-                     company.data: {"eal": root_eal * 0.3, "tail": root_tail * 0.3}},
+        allocations={
+            company.platform: {"eal": root_eal * 0.5, "tail": root_tail * 0.5},
+            company.data: {"eal": root_eal * 0.3, "tail": root_tail * 0.3},
+        },
         reserve={"eal": root_eal * 0.2, "tail": root_tail * 0.2},
     )
     return s.commit_draft(person("ceo"), d["draft_id"])
@@ -203,8 +295,9 @@ def set_budgets(company, root_eal=10_000_000, root_tail=40_000_000):
 
 def test_budgets_take_effect_only_when_a_person_commits(company):
     s = company.service
-    d = s.draft_budget_allocation(agent("ceo"), company.root, "plan", "b1",
-                                  limits={"eal": 5_000_000, "tail": 20_000_000})
+    d = s.draft_budget_allocation(
+        agent("ceo"), company.root, "plan", "b1", limits={"eal": 5_000_000, "tail": 20_000_000}
+    )
     assert d["status"] == "waiting" and d["approver"] == "ceo"
     assert s.get_scope(agent("ceo"), company.root)["budget"] is None
     assert [a["draft_id"] for a in s.list_my_actions(agent("ceo"))["actions"]] == [d["draft_id"]]
@@ -224,24 +317,73 @@ def test_budgets_take_effect_only_when_a_person_commits(company):
 def test_children_plus_reserve_cannot_exceed_the_parent(company):
     s = company.service
     set_budgets(company)
-    e = err(s.draft_budget_allocation, agent("ceo"), company.root, "more", "b2",
-            allocations={company.platform: {"eal": 9_000_000, "tail": 1}})
+    e = err(
+        s.draft_budget_allocation,
+        agent("ceo"),
+        company.root,
+        "more",
+        "b2",
+        allocations={company.platform: {"eal": 9_000_000, "tail": 1}},
+    )
     assert e.code == "invalid_input" and "exceeds" in e.message and "Acme" in e.message
     # An intangible limit must also be held by the parent before it is handed down.
-    e = err(s.draft_budget_allocation, agent("ceo"), company.root, "safety", "b3",
-            allocations={company.platform: {"eal": 1, "tail": 1,
-                                            "intangible": {"life_and_safety": 0.01}}})
+    e = err(
+        s.draft_budget_allocation,
+        agent("ceo"),
+        company.root,
+        "safety",
+        "b3",
+        allocations={
+            company.platform: {"eal": 1, "tail": 1, "intangible": {"life_and_safety": 0.01}}
+        },
+    )
     assert "intangible:life_and_safety" in e.message
     # A scope's own limits come from above.
-    assert err(s.draft_budget_allocation, agent("pat"), company.platform, "more", "b4",
-               limits={"eal": 1, "tail": 1}).code == "invalid_input"
-    assert err(s.draft_budget_allocation, agent("pat"), company.root, "x", "b5",
-               reserve={"eal": 0, "tail": 0}).code == "not_found"
-    assert err(s.draft_budget_allocation, agent("ceo"), company.platform, "x", "b6",
-               reserve={"eal": 0, "tail": 0}).code == "not_permitted_for_tier"
+    assert (
+        err(
+            s.draft_budget_allocation,
+            agent("pat"),
+            company.platform,
+            "more",
+            "b4",
+            limits={"eal": 1, "tail": 1},
+        ).code
+        == "invalid_input"
+    )
+    assert (
+        err(
+            s.draft_budget_allocation,
+            agent("pat"),
+            company.root,
+            "x",
+            "b5",
+            reserve={"eal": 0, "tail": 0},
+        ).code
+        == "not_found"
+    )
+    assert (
+        err(
+            s.draft_budget_allocation,
+            agent("ceo"),
+            company.platform,
+            "x",
+            "b6",
+            reserve={"eal": 0, "tail": 0},
+        ).code
+        == "not_permitted_for_tier"
+    )
     # Shrinking the root below what is already allocated is refused too.
-    assert err(s.draft_budget_allocation, agent("ceo"), company.root, "cut", "b7",
-               limits={"eal": 1_000_000, "tail": 40_000_000}).code == "invalid_input"
+    assert (
+        err(
+            s.draft_budget_allocation,
+            agent("ceo"),
+            company.root,
+            "cut",
+            "b7",
+            limits={"eal": 1_000_000, "tail": 40_000_000},
+        ).code
+        == "invalid_input"
+    )
 
 
 def test_a_breach_shows_at_every_level_it_reaches(company):
@@ -249,24 +391,39 @@ def test_a_breach_shows_at_every_level_it_reaches(company):
     set_budgets(company, root_eal=100_000_000, root_tail=400_000_000)
     assert s.get_scope(agent("ceo"), company.root)["budget_state"] == "within"
     tight = s.draft_budget_allocation(
-        agent("ceo"), company.root, "tighten", "b9",
-        allocations={company.platform: {"eal": 1_000, "tail": 2_000, "single_risk_limit": 500}})
+        agent("ceo"),
+        company.root,
+        "tighten",
+        "b9",
+        allocations={company.platform: {"eal": 1_000, "tail": 2_000, "single_risk_limit": 500}},
+    )
     s.commit_draft(person("ceo"), tight["draft_id"])
     view = s.get_scope(agent("pat"))
     assert view["budget_state"] == "breached"
     assert view["limits"]["eal"]["state"] == "breached" and view["limits"]["eal"]["used"] > 1
-    assert {r["title"] for r in view["over_single_risk_limit"]} == {"Regional outage", "Supplier compromise"}
+    assert {r["title"] for r in view["over_single_risk_limit"]} == {
+        "Regional outage",
+        "Supplier compromise",
+    }
     root = s.get_scope(agent("ceo"), company.root)
     assert root["budget_state"] == "within"
     assert {c["name"]: c["budget_state"] for c in root["children"]} == {
-        "Platform": "breached", "Data": "within"}
+        "Platform": "breached",
+        "Data": "within",
+    }
 
 
 def test_an_intangible_risk_breaches_a_zero_limit(company):
     s = company.service
     set_budgets(company)
-    add_risk(s, "pat", company.platform, "Unsafe rollout", harm_class="life_and_safety",
-             frequency={"low": 0.001, "high": 0.05})
+    add_risk(
+        s,
+        "pat",
+        company.platform,
+        "Unsafe rollout",
+        harm_class="life_and_safety",
+        frequency={"low": 0.001, "high": 0.05},
+    )
     view = s.get_scope(agent("pat"))
     limit = view["limits"]["intangible:life_and_safety"]
     assert limit["state"] == "breached" and limit["limit"] == 0.0 and limit["used"] is None
@@ -283,11 +440,21 @@ def test_a_stale_draft_cannot_be_committed(company):
     s = company.service
     set_budgets(company)  # 10M held: Platform 5M, Data 3M, reserve 2M
     to_data = s.draft_budget_allocation(
-        agent("ceo"), company.root, "grow data", "g1", reserve={"eal": 0, "tail": 0},
-        allocations={company.data: {"eal": 5_000_000, "tail": 20_000_000}})
+        agent("ceo"),
+        company.root,
+        "grow data",
+        "g1",
+        reserve={"eal": 0, "tail": 0},
+        allocations={company.data: {"eal": 5_000_000, "tail": 20_000_000}},
+    )
     to_platform = s.draft_budget_allocation(
-        agent("ceo"), company.root, "grow platform", "g2", reserve={"eal": 0, "tail": 0},
-        allocations={company.platform: {"eal": 7_000_000, "tail": 28_000_000}})
+        agent("ceo"),
+        company.root,
+        "grow platform",
+        "g2",
+        reserve={"eal": 0, "tail": 0},
+        allocations={company.platform: {"eal": 7_000_000, "tail": 28_000_000}},
+    )
     s.commit_draft(person("ceo"), to_data["draft_id"])
     # Each was valid when drafted; together they would hand out 12M of 10M.
     e = err(s.commit_draft, person("ceo"), to_platform["draft_id"])
@@ -300,21 +467,55 @@ def test_a_stale_draft_cannot_be_committed(company):
 
 def test_scopes_are_added_by_the_owner_above_in_person(company):
     s = company.service
-    assert err(s.draft_scope_change, agent("dee"), "add", "r", "s1",
-               parent_id=company.platform, name="SRE", owner="sam").code == "not_found"
-    d = s.draft_scope_change(agent("pat"), "add", "new team", "s2",
-                             parent_id=company.platform, name="SRE", owner="sam")
+    assert (
+        err(
+            s.draft_scope_change,
+            agent("dee"),
+            "add",
+            "r",
+            "s1",
+            parent_id=company.platform,
+            name="SRE",
+            owner="sam",
+        ).code
+        == "not_found"
+    )
+    d = s.draft_scope_change(
+        agent("pat"), "add", "new team", "s2", parent_id=company.platform, name="SRE", owner="sam"
+    )
     assert err(s.get_scope, agent("sam")).code == "not_found"
     s.commit_draft(person("pat"), d["draft_id"])
     sre = s.get_scope(agent("sam"))
     assert sre["scope"]["name"] == "SRE" and sre["scope"]["parent_id"] == company.platform
-    assert err(s.draft_scope_change, agent("pat"), "add", "again", "s3",
-               parent_id=company.platform, name="sre", owner="x").code == "conflict"
+    assert (
+        err(
+            s.draft_scope_change,
+            agent("pat"),
+            "add",
+            "again",
+            "s3",
+            parent_id=company.platform,
+            name="sre",
+            owner="x",
+        ).code
+        == "conflict"
+    )
     # An owner is appointed from above, not by themselves.
-    assert err(s.draft_scope_change, agent("sam"), "change_owner", "r", "s4",
-               scope_id=sre["scope"]["id"], owner="sam2").code == "not_permitted_for_tier"
-    d = s.draft_scope_change(agent("pat"), "change_owner", "sam moved on", "s5",
-                             scope_id=sre["scope"]["id"], owner="sue")
+    assert (
+        err(
+            s.draft_scope_change,
+            agent("sam"),
+            "change_owner",
+            "r",
+            "s4",
+            scope_id=sre["scope"]["id"],
+            owner="sam2",
+        ).code
+        == "not_permitted_for_tier"
+    )
+    d = s.draft_scope_change(
+        agent("pat"), "change_owner", "sam moved on", "s5", scope_id=sre["scope"]["id"], owner="sue"
+    )
     s.commit_draft(person("pat"), d["draft_id"])
     assert s.get_scope(agent("sue"))["scope"]["owner"] == "sue"
     assert err(s.get_scope, agent("sam")).code == "not_found"
@@ -344,8 +545,12 @@ def test_a_driver_revision_moves_every_risk_that_depends_on_it(company):
     s = company.service
     before = s.get_risk(agent("pat"), company.risks["supplier"])
     other = s.get_risk(agent("pat"), company.risks["outage"])
-    s.set_driver(person("rita"),
-                 {"id": "drv_recession", "name": "Recession", "probability": 0.6}, "outlook", "k2")
+    s.set_driver(
+        person("rita"),
+        {"id": "drv_recession", "name": "Recession", "probability": 0.6},
+        "outlook",
+        "k2",
+    )
     after = s.get_risk(agent("pat"), company.risks["supplier"])
     assert int(after["eal"]) > int(before["eal"])
     assert s.get_risk(agent("pat"), company.risks["outage"]) == other
@@ -359,11 +564,19 @@ def test_what_if_shows_the_effect_and_records_nothing(company):
     set_budgets(company)
     ledger = len(company.store.entries())
     register = company.store.read()
-    out = s.what_if(agent("pat"), company.platform, [
-        {"type": "retire_risk", "risk_id": company.risks["supplier"]},
-        {"type": "add_evidence", "risk_id": company.risks["outage"], "factor": "frequency",
-         "observations": {"events": 0, "years": 5}},
-    ])
+    out = s.what_if(
+        agent("pat"),
+        company.platform,
+        [
+            {"type": "retire_risk", "risk_id": company.risks["supplier"]},
+            {
+                "type": "add_evidence",
+                "risk_id": company.risks["outage"],
+                "factor": "frequency",
+                "observations": {"events": 0, "years": 5},
+            },
+        ],
+    )
     assert out["hypothetical"] is True and "ledger_ref" not in out
     # pat cannot see the company scope, so only Platform is reported.
     assert [r["name"] for r in out["scopes"]] == ["Platform"]
@@ -371,28 +584,47 @@ def test_what_if_shows_the_effect_and_records_nothing(company):
     assert int(row["after"]["eal"]) < int(row["before"]["eal"])
     assert int(row["after"]["tail"]) < int(row["before"]["tail"])
     assert {c["title"] for c in out["largest_contribution_changes"]} == {
-        "Regional outage", "Supplier compromise"}
+        "Regional outage",
+        "Supplier compromise",
+    }
     assert len(company.store.entries()) == ledger
     assert company.store.read() == register
     assert s.get_scope(agent("pat"))["eal"] == row["before"]["eal"]
     # The owner above sees the effect at both levels.
-    up = s.what_if(agent("ceo"), company.platform,
-                   [{"type": "retire_risk", "risk_id": company.risks["outage"]}])
+    up = s.what_if(
+        agent("ceo"),
+        company.platform,
+        [{"type": "retire_risk", "risk_id": company.risks["outage"]}],
+    )
     assert [r["name"] for r in up["scopes"]] == ["Platform", "Acme"]
 
 
 def test_what_if_adding_a_risk_and_moving_budget(company):
     s = company.service
     set_budgets(company)
-    out = s.what_if(agent("ceo"), company.data, [
-        {"type": "add_risk", "risk": {
-            "scope_id": company.data, "title": "New regulator fine", "origin": "exogenous",
-            "drivers": [{"driver_id": "drv_recession", "frequency_multiplier": 2}],
-            "frequency": {"low": 0.5, "high": 3}, "magnitude": {"low": 100_000, "high": 5_000_000}}},
-        {"type": "move_budget", "from": company.platform, "to": company.data, "eal": 1_000_000},
-        {"type": "change_estimate", "risk_id": company.risks["leak"],
-         "magnitude": {"low": 1_000, "high": 2_000}},
-    ])
+    out = s.what_if(
+        agent("ceo"),
+        company.data,
+        [
+            {
+                "type": "add_risk",
+                "risk": {
+                    "scope_id": company.data,
+                    "title": "New regulator fine",
+                    "origin": "exogenous",
+                    "drivers": [{"driver_id": "drv_recession", "frequency_multiplier": 2}],
+                    "frequency": {"low": 0.5, "high": 3},
+                    "magnitude": {"low": 100_000, "high": 5_000_000},
+                },
+            },
+            {"type": "move_budget", "from": company.platform, "to": company.data, "eal": 1_000_000},
+            {
+                "type": "change_estimate",
+                "risk_id": company.risks["leak"],
+                "magnitude": {"low": 1_000, "high": 2_000},
+            },
+        ],
+    )
     data = out["scopes"][0]
     assert int(data["after"]["eal"]) > int(data["before"]["eal"])
     assert data["after"]["limits"]["eal"]["limit"] == "4000000"
@@ -402,21 +634,37 @@ def test_what_if_adding_a_risk_and_moving_budget(company):
     assert s.list_risks(agent("dee"), company.data)["total"] == 1
 
 
-@pytest.mark.parametrize("changes", [
-    [],
-    [{"type": "teleport"}],
-    [{"type": "retire_risk"}],
-    [{"type": "change_estimate", "risk_id": "RISK"}],
-    [{"type": "add_evidence", "risk_id": "RISK", "factor": "frequency", "observations": {"events": -1, "years": 1}}],
-    [{"type": "move_budget", "from": "PLATFORM", "to": "ROOT", "eal": 1}],
-    [{"type": "move_budget", "from": "PLATFORM", "to": "DATA", "eal": 10**12}],
-])
+@pytest.mark.parametrize(
+    "changes",
+    [
+        [],
+        [{"type": "teleport"}],
+        [{"type": "retire_risk"}],
+        [{"type": "change_estimate", "risk_id": "RISK"}],
+        [
+            {
+                "type": "add_evidence",
+                "risk_id": "RISK",
+                "factor": "frequency",
+                "observations": {"events": -1, "years": 1},
+            }
+        ],
+        [{"type": "move_budget", "from": "PLATFORM", "to": "ROOT", "eal": 1}],
+        [{"type": "move_budget", "from": "PLATFORM", "to": "DATA", "eal": 10**12}],
+    ],
+)
 def test_malformed_what_ifs_are_refused(company, changes):
     s = company.service
     set_budgets(company)
-    sub = {"RISK": company.risks["outage"], "PLATFORM": company.platform,
-           "DATA": company.data, "ROOT": company.root}
-    changes = [{k: sub.get(v, v) if isinstance(v, str) else v for k, v in c.items()} for c in changes]
+    sub = {
+        "RISK": company.risks["outage"],
+        "PLATFORM": company.platform,
+        "DATA": company.data,
+        "ROOT": company.root,
+    }
+    changes = [
+        {k: sub.get(v, v) if isinstance(v, str) else v for k, v in c.items()} for c in changes
+    ]
     assert err(s.what_if, agent("ceo"), company.platform, changes).code == "invalid_input"
 
 
@@ -427,12 +675,19 @@ def test_the_register_is_a_replay_of_the_ledger(company):
     s = company.service
     set_budgets(company)
     evidence(s, "pat", company.risks["outage"], "magnitude", {"costs": [900_000]}, "e1")
-    add_risk(s, "dee", company.data, "Licence lapse", harm_class="licence_to_operate",
-             frequency={"low": 0.001, "high": 0.02})
+    add_risk(
+        s,
+        "dee",
+        company.data,
+        "Licence lapse",
+        harm_class="licence_to_operate",
+        frequency={"low": 0.001, "high": 0.02},
+    )
     check = s.verify()
     assert check["consistent"] and check["entries"] == len(company.store.entries()) > 15
     # Each evidence entry records the posterior; replaying the chain reproduces it.
     from aletheia import inference
+
     state = company.store.read()
     for entry in company.store.entries():
         if entry.type == "evidence_applied":
@@ -452,7 +707,10 @@ def test_as_of_returns_what_was_believed_then(company):
     assert s.get_risk(agent("pat"), rid, as_of=then)["evidence_count"] == 0
     assert s.list_risks(agent("pat"), company.platform, as_of=then)["total"] == 2
     # Before the company existed there was nothing to see.
-    assert err(s.get_scope, agent("pat"), company.platform, "2020-01-01T00:00:00+00:00").code == "not_found"
+    assert (
+        err(s.get_scope, agent("pat"), company.platform, "2020-01-01T00:00:00+00:00").code
+        == "not_found"
+    )
     assert err(s.get_scope, agent("pat"), None, "yesterday").code == "invalid_input"
     assert err(s.get_scope, agent("pat"), None, "2026-12-01T09:00:00").code == "invalid_input"
 
@@ -461,13 +719,20 @@ def test_apportioned_loss_counts_where_it_lands(company):
     s = company.service
     before_data = int(s.get_scope(agent("dee"))["eal"])
     before_root = int(s.get_scope(agent("ceo"), company.root)["eal"])
-    rid = add_risk(s, "pat", company.platform, "Shared platform failure",
-                   apportionment={company.platform: 0.25, company.data: 0.75},
-                   frequency={"low": 1, "high": 3})
+    rid = add_risk(
+        s,
+        "pat",
+        company.platform,
+        "Shared platform failure",
+        apportionment={company.platform: 0.25, company.data: 0.75},
+        frequency={"low": 1, "high": 3},
+    )
     full = int(s.get_risk(agent("pat"), rid)["eal"])
     gained = int(s.get_scope(agent("dee"))["eal"]) - before_data
     assert gained == pytest.approx(0.75 * full, rel=0.01)
-    assert int(s.get_scope(agent("ceo"), company.root)["eal"]) - before_root == pytest.approx(full, abs=3)
+    assert int(s.get_scope(agent("ceo"), company.root)["eal"]) - before_root == pytest.approx(
+        full, abs=3
+    )
     # Data's owner is exposed to it and sees it listed, but it is Platform's to treat.
     listed = s.list_risks(agent("dee"), company.data)["risks"]
     assert "Shared platform failure" in [r["title"] for r in listed]

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -18,7 +18,7 @@ class Clock:
     """A clock that moves one minute forward each time it is read."""
 
     def __init__(self):
-        self.now = datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)
+        self.now = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 
     def __call__(self) -> datetime:
         self.now += timedelta(minutes=1)
@@ -84,8 +84,13 @@ def add_risk(service: Service, owner: str, scope_id: str, title: str, **override
 
 def add_scope(service: Service, parent_owner: str, parent_id: str, name: str, owner: str) -> str:
     draft = service.draft_scope_change(
-        agent(parent_owner), "add", "test", f"scope:{name}",
-        parent_id=parent_id, name=name, owner=owner,
+        agent(parent_owner),
+        "add",
+        "test",
+        f"scope:{name}",
+        parent_id=parent_id,
+        name=name,
+        owner=owner,
     )
     done = service.commit_draft(person(parent_owner), draft["draft_id"])
     return done["scopes"][0]["id"]
@@ -100,20 +105,33 @@ def company(store):
     service.set_driver(
         person("rita"),
         {"id": "drv_recession", "name": "Recession", "probability": 0.15},
-        "test", "drv",
+        "test",
+        "drv",
     )
     platform = add_scope(service, "ceo", root, "Platform", "pat")
     data = add_scope(service, "ceo", root, "Data", "dee")
     risks = {
         "outage": add_risk(service, "pat", platform, "Regional outage"),
         "supplier": add_risk(
-            service, "pat", platform, "Supplier compromise", origin="exogenous",
+            service,
+            "pat",
+            platform,
+            "Supplier compromise",
+            origin="exogenous",
             arises_from=None,
             drivers=[{"driver_id": "drv_recession", "frequency_multiplier": 3.0}],
         ),
         "leak": add_risk(service, "dee", data, "Data leak"),
     }
     return type(
-        "Company", (), {"service": service, "root": root, "platform": platform,
-                        "data": data, "risks": risks, "store": store},
+        "Company",
+        (),
+        {
+            "service": service,
+            "root": root,
+            "platform": platform,
+            "data": data,
+            "risks": risks,
+            "store": store,
+        },
     )

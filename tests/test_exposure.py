@@ -1,6 +1,6 @@
 """The properties the design rests on (STACK 11), over generated companies."""
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import numpy as np
 import pytest
@@ -9,11 +9,20 @@ from hypothesis import strategies as st
 
 from aletheia import exposure as exp
 from aletheia import inference
-from aletheia.model import (Budget, Driver, DriverLink, Limits, Range, Risk, RiskSpec, Scope,
-                            Settings)
+from aletheia.model import (
+    Budget,
+    Driver,
+    DriverLink,
+    Limits,
+    Range,
+    Risk,
+    RiskSpec,
+    Scope,
+    Settings,
+)
 from aletheia.state import RegisterState
 
-NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
+NOW = datetime(2026, 1, 1, tzinfo=UTC)
 CLASSES = ["life_and_safety", "licence_to_operate", "integrity"]
 
 
@@ -39,18 +48,22 @@ def companies(draw):
                 apportion = {home: share, other: 1 - share}
         low = draw(st.floats(0.01, 1.0))
         spec = RiskSpec(
-            scope_id=home, title=f"r{r}",
+            scope_id=home,
+            title=f"r{r}",
             origin="exogenous" if linked else "endogenous",
             arises_from=None if linked else "x",
             harm_class=draw(st.sampled_from(CLASSES)) if intangible else None,
             frequency=Range(low=low, high=low * draw(st.floats(2, 20))),
             magnitude=None if intangible else Range(low=1_000, high=draw(st.floats(5_000, 1e6))),
             drivers=[DriverLink(driver_id="d", frequency_multiplier=draw(st.floats(1.5, 6)))]
-            if linked else [],
+            if linked
+            else [],
             apportionment=apportion,
         )
         state.risks[f"r{r}"] = Risk(
-            id=f"r{r}", spec=spec, priors=inference.priors_from_spec(spec, state.settings),
+            id=f"r{r}",
+            spec=spec,
+            priors=inference.priors_from_spec(spec, state.settings),
             created_at=NOW,
         )
     return state
@@ -77,13 +90,19 @@ def test_exposure_is_the_sum_of_what_lies_beneath(state):
         # Expected annual loss adds exactly.
         assert e.eal == pytest.approx(
             float(own_loss(state, trials, scope.id).mean()) + sum(c.eal for c in children),
-            rel=1e-9, abs=1e-6)
+            rel=1e-9,
+            abs=1e-6,
+        )
         # Tail loss never exceeds the sum of the parts.
         own_tail = float(np.sort(own_loss(state, trials, scope.id))[-20:].mean())
         assert e.tail <= own_tail + sum(c.tail for c in children) + 1e-6
         # Contributions account for the whole of each measure.
-        assert sum(c[0] for c in e.contributions.values()) == pytest.approx(e.eal, rel=1e-9, abs=1e-6)
-        assert sum(c[1] for c in e.contributions.values()) == pytest.approx(e.tail, rel=1e-9, abs=1e-6)
+        assert sum(c[0] for c in e.contributions.values()) == pytest.approx(
+            e.eal, rel=1e-9, abs=1e-6
+        )
+        assert sum(c[1] for c in e.contributions.values()) == pytest.approx(
+            e.tail, rel=1e-9, abs=1e-6
+        )
 
 
 @given(companies())
@@ -93,10 +112,15 @@ def test_intangible_probability_never_exceeds_the_sum_of_the_parts(state):
     for scope in state.scopes.values():
         e = exp.scope_exposure(state, trials, scope.id)
         for c in CLASSES:
-            own = sum(p for rid, p in e.intangible_risks[c].items()
-                      if state.risks[rid].scope_id == scope.id)
-            kids = sum(exp.scope_exposure(state, trials, k.id).intangible[c]
-                       for k in state.children(scope.id))
+            own = sum(
+                p
+                for rid, p in e.intangible_risks[c].items()
+                if state.risks[rid].scope_id == scope.id
+            )
+            kids = sum(
+                exp.scope_exposure(state, trials, k.id).intangible[c]
+                for k in state.children(scope.id)
+            )
             assert e.intangible[c] <= own + kids + 1e-12
 
 
@@ -112,19 +136,27 @@ def test_if_every_child_is_within_budget_so_is_the_parent(state, slack):
         e = exp.scope_exposure(state, trials, scope_id)
         own = own_loss(state, trials, scope_id)
         own_intangible = {
-            c: sum(p for rid, p in e.intangible_risks[c].items()
-                   if state.risks[rid].scope_id == scope_id) * slack
+            c: sum(
+                p
+                for rid, p in e.intangible_risks[c].items()
+                if state.risks[rid].scope_id == scope_id
+            )
+            * slack
             for c in CLASSES
         }
-        reserve = Limits(eal=float(own.mean()) * slack,
-                         tail=float(np.sort(own)[-20:].mean()) * slack,
-                         intangible=own_intangible)
+        reserve = Limits(
+            eal=float(own.mean()) * slack,
+            tail=float(np.sort(own)[-20:].mean()) * slack,
+            intangible=own_intangible,
+        )
         kids = [budget_for(c.id) for c in state.children(scope_id)]
         limits = Limits(
             eal=reserve.eal + sum(k.limits.eal for k in kids),
             tail=reserve.tail + sum(k.limits.tail for k in kids),
-            intangible={c: reserve.intangible_limit(c) + sum(k.limits.intangible_limit(c) for k in kids)
-                        for c in CLASSES},
+            intangible={
+                c: reserve.intangible_limit(c) + sum(k.limits.intangible_limit(c) for k in kids)
+                for c in CLASSES
+            },
         )
         state.budgets[scope_id] = Budget(scope_id=scope_id, limits=limits, reserve=reserve)
         return state.budgets[scope_id]
@@ -144,7 +176,8 @@ def test_changing_one_risk_changes_no_other_risks_trials(state):
     before = {rid: exp.Trials(state).risk(rid) for rid in state.risks}
     victim = sorted(state.risks)[0]
     state.risks[victim].priors = inference.update(
-        state.risks[victim].priors, "frequency", {"events": 7, "years": 1})
+        state.risks[victim].priors, "frequency", {"events": 7, "years": 1}
+    )
     after = exp.Trials(state)
     assert not np.array_equal(after.risk(victim).events, before[victim].events)
     for rid in state.risks:
@@ -154,9 +187,10 @@ def test_changing_one_risk_changes_no_other_risks_trials(state):
 
 def test_over_allocation_is_reported():
     parent = Budget(scope_id="p", limits=Limits(eal=100, tail=500), reserve=Limits(eal=10, tail=50))
-    kids = [Budget(scope_id="a", limits=Limits(eal=50, tail=300)),
-            Budget(scope_id="b", limits=Limits(eal=50, tail=100,
-                                               intangible={"integrity": 0.01}))]
+    kids = [
+        Budget(scope_id="a", limits=Limits(eal=50, tail=300)),
+        Budget(scope_id="b", limits=Limits(eal=50, tail=100, intangible={"integrity": 0.01})),
+    ]
     problems = exp.allocation_violations(parent, kids)
     assert len(problems) == 2  # eal 110 > 100, and integrity 0.01 > 0
     assert any(p.startswith("eal") for p in problems)

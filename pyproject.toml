@@ -15,7 +15,11 @@ dependencies = [
 aletheia = "aletheia.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "hypothesis>=6"]
+dev = [
+    "pytest>=8",
+    "hypothesis>=6",
+    "ruff>=0.17.6",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -23,3 +27,12 @@ build-backend = "hatchling.build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# Errors, pyflakes, import order, likely bugs, and modernisations.
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]  # line length is the formatter's job

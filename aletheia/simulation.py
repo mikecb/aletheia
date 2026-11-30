@@ -79,7 +79,9 @@ def simulate_risk(
             "model it as fewer, larger aggregate events",
         )
     m = beliefs.magnitude
-    centre = m.mu + math.sqrt(m.tau2) * _stream(settings, "risk", risk_id, "centre").standard_normal(n)
+    centre = m.mu + math.sqrt(m.tau2) * _stream(
+        settings, "risk", risk_id, "centre"
+    ).standard_normal(n)
     sigma = math.sqrt(m.sigma2)
     loss = np.zeros(n)
     for k in range(most):
@@ -89,14 +91,19 @@ def simulate_risk(
 
 
 def cache_key(
-    risk_id: str, beliefs: Beliefs, links: list[DriverLink], drivers: dict[str, Driver], settings: Settings
+    risk_id: str,
+    beliefs: Beliefs,
+    links: list[DriverLink],
+    drivers: dict[str, Driver],
+    settings: Settings,
 ) -> str:
     """Identifies a risk's trial vector by everything that determines it."""
     doc = {
         "risk": risk_id,
         "beliefs": beliefs.model_dump(),
         "links": [
-            [l.driver_id, l.frequency_multiplier, drivers[l.driver_id].probability] for l in links
+            [link.driver_id, link.frequency_multiplier, drivers[link.driver_id].probability]
+            for link in links
         ],
         "seed": settings.master_seed,
         "trials": settings.trials,

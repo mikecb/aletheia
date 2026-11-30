@@ -1,4 +1,5 @@
 import math
+from datetime import UTC, datetime
 
 import pytest
 from hypothesis import given, settings
@@ -7,7 +8,6 @@ from scipy import stats
 
 from aletheia import inference
 from aletheia.model import AletheiaError, Beliefs, Evidence, GammaBelief, Range
-from datetime import datetime, timezone
 
 
 def test_gamma_prior_matches_the_range():
@@ -43,7 +43,10 @@ def beliefs():
 def test_a_quiet_period_lowers_the_frequency():
     b = beliefs()
     after = inference.update(b, "frequency", {"events": 0, "years": 3})
-    mean = lambda g: g.shape / g.rate
+
+    def mean(g):
+        return g.shape / g.rate
+
     assert mean(after.frequency) < mean(b.frequency)
     assert after.frequency.shape == b.frequency.shape
     assert after.frequency.rate == b.frequency.rate + 3
@@ -91,18 +94,31 @@ def test_intangible_risk_has_no_magnitude_to_update():
 
 
 def _ev(i, factor, obs):
-    return Evidence(id=f"ev{i}", factor=factor, observations=obs, summary="", submitted_by="t",
-                    recorded_at=datetime(2026, 1, 1, tzinfo=timezone.utc))
+    return Evidence(
+        id=f"ev{i}",
+        factor=factor,
+        observations=obs,
+        summary="",
+        submitted_by="t",
+        recorded_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
 
 
 observation = st.one_of(
-    st.tuples(st.just("frequency"),
-              st.fixed_dictionaries({"events": st.integers(0, 20), "years": st.floats(0.1, 10)})),
-    st.tuples(st.just("magnitude"),
-              st.fixed_dictionaries({"costs": st.lists(st.floats(100, 1e7), min_size=1, max_size=4)})),
-    st.tuples(st.just("vulnerability"),
-              st.integers(0, 50).flatmap(lambda n: st.fixed_dictionaries(
-                  {"trials": st.just(n), "losses": st.integers(0, n)}))),
+    st.tuples(
+        st.just("frequency"),
+        st.fixed_dictionaries({"events": st.integers(0, 20), "years": st.floats(0.1, 10)}),
+    ),
+    st.tuples(
+        st.just("magnitude"),
+        st.fixed_dictionaries({"costs": st.lists(st.floats(100, 1e7), min_size=1, max_size=4)}),
+    ),
+    st.tuples(
+        st.just("vulnerability"),
+        st.integers(0, 50).flatmap(
+            lambda n: st.fixed_dictionaries({"trials": st.just(n), "losses": st.integers(0, n)})
+        ),
+    ),
 )
 
 

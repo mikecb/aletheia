@@ -39,16 +39,14 @@ class Trials:
         risk = self.state.risks[risk_id]
         beliefs = inference.current_beliefs(risk)
         links = risk.spec.drivers
-        key = simulation.cache_key(
-            risk_id, beliefs, links, self.state.drivers, self.state.settings
-        )
+        key = simulation.cache_key(risk_id, beliefs, links, self.state.drivers, self.state.settings)
         trials = self._cache.get_trials(key) if self._cache else None
         if trials is None:
             trials = simulation.simulate_risk(
                 risk_id,
                 beliefs,
                 links,
-                {l.driver_id: self.driver(l.driver_id) for l in links},
+                {link.driver_id: self.driver(link.driver_id) for link in links},
                 self.state.settings,
             )
             if self._cache:
@@ -151,7 +149,7 @@ def budget_status(state: RegisterState, exposure: Exposure) -> dict:
         limit = budget.limits.intangible_limit(harm_class)
         if probability > 0 or limit > 0:
             add(f"intangible:{harm_class}", probability, limit)
-    worst = max((l["state"] for l in limits.values()), key=_ORDER.__getitem__)
+    worst = max((lim["state"] for lim in limits.values()), key=_ORDER.__getitem__)
     return {"state": worst, "limits": limits}
 
 
@@ -175,7 +173,9 @@ def allocation_violations(
     for name, limit in held.items():
         allocated = sum(_components(c.limits)[name] for c in children) + reserve[name]
         if allocated > limit + _EPS:
-            show = (lambda x: f"{x:g}") if name.startswith("intangible") else (lambda x: f"{x:,.0f}")
+            show = (
+                (lambda x: f"{x:g}") if name.startswith("intangible") else (lambda x: f"{x:,.0f}")
+            )
             out.append(
                 f"{name}: children and reserve total {show(allocated)}, "
                 f"which exceeds the {show(limit)} held by "
@@ -192,8 +192,6 @@ def check_allocations(state: RegisterState, scope_ids: set[str]) -> list[str]:
         parent = state.budgets.get(scope_id)
         if parent is None:
             continue
-        children = [
-            state.budgets[c.id] for c in state.children(scope_id) if c.id in state.budgets
-        ]
+        children = [state.budgets[c.id] for c in state.children(scope_id) if c.id in state.budgets]
         out.extend(allocation_violations(parent, children, names))
     return out

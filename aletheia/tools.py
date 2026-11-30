@@ -71,8 +71,15 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
     ) -> dict:
         """Risks in a scope, largest contribution to the scope's tail first."""
         return call(
-            service.list_risks, scope_id, include_descendants, origin, harm_class,
-            driver_id, cursor, limit, as_of,
+            service.list_risks,
+            scope_id,
+            include_descendants,
+            origin,
+            harm_class,
+            driver_id,
+            cursor,
+            limit,
+            as_of,
         )
 
     @server.tool()
@@ -133,8 +140,14 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         vulnerability {trials, losses}; magnitude {costs: [amount, ...]}.
         `source` is {ref, derived_from?}; a source is counted once per risk."""
         return call(
-            service.submit_evidence, risk_id, kind, summary, effects, rationale,
-            idempotency_key, source,
+            service.submit_evidence,
+            risk_id,
+            kind,
+            summary,
+            effects,
+            rationale,
+            idempotency_key,
+            source,
         )
 
     # --- owner decisions ---
@@ -172,8 +185,14 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         exceed what the scope holds. `limits` sets the scope's own limits and
         is allowed only for the company scope."""
         return call(
-            service.draft_budget_allocation, scope_id, rationale, idempotency_key,
-            limits, single_risk_limit, allocations, reserve,
+            service.draft_budget_allocation,
+            scope_id,
+            rationale,
+            idempotency_key,
+            limits,
+            single_risk_limit,
+            allocations,
+            reserve,
         )
 
     @server.tool()
@@ -190,8 +209,14 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         scope under `parent_id` (name, owner), or change the owner of
         `scope_id`."""
         return call(
-            service.draft_scope_change, action, rationale, idempotency_key,
-            parent_id, scope_id, name, owner,
+            service.draft_scope_change,
+            action,
+            rationale,
+            idempotency_key,
+            parent_id,
+            scope_id,
+            name,
+            owner,
         )
 
     @server.tool()
