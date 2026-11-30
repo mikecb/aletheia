@@ -1,0 +1,25 @@
+[project]
+name = "aletheia"
+version = "0.1.0"
+description = "Company risk engine: quantified risks measured against budgets at every level"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=2.0",
+    "scipy>=1.13",
+    "pydantic>=2.7",
+    "psycopg[binary]>=3.2",
+    "mcp>=2.3,<3",
+]
+
+[project.scripts]
+aletheia = "aletheia.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "hypothesis>=6"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

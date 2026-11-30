@@ -542,6 +542,7 @@ agents, drivers). Two seams are kept deliberately open:
 
 1. **Core.** Scope tree, register, ledger, simulation, roll-up, budgets and
    states, tool interface. Risks entered by hand or by a person's agent.
+   *Built.*
 2. **Accountability.** Breach records, responses, escalation, acceptance,
    attribution of exposure changes.
 3. **Platform agents in one pilot domain.** Discovery and update agents with

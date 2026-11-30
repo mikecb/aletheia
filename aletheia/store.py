@@ -1,0 +1,243 @@
+"""Storage: the append-only ledger, the derived register, and cached trial
+vectors (STACK 4). `MemoryStore` is for tests and experiments; `PostgresStore`
+is the real one. Both run the same `apply` over the same entries."""
+
+from __future__ import annotations
+
+import json
+import zlib
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from typing import Callable, Iterator, Protocol
+
+import numpy as np
+
+from .model import Entry
+from .simulation import RiskTrials
+from .state import RegisterState, apply, fold
+
+Clock = Callable[[], datetime]
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Transaction(Protocol):
+    state: RegisterState
+
+    def append(self, entry: Entry) -> Entry: ...
+
+
+class Store(Protocol):
+    clock: Clock
+
+    def transaction(self) -> "contextmanager[Transaction]": ...
+    def read(self, as_of: datetime | None = None) -> RegisterState: ...
+    def entries(self, until: datetime | None = None) -> list[Entry]: ...
+    def get_trials(self, key: str) -> RiskTrials | None: ...
+    def put_trials(self, key: str, trials: RiskTrials) -> None: ...
+
+
+def _pack(trials: RiskTrials) -> bytes:
+    loss = b"" if trials.loss is None else trials.loss.astype(np.float64).tobytes()
+    events = trials.events.astype(np.int32).tobytes()
+    header = json.dumps({"n": len(trials.events), "priced": trials.loss is not None}).encode()
+    return zlib.compress(len(header).to_bytes(4, "big") + header + events + loss, 1)
+
+
+def _unpack(blob: bytes) -> RiskTrials:
+    raw = zlib.decompress(blob)
+    size = int.from_bytes(raw[:4], "big")
+    header = json.loads(raw[4 : 4 + size])
+    n, body = header["n"], raw[4 + size :]
+    events = np.frombuffer(body[: 4 * n], dtype=np.int32)
+    loss = np.frombuffer(body[4 * n :], dtype=np.float64) if header["priced"] else None
+    return RiskTrials(events=events, loss=loss)
+
+
+# --- in memory ---------------------------------------------------------------
+
+
+class _MemoryTx:
+    def __init__(self, store: "MemoryStore"):
+        self._store = store
+        self.state = store._state.model_copy(deep=True)
+        self.pending: list[Entry] = []
+
+    def append(self, entry: Entry) -> Entry:
+        entry = entry.model_copy(
+            update={"seq": len(self._store._entries) + len(self.pending) + 1}
+        )
+        apply(self.state, entry)
+        self.pending.append(entry)
+        return entry
+
+
+class MemoryStore:
+    def __init__(self, clock: Clock = utcnow):
+        self.clock = clock
+        self._entries: list[Entry] = []
+        self._state = RegisterState()
+        self._trials: dict[str, bytes] = {}
+
+    @contextmanager
+    def transaction(self) -> Iterator[_MemoryTx]:
+        tx = _MemoryTx(self)
+        yield tx
+        self._entries.extend(tx.pending)
+        self._state = tx.state
+
+    def read(self, as_of: datetime | None = None) -> RegisterState:
+        if as_of is None:
+            return self._state.model_copy(deep=True)
+        return fold(self.entries(until=as_of))
+
+    def entries(self, until: datetime | None = None) -> list[Entry]:
+        return [e for e in self._entries if until is None or e.recorded_at <= until]
+
+    def get_trials(self, key: str) -> RiskTrials | None:
+        blob = self._trials.get(key)
+        return _unpack(blob) if blob else None
+
+    def put_trials(self, key: str, trials: RiskTrials) -> None:
+        self._trials[key] = _pack(trials)
+
+
+# --- postgres ----------------------------------------------------------------
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS ledger (
+    seq             bigserial PRIMARY KEY,
+    id              text NOT NULL UNIQUE,
+    type            text NOT NULL,
+    payload         jsonb NOT NULL,
+    principal       text NOT NULL,
+    rationale       text NOT NULL,
+    idempotency_key text,
+    recorded_at     timestamptz NOT NULL
+);
+
+CREATE OR REPLACE FUNCTION ledger_is_append_only() RETURNS trigger AS $$
+BEGIN
+    RAISE EXCEPTION 'the ledger is append-only';
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS ledger_no_change ON ledger;
+CREATE TRIGGER ledger_no_change BEFORE UPDATE OR DELETE OR TRUNCATE ON ledger
+    FOR EACH STATEMENT EXECUTE FUNCTION ledger_is_append_only();
+
+-- The register as of the latest entry: a projection of the ledger, rebuilt
+-- by replay at any time.
+CREATE TABLE IF NOT EXISTS register (
+    id       boolean PRIMARY KEY DEFAULT true CHECK (id),
+    seq      bigint NOT NULL,
+    state    jsonb NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS trial_vectors (
+    key        text PRIMARY KEY,
+    data       bytea NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+"""
+
+_LOCK = 4_715_001  # advisory lock: one writer at a time
+
+
+class _PostgresTx:
+    def __init__(self, cur, state: RegisterState):
+        self._cur = cur
+        self.state = state
+        self.last_seq = 0
+        self.dirty = False
+
+    def append(self, entry: Entry) -> Entry:
+        self._cur.execute(
+            "INSERT INTO ledger (id, type, payload, principal, rationale, idempotency_key,"
+            " recorded_at) VALUES (%s, %s, %s::jsonb, %s, %s, %s, %s) RETURNING seq",
+            (
+                entry.id,
+                entry.type,
+                json.dumps(entry.payload),
+                entry.principal,
+                entry.rationale,
+                entry.idempotency_key,
+                entry.recorded_at,
+            ),
+        )
+        entry = entry.model_copy(update={"seq": self._cur.fetchone()[0]})
+        apply(self.state, entry)
+        self.last_seq, self.dirty = entry.seq, True
+        return entry
+
+
+class PostgresStore:
+    def __init__(self, dsn: str, clock: Clock = utcnow):
+        import psycopg
+
+        self._psycopg = psycopg
+        self._dsn = dsn
+        self.clock = clock
+
+    def _connect(self):
+        return self._psycopg.connect(self._dsn)
+
+    def init_schema(self) -> None:
+        with self._connect() as conn:
+            conn.execute(SCHEMA)
+
+    @staticmethod
+    def _load(cur) -> RegisterState:
+        cur.execute("SELECT state FROM register")
+        row = cur.fetchone()
+        return RegisterState.model_validate(row[0]) if row else RegisterState()
+
+    @contextmanager
+    def transaction(self) -> Iterator[_PostgresTx]:
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT pg_advisory_xact_lock(%s)", (_LOCK,))
+            tx = _PostgresTx(cur, self._load(cur))
+            yield tx
+            if tx.dirty:
+                cur.execute(
+                    "INSERT INTO register (id, seq, state) VALUES (true, %s, %s::jsonb)"
+                    " ON CONFLICT (id) DO UPDATE SET seq = EXCLUDED.seq, state = EXCLUDED.state",
+                    (tx.last_seq, tx.state.model_dump_json()),
+                )
+
+    def read(self, as_of: datetime | None = None) -> RegisterState:
+        if as_of is not None:
+            return fold(self.entries(until=as_of))
+        with self._connect() as conn, conn.cursor() as cur:
+            return self._load(cur)
+
+    def entries(self, until: datetime | None = None) -> list[Entry]:
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT seq, id, type, payload, principal, rationale, idempotency_key,"
+                " recorded_at FROM ledger WHERE %s::timestamptz IS NULL OR recorded_at <= %s"
+                " ORDER BY seq",
+                (until, until),
+            )
+            return [
+                Entry(
+                    seq=r[0], id=r[1], type=r[2], payload=r[3], principal=r[4],
+                    rationale=r[5], idempotency_key=r[6], recorded_at=r[7],
+                )
+                for r in cur.fetchall()
+            ]
+
+    def get_trials(self, key: str) -> RiskTrials | None:
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT data FROM trial_vectors WHERE key = %s", (key,))
+            row = cur.fetchone()
+            return _unpack(bytes(row[0])) if row else None
+
+    def put_trials(self, key: str, trials: RiskTrials) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO trial_vectors (key, data) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+                (key, _pack(trials)),
+            )
