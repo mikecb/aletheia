@@ -1,0 +1,420 @@
+"""The web view: sign-in, read-only pages, and committing in person."""
+
+import time
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+from starlette.testclient import TestClient
+
+from aletheia import web
+from aletheia.web import create_app
+from tests.conftest import add_risk, agent
+from tests.idp import ISSUER, Idp, settings, verifier
+
+
+class Browser:
+    """One person's browser, the web view, and the identity provider."""
+
+    def __init__(self, company, idp):
+        self.company, self.idp, self.now = company, idp, time.time()
+        self.exchanged: list[dict] = []
+        self.id_token_claims: dict = {}
+        app = create_app(
+            company.service, settings(), verifier(idp), self._exchange, clock=lambda: self.now
+        )
+        self.client = TestClient(app, base_url="http://testserver", follow_redirects=False)
+
+    def _exchange(self, endpoint, fields):
+        self.exchanged.append({"endpoint": endpoint, **fields})
+        return {"id_token": self.idp.token(aud="web", **self.id_token_claims)}
+
+    def sign_in(self, who, path="/login", **claims):
+        """Go to the provider and come back signed in as `who`."""
+        to_provider = self.client.get(path)
+        assert to_provider.status_code == 303
+        asked = parse_qs(urlparse(to_provider.headers["location"]).query)
+        self.id_token_claims = {"email": who, "nonce": asked["nonce"][0]} | claims
+        back = self.client.get(f"/callback?code=abc&state={asked['state'][0]}")
+        return to_provider, asked, back
+
+    def csrf(self):
+        """The form token in this browser's session, as our pages embed it."""
+        import base64
+        import json
+
+        body = self.client.cookies.get(web.SESSION_COOKIE).rsplit(".", 1)[0]
+        return json.loads(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))["csrf"]
+
+    def with_session(self, value):
+        """A new browser holding the given session cookie."""
+        other = Browser(self.company, self.idp)
+        other.now = self.now
+        other.client.cookies.set(web.SESSION_COOKIE, value)
+        return other
+
+
+@pytest.fixture(scope="module")
+def idp():
+    return Idp()
+
+
+@pytest.fixture
+def browser(company, idp):
+    return Browser(company, idp)
+
+
+def draft_budget(company, key="b"):
+    return company.service.draft_budget_allocation(
+        agent("ceo"),
+        company.root,
+        "The FY27 plan <b>as agreed</b>",
+        key,
+        limits={"eal": 9_000_000, "tail": 30_000_000},
+    )["draft_id"]
+
+
+# --- sign-in ----------------------------------------------------------------
+
+
+def test_nothing_is_shown_until_you_sign_in(browser):
+    for path in ("/", "/approvals", "/scope/anything"):
+        r = browser.client.get(path)
+        assert r.status_code == 303 and r.headers["location"].startswith("/login?next=")
+    assert browser.client.post("/approvals/draft_x", data={}).status_code == 303
+    assert browser.client.get("/static/app.css").status_code == 200
+
+
+def test_signing_in_goes_through_the_provider_and_proves_the_request(browser):
+    to_provider, asked, back = browser.sign_in("pat", "/login?next=/approvals")
+    assert to_provider.headers["location"].startswith(f"{ISSUER}/authorize?")
+    assert asked["client_id"] == ["web"] and asked["response_type"] == ["code"]
+    assert asked["redirect_uri"] == ["http://testserver/callback"]
+    assert asked["code_challenge_method"] == ["S256"] and "prompt" not in asked
+    assert back.status_code == 303 and back.headers["location"] == "/approvals"
+    (sent,) = browser.exchanged
+    assert sent["endpoint"] == f"{ISSUER}/token" and sent["code"] == "abc"
+    assert sent["grant_type"] == "authorization_code" and sent["client_secret"] == "s"
+    # The proof sent to the token endpoint is the one whose hash went to the provider.
+    import base64
+    import hashlib
+
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(sent["code_verifier"].encode()).digest())
+        .rstrip(b"=")
+        .decode()
+    )
+    assert asked["code_challenge"] == [challenge]
+    home = browser.client.get("/")
+    assert home.status_code == 200 and "pat · " in home.text and "Platform" in home.text
+    cookie = back.headers["set-cookie"]
+    assert "HttpOnly" in cookie and "SameSite=lax" in cookie
+
+
+def test_sign_in_responses_that_do_not_belong_are_refused(browser):
+    assert browser.client.get("/callback?code=abc&state=guess").status_code == 400
+    _, asked, _ = browser.sign_in("pat")
+    browser.client.cookies.clear()
+    browser.client.get("/login")
+    wrong_state = browser.client.get(f"/callback?code=abc&state={asked['state'][0]}")
+    assert wrong_state.status_code == 400 and "did not match" in wrong_state.text
+    # A token minted for a different sign-in attempt.
+    fresh = Browser(browser.company, browser.idp)
+    to_provider = fresh.client.get("/login")
+    state = parse_qs(urlparse(to_provider.headers["location"]).query)["state"][0]
+    fresh.id_token_claims = {"email": "ceo", "nonce": "someone-elses"}
+    replay = fresh.client.get(f"/callback?code=abc&state={state}")
+    assert replay.status_code == 400 and "does not match the request" in replay.text
+    assert fresh.client.get("/").status_code == 303  # still signed out
+    # An unverified address is nobody.
+    other = Browser(browser.company, browser.idp)
+    _, _, back = other.sign_in("ceo", email_verified=False)
+    assert back.status_code == 400 and "not verified" in back.text
+
+
+def test_you_are_only_ever_sent_back_to_this_site(browser):
+    _, _, back = browser.sign_in("pat", "/login?next=https://evil.example/")
+    assert back.headers["location"] == "/"
+    other = Browser(browser.company, browser.idp)
+    _, _, back = other.sign_in("pat", "/login?next=//evil.example/")
+    assert back.headers["location"] == "/"
+
+
+def test_a_tampered_or_expired_session_is_no_session(browser):
+    browser.sign_in("pat")
+    value = browser.client.cookies.get(web.SESSION_COOKIE)
+    body, mac = value.rsplit(".", 1)
+    assert browser.with_session(value).client.get("/").status_code == 200
+    assert browser.with_session(f"{body}.{'0' * len(mac)}").client.get("/").status_code == 303
+    assert browser.with_session("nonsense").client.get("/").status_code == 303
+    late = browser.with_session(value)
+    late.now += web.SESSION_SECONDS + 1
+    assert late.client.get("/").status_code == 303
+    assert browser.client.get("/logout").status_code == 303
+    assert browser.client.get("/").status_code == 303
+
+
+# --- reading ----------------------------------------------------------------
+
+
+def test_you_see_your_scopes_and_nothing_outside_your_authority(browser, company):
+    add_risk(company.service, "pat", company.platform, "<script>alert(1)</script> injection")
+    browser.sign_in("pat")
+    page = browser.client.get(f"/scope/{company.platform}")
+    assert page.status_code == 200 and "Regional outage" in page.text and "unbudgeted" in page.text
+    # Text written by others is shown as text.
+    assert "<script>alert(1)</script>" not in page.text
+    assert "&lt;script&gt;alert(1)&lt;/script&gt; injection" in page.text
+    assert page.headers["content-security-policy"].startswith("default-src 'none'")
+    assert page.headers["cache-control"] == "no-store"
+    hidden = browser.client.get(f"/scope/{company.data}")
+    assert hidden.status_code == 404 and "no such scope" in hidden.text
+    assert "Data leak" not in hidden.text
+    stranger = Browser(company, browser.idp)
+    stranger.sign_in("nobody")
+    assert "You do not own a scope" in stranger.client.get("/").text
+
+
+# --- committing in person ---------------------------------------------------
+
+
+def test_a_draft_shows_exactly_what_it_does_and_takes_effect_only_on_commit(browser, company):
+    s = company.service
+    draft = draft_budget(company)
+    browser.sign_in("ceo")
+    page = browser.client.get("/approvals")
+    assert "Committing this will do exactly the following" in page.text
+    assert "9000000" in page.text and "30000000" in page.text and "Acme" in page.text
+    assert "The FY27 plan &lt;b&gt;as agreed&lt;/b&gt;" in page.text
+    assert s.get_scope(agent("ceo"), company.root)["budget"] is None
+
+    done = browser.client.post(
+        f"/approvals/{draft}", data={"csrf": browser.csrf(), "decision": "commit"}
+    )
+    assert done.status_code == 303 and "committed" in done.headers["location"]
+    assert s.get_scope(agent("ceo"), company.root)["budget"]["limits"]["eal"] == "9000000"
+    assert "The draft was committed." in browser.client.get(done.headers["location"]).text
+    assert "Nothing is waiting for you" in browser.client.get("/approvals").text
+    entry = [e for e in company.store.entries() if e.type == "draft_committed"][-1]
+    assert entry.principal == "ceo"
+    # Sending the same commit twice does nothing more; changing your mind afterwards is refused.
+    again = browser.client.post(
+        f"/approvals/{draft}", data={"csrf": browser.csrf(), "decision": "commit"}
+    )
+    assert again.status_code == 303
+    commits = [e for e in company.store.entries() if e.payload.get("draft_id") == draft]
+    assert [e.type for e in commits] == ["draft_committed"]
+    undo = browser.client.post(
+        f"/approvals/{draft}", data={"csrf": browser.csrf(), "decision": "decline"}
+    )
+    assert undo.status_code == 400 and "already committed" in undo.text
+
+
+def test_a_commit_needs_our_form_and_a_sign_in_from_just_now(browser, company):
+    s, draft = company.service, draft_budget(company)
+    browser.sign_in("ceo")
+    forged = browser.client.post(
+        f"/approvals/{draft}", data={"csrf": "guess", "decision": "commit"}
+    )
+    assert forged.status_code == 403 and "Nothing was changed" in forged.text
+    missing = browser.client.post(f"/approvals/{draft}", data={"decision": "commit"})
+    assert missing.status_code == 403
+    assert s.get_scope(agent("ceo"), company.root)["budget"] is None
+
+    token = browser.csrf()
+    browser.now += web.FRESH_SECONDS + 1  # the sign-in is no longer fresh
+    stale = browser.client.post(f"/approvals/{draft}", data={"csrf": token, "decision": "commit"})
+    assert (
+        stale.status_code == 303 and stale.headers["location"] == "/login?fresh=1&next=/approvals"
+    )
+    assert s.get_scope(agent("ceo"), company.root)["budget"] is None
+    # Signing in again asks the provider to make the person prove themselves now.
+    _, asked, back = browser.sign_in("ceo", stale.headers["location"])
+    assert asked["prompt"] == ["login"] and asked["max_age"] == ["0"]
+    assert back.headers["location"] == "/approvals"
+    ok = browser.client.post(
+        f"/approvals/{draft}", data={"csrf": browser.csrf(), "decision": "commit"}
+    )
+    assert ok.status_code == 303 and s.get_scope(agent("ceo"), company.root)["budget"] is not None
+
+
+def test_a_provider_that_says_the_sign_in_is_old_is_believed(browser, company):
+    draft = draft_budget(company)
+    browser.sign_in("ceo", auth_time=int(browser.now) - 3600)  # signed in an hour ago, silently
+    r = browser.client.post(
+        f"/approvals/{draft}", data={"csrf": browser.csrf(), "decision": "commit"}
+    )
+    assert r.status_code == 303 and r.headers["location"].startswith("/login?fresh=1")
+    assert company.service.get_scope(agent("ceo"), company.root)["budget"] is None
+
+
+def test_only_the_approver_can_commit_and_declining_changes_nothing(browser, company):
+    s, draft = company.service, draft_budget(company)
+    browser.sign_in("pat")
+    assert "Nothing is waiting for you" in browser.client.get("/approvals").text
+    other = browser.client.post(
+        f"/approvals/{draft}", data={"csrf": browser.csrf(), "decision": "commit"}
+    )
+    assert other.status_code == 404
+    boss = Browser(company, browser.idp)
+    boss.sign_in("ceo")
+    declined = boss.client.post(
+        f"/approvals/{draft}", data={"csrf": boss.csrf(), "decision": "decline"}
+    )
+    assert "declined" in declined.headers["location"]
+    assert s.get_scope(agent("ceo"), company.root)["budget"] is None
+    assert s.get_approval(agent("ceo"), draft)["status"] == "declined"
+
+
+def test_a_draft_that_can_no_longer_be_committed_says_so(browser, company):
+    s = company.service
+    first, second = draft_budget(company, "b1"), None
+    browser.sign_in("ceo")
+    browser.client.post(f"/approvals/{first}", data={"csrf": browser.csrf(), "decision": "commit"})
+    d = s.draft_budget_allocation(
+        agent("ceo"),
+        company.root,
+        "r",
+        "a1",
+        allocations={company.platform: {"eal": 9_000_000, "tail": 30_000_000}},
+    )
+    second = s.draft_budget_allocation(
+        agent("ceo"),
+        company.root,
+        "r",
+        "a2",
+        allocations={company.data: {"eal": 9_000_000, "tail": 30_000_000}},
+    )["draft_id"]
+    browser.client.post(
+        f"/approvals/{d['draft_id']}", data={"csrf": browser.csrf(), "decision": "commit"}
+    )
+    page = browser.client.get("/approvals").text
+    assert "This can no longer be committed" in page and "exceeds what is held" in page
+    assert f'action="/approvals/{second}"' in page and page.count(">Commit<") == 0
+    refused = browser.client.post(
+        f"/approvals/{second}", data={"csrf": browser.csrf(), "decision": "commit"}
+    )
+    assert refused.status_code == 400
+
+
+def test_a_reported_loss_is_confirmed_in_person(browser, company):
+    s, rid = company.service, company.risks["outage"]
+    out = s.report_loss_event(
+        agent("ceo"),
+        "loss",
+        company.store.clock.now.date().isoformat(),
+        "Six hour outage",
+        "seen",
+        "l",
+        risk_id=rid,
+        cost=250_000,
+    )
+    before = s.get_risk(agent("pat"), rid)["evidence_count"]
+    browser.sign_in("pat")
+    page = browser.client.get("/approvals").text
+    assert "Six hour outage" in page and "250,000" in page and "Regional outage" in page
+    done = browser.client.post(
+        f"/losses/{out['event_id']}", data={"csrf": browser.csrf(), "decision": "confirm"}
+    )
+    assert "confirmed" in done.headers["location"]
+    assert s.get_risk(agent("pat"), rid)["evidence_count"] == before + 2
+    entry = [e for e in company.store.entries() if e.type == "loss_decided"][-1]
+    assert entry.principal == "pat"
+
+
+def test_the_web_view_refuses_to_start_without_its_secrets(company, idp):
+    for bad in ({"session_secret": "short"}, {"client_id": ""}):
+        with pytest.raises(SystemExit):
+            create_app(company.service, settings(**bad), verifier(idp))
+
+
+# --- reading: names, not identifiers, and pictures of the loss ----------------
+
+
+def test_limits_and_waiting_items_are_named_in_plain_words(browser, company):
+    s = company.service
+    s.commit_draft(
+        browser_person("ceo"),
+        s.draft_budget_allocation(
+            agent("ceo"),
+            company.root,
+            "plan",
+            "b0",
+            limits={"eal": 9_000_000, "tail": 30_000_000},
+            allocations={company.platform: {"eal": 1_000, "tail": 2_000}},
+        )["draft_id"],
+    )
+    draft_budget(company, "b1")
+    s.report_loss_event(
+        agent("pat"),
+        kind="loss",
+        occurred_on="2026-12-01",
+        summary="down",
+        rationale="seen",
+        idempotency_key="l1",
+        risk_id=company.risks["outage"],
+        cost=5_000,
+    )
+    browser.sign_in("ceo")
+    home = browser.client.get("/").text
+    assert "Budget allocation to commit" in home and "<td>Acme</td>" in home
+    assert "Reported loss to confirm: Regional outage" in home and "<td>Platform</td>" in home
+    assert "<td>scope_" not in home and "commit draft" not in home
+    assert "Expected annual loss" in home and "Tail loss" in home and "<td>eal</td>" not in home
+    page = browser.client.get(f"/scope/{company.platform}").text
+    assert (
+        "Expected annual loss" in page
+        and "<td>eal</td>" not in page
+        and "<td>tail</td>" not in page
+    )
+
+
+def test_a_budget_draft_is_shown_as_what_changes(browser, company):
+    draft_budget(company)
+    browser.sign_in("ceo")
+    page = browser.client.get("/approvals").text
+    assert "<th>Scope</th><th>Limit</th>" in page and "If committed" in page
+    assert "not set" in page and "9,000,000" in page and "30,000,000" in page
+    # The exact record is still there for whoever wants it.
+    assert "The exact record" in page and "&#34;eal&#34;: &#34;9000000&#34;" in page
+    company.service.commit_draft(
+        browser_person("ceo"),
+        company.service.list_my_actions(agent("ceo"))["actions"][0]["draft_id"],
+    )
+    draft_budget(company, "again")
+    assert "9,000,000 (no change)" in browser.client.get("/approvals").text
+
+
+def test_a_scope_page_draws_the_loss_and_where_it_comes_from(browser, company):
+    browser.sign_in("pat")
+    page = browser.client.get(f"/scope/{company.platform}")
+    assert "Potential loss in a year" in page.text and '<polyline class="curve"' in page.text
+    assert "Where the loss comes from" in page.text and 'class="pair"' in page.text
+    assert "Inside the company" in page.text and "From outside" in page.text
+    # Nothing on the page needs a script or an inline style to draw.
+    assert "<script" not in page.text and "style=" not in page.text
+    view = company.service.get_scope(agent("pat"), company.platform)
+    split = view["by_origin"]
+    assert int(split["endogenous"]["eal"]) + int(split["exogenous"]["eal"]) == pytest.approx(
+        int(view["eal"]), abs=2
+    )
+
+
+def test_the_loss_distribution_agrees_with_the_measures(company):
+    s = company.service
+    d = s.get_loss_distribution(agent("pat"), company.platform)
+    view = s.get_scope(agent("pat"), company.platform)
+    assert d["eal"] == view["eal"] and d["tail"] == view["tail"]
+    chances = [p for _, p in d["curve"]]
+    assert chances == sorted(chances, reverse=True) and chances[0] == d["chance_of_any_loss"]
+    q = {k: int(v) for k, v in d["quantiles"].items()}
+    assert q["p50"] <= q["p90"] <= q["tail_starts"] <= q["p99"] and q["tail_starts"] <= int(
+        d["tail"]
+    )
+    with pytest.raises(Exception, match="no such scope"):
+        s.get_loss_distribution(agent("pat"), company.data)
+
+
+def browser_person(who):
+    from tests.conftest import person
+
+    return person(who)

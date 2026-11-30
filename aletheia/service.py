@@ -13,6 +13,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
+import numpy as np
 from pydantic import ValidationError
 
 from . import calibration, escalation, inference, notify, reorg
@@ -415,6 +416,20 @@ class Service:
             "tail_measure": f"expected shortfall at {state.settings.tail_level:.0%}",
         }
 
+    @staticmethod
+    def _scope_name(state: RegisterState, scope_id: str | None) -> str | None:
+        scope = state.scopes.get(scope_id) if scope_id else None
+        return scope.name if scope else None
+
+    def _draft_scope(self, state: RegisterState, draft) -> dict:
+        """The scope a draft is about, where it is about one."""
+        p = draft.payload
+        scope_id = p.get("scope_id") or p.get("parent_id")
+        if draft.kind == "acceptance" and p.get("breach_id") in state.breaches:
+            scope_id = state.breaches[p["breach_id"]].scope_id
+        name = self._scope_name(state, scope_id)
+        return {"scope_id": scope_id, "scope": name} if name else {}
+
     def list_my_actions(self, principal: Principal) -> dict:
         state = self.store.read()
         mine = {s.id for s in self._owned(state, principal)}
@@ -430,6 +445,7 @@ class Service:
                     {
                         "type": "decide_proposal",
                         "since": prop.created_at.isoformat(),
+                        "scope": self._scope_name(state, prop.scope_id),
                         **self._proposal_view(state, prop),
                     }
                 )
@@ -440,6 +456,7 @@ class Service:
                         "type": "commit_draft",
                         "draft_id": draft.id,
                         "kind": draft.kind,
+                        **self._draft_scope(state, draft),
                         "drafted_by": draft.drafted_by,
                         "how": "A person must commit this on the approval surface.",
                         "since": draft.created_at.isoformat(),
@@ -451,6 +468,7 @@ class Service:
             base = {
                 "decision_id": d.id,
                 "scope_id": d.scope_id,
+                "scope": self._scope_name(state, d.scope_id),
                 "untrusted_title": d.title,
                 "proposed_by": d.proposed_by,
                 "since": d.created_at.isoformat(),
@@ -477,6 +495,7 @@ class Service:
                         "type": "confirm_loss_event",
                         "how": "A person confirms or rejects it on the approval surface.",
                         "since": event.recorded_at.isoformat(),
+                        "scope": self._scope_name(state, event.scope_id),
                         **self._loss_view(state, event),
                     }
                 )
@@ -669,12 +688,22 @@ class Service:
             {
                 "risk_id": rid,
                 "title": state.risks[rid].spec.title,
+                "origin": state.risks[rid].spec.origin,
                 "eal": _money(c[0]),
                 "tail_contribution": _money(c[1]),
                 "tail_share": round(c[1] / e.tail, 4) if e.tail > 0 else 0.0,
             }
             for rid, c in top
         ]
+        by_origin = {}
+        for origin in ("endogenous", "exogenous"):
+            parts = [
+                c for rid, c in e.contributions.items() if state.risks[rid].spec.origin == origin
+            ]
+            by_origin[origin] = {
+                "eal": _money(sum(c[0] for c in parts)),
+                "tail_contribution": _money(sum(c[1] for c in parts)),
+            }
         over_single = []
         if budget and budget.single_risk_limit is not None:
             for risk in state.active_risks():
@@ -721,6 +750,7 @@ class Service:
                 for c in state.children(scope.id)
             ],
             "top_contributors": contributors,
+            "by_origin": by_origin,
             "intangible_risks": intangible,
             "over_single_risk_limit": over_single,
             "breaches": [
@@ -728,6 +758,30 @@ class Service:
                 for b in state.active_breaches()
                 if b.scope_id == scope.id
             ],
+        }
+
+    def get_loss_distribution(self, principal: Principal, scope_id: str, points: int = 120) -> dict:
+        """The scope's simulated loss over a year, as the chance of losing more
+        than each amount. For drawing; the measures are in `get_scope`."""
+        state = self.store.read()
+        scope = self._scope(state, principal, scope_id)
+        e = exp.scope_exposure(state, exp.Trials(state, self.store), scope.id)
+        loss = np.sort(e.loss)
+        level = state.settings.tail_level
+        top = max(float(np.quantile(loss, 0.995)), e.tail) if len(loss) else 0.0
+        grid = np.linspace(0.0, top, points) if top > 0 else np.zeros(1)
+        exceeding = 1.0 - np.searchsorted(loss, grid, side="right") / max(len(loss), 1)
+        return {
+            "scope_id": scope.id,
+            "tail_level": level,
+            "eal": _money(e.eal),
+            "tail": _money(e.tail),
+            "quantiles": {
+                name: _money(float(np.quantile(loss, q)))
+                for name, q in (("p50", 0.5), ("p90", 0.9), ("tail_starts", level), ("p99", 0.99))
+            },
+            "chance_of_any_loss": _p(float((loss > 0).mean())),
+            "curve": [[_money(x), _p(p)] for x, p in zip(grid, exceeding, strict=True)],
         }
 
     def _risk_summary(self, risk: Risk) -> dict:
@@ -1567,6 +1621,10 @@ class Service:
             else None,
         }
 
+    def _budget_now(self, state: RegisterState, scope_id: str) -> dict | None:
+        current = state.budgets.get(scope_id)
+        return self._budget_view(current) if current else None
+
     def _scope_effects(self, state: RegisterState, payload: dict) -> dict:
         return reorg.effects(state, exp.Trials(state, self.store), payload, self.store.clock())
 
@@ -1681,6 +1739,79 @@ class Service:
             "payload": draft.payload,
             "untrusted_rationale": draft.rationale,
         }
+
+    def preview_draft(self, principal: Principal, draft_id: str) -> dict:
+        """Exactly what committing a draft would do now, for the person who
+        is about to commit it. Records nothing."""
+        state = self.store.read()
+        draft = state.drafts.get(draft_id) if isinstance(draft_id, str) else None
+        if draft is None or draft.approver != principal.id:
+            raise _not_found("draft awaiting you")
+        out: dict[str, Any] = {
+            "draft_id": draft.id,
+            "kind": draft.kind,
+            "status": draft.status,
+            "drafted_by": draft.drafted_by,
+            "untrusted_rationale": draft.rationale,
+            "created_at": draft.created_at.isoformat(),
+            "would_do": None,
+            "cannot_be_committed": None,
+        }
+        if draft.status != "waiting":
+            return out
+        names = {s.id: s.name for s in state.scopes.values()}
+        try:
+            if draft.kind == "acceptance":
+                change = self._acceptance_effects(state, draft.payload, principal.id)
+                breach = state.breaches[change["breach_id"]]
+                accepted = change["patch"]["acceptance"]
+                out["would_do"] = {
+                    "accept": f"{names[breach.scope_id]}: excess over its {breach.limit} limit",
+                    "up_to": self._fmt(breach.limit, accepted["level"]),
+                    "until": accepted["expires_at"],
+                    "conditions": accepted["conditions"],
+                }
+            elif draft.kind == "budget_allocation":
+                out["would_do"] = {
+                    "budgets": [
+                        self._budget_view(b)
+                        | {"scope": names[b.scope_id], "now": self._budget_now(state, b.scope_id)}
+                        for b in self._budget_effects(state, draft.payload)
+                    ]
+                }
+            else:
+                effects = self._scope_effects(state, draft.payload)
+                out["would_do"] = {
+                    "action": draft.payload["action"],
+                    "scopes": [
+                        {
+                            "scope_id": sc["id"],
+                            "name": sc["name"],
+                            "owner": sc["owner"],
+                            "under": names.get(sc["parent_id"]),
+                        }
+                        for sc in (
+                            x if isinstance(x, dict) else x.model_dump()
+                            for x in effects.get("scopes", [])
+                        )
+                    ],
+                    "scopes_removed": [names.get(x, x) for x in effects.get("scopes_removed", [])],
+                    "risks_moving": [
+                        {"risk": state.risks[m["risk_id"]].spec.title, "to": names[m["to"]]}
+                        for m in effects.get("risk_moves", [])
+                    ],
+                    "budgets": [
+                        self._budget_view(Budget(**b))
+                        | {
+                            "scope": names.get(b["scope_id"], ""),
+                            "now": self._budget_now(state, b["scope_id"]),
+                        }
+                        for b in effects.get("budgets", [])
+                    ],
+                }
+        except AletheiaError as e:
+            out["cannot_be_committed"] = e.message
+        return out
 
     def commit_draft(self, principal: Principal, draft_id: str, decision: str = "commit") -> dict:
         """A person commits or declines a prepared action. Never an agent."""

@@ -1,6 +1,6 @@
 # Aletheia — Tool Interface
 
-Status: draft v0.10 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.11 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
 [STACK.md](STACK.md)
 
 The tool interface is how every agent, a person's or the platform's, works with
@@ -23,8 +23,8 @@ delivered by `aletheia deliver` (or the worker) to the webhook in
 confirms a reported loss with `aletheia confirm-loss <event_id>`. Two of these
 were added to the catalogue in phase 3: `withdraw_evidence` (2.4) and
 `list_jobs` (2.7). The rest arrive with
-the phases they belong to. Until the web view exists, a person commits a draft
-with `aletheia approve <draft_id>`.
+the phases they belong to. A person commits a draft in the web view, or
+locally with `aletheia approve <draft_id>`.
 
 ## 1. Conventions
 
@@ -97,7 +97,7 @@ most material item comes first.
 
 | Tool | Tier | Purpose |
 |---|---|---|
-| `get_scope` | Read | One scope: owner, budget limits, current measures, state against each limit, reserve, children with their states, and the top contributors to the tail. |
+| `get_scope` | Read | One scope: owner, budget limits, current measures, state against each limit, reserve, children with their states, the top contributors to the tail, and the split between losses arising inside and outside the company. |
 | `list_risks` | Read | Risks in a scope and, optionally, its descendants. Filters: origin, harm class, driver, staleness, response status. Ordered by contribution to the scope's tail. |
 | `get_risk` | Read | One risk in full: description, origin, owner, apportionment, factors with current estimates, drivers, controls, responses, linked decisions and loss events. |
 | `get_estimate_history` | Read | The chain for one factor of one risk: starting prior, each piece of evidence with its source and likelihood, and each resulting posterior. |

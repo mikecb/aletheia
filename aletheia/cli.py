@@ -119,7 +119,17 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("tick", help="apply the passage of time: breaches and quiet periods")
     p = sub.add_parser("worker", help="run tick repeatedly")
     p.add_argument("--interval", type=float, default=300.0, help="seconds between ticks")
-    sub.add_parser("serve", help="run the MCP server on stdio for ALETHEIA_PRINCIPAL")
+    p = sub.add_parser(
+        "serve",
+        help="run the tool interface: on stdio for ALETHEIA_PRINCIPAL, or with --http "
+        "for anyone signed in through the company identity provider",
+    )
+    p.add_argument("--http", action="store_true")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8000)
+    p = sub.add_parser("web", help="run the web view: read-only pages and approvals")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=8080)
 
     args = parser.parse_args(argv)
     service, store = _service()
@@ -252,7 +262,40 @@ def _run(args, service: Service, store: PostgresStore):
         case "serve":
             from .tools import build_server, principal_from_env
 
-            build_server(service, principal_from_env(service)).run("stdio")
+            if not args.http:
+                build_server(service, principal_from_env(service)).run("stdio")
+                return None
+            import uvicorn
+            from mcp.server.auth.settings import AuthSettings
+
+            from .auth import McpTokenVerifier, OidcSettings, OidcVerifier, transport_security
+
+            settings = OidcSettings.from_env()
+            server = build_server(
+                service,
+                token_verifier=McpTokenVerifier(OidcVerifier(settings)),
+                auth=AuthSettings(
+                    issuer_url=settings.issuer,
+                    resource_server_url=settings.mcp_url,
+                    # The verifier checks the audience and names this server as
+                    # the token's resource; a token for anything else is refused.
+                    validate_token_resource=True,
+                ),
+            )
+            app = server.streamable_http_app(
+                host=args.host, transport_security=transport_security(settings)
+            )
+            uvicorn.run(app, host=args.host, port=args.port)
+            return None
+        case "web":
+            import uvicorn
+
+            from .auth import OidcSettings
+            from .web import create_app
+
+            uvicorn.run(
+                create_app(service, OidcSettings.from_env()), host=args.host, port=args.port
+            )
             return None
 
 
