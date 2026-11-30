@@ -1,6 +1,6 @@
 # Aletheia — Tool Interface
 
-Status: draft v0.8 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.9 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
 [STACK.md](STACK.md)
 
 The tool interface is how every agent, a person's or the platform's, works with
@@ -10,8 +10,8 @@ each named for a task someone actually has.
 **Built so far (phases 1 to 4):** `whoami`, `list_my_actions`, `get_scope`,
 `list_risks`, `get_risk`, `get_estimate_history`, `search_register`,
 `list_drivers`, `propose_risk`, `submit_evidence` (observed evidence only),
-`decide_proposal`, `draft_budget_allocation`, `draft_scope_change` (add a
-scope, change an owner), `get_approval`, `what_if`, `list_breaches`,
+`decide_proposal`, `draft_budget_allocation`, `draft_scope_change` (add, move
+or merge a scope, change an owner, move a risk), `get_approval`, `what_if`, `list_breaches`,
 `get_breach`, `respond_to_breach`, `draft_acceptance`, `explain_change`,
 `withdraw_evidence`, `get_job`, `complete_job`, `list_jobs`,
 `report_loss_event`, `get_calibration`, `challenge_estimate`,
@@ -133,7 +133,7 @@ view after signing in.
 |---|---|---|
 | `draft_budget_allocation` | Draft | Set or change the allocation of a scope's budget across its children and reserve, or move budget between siblings. Checked against the allocation invariant before a link is issued. |
 | `draft_acceptance` | Draft | A parent owner's acceptance of a child's excess: the amount or probability, the term, the conditions. Intangible limits route to the CEO. |
-| `draft_scope_change` | Draft | Add, move, merge, or split scopes, or change an owner. Shows how budget and open breaches would follow the risks. |
+| `draft_scope_change` | Draft | Add, move, or merge scopes, change an owner, or move a risk to another scope (which is how a scope is split). Shows the budgets as they would be and the breaches that would pass to a new owner. Committed by the owner of the lowest scope containing everything affected. |
 | `get_approval` | Read | The status of a draft or requested approval: waiting, committed, declined, or expired. |
 
 ### 2.6 What-if

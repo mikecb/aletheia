@@ -257,8 +257,16 @@ def apply(state: RegisterState, entry: Entry) -> None:
                 state.scopes[scope["id"]] = Scope(**scope)
             for budget in p.get("budgets", []):
                 state.budgets[budget["scope_id"]] = Budget(**budget)
+            for move in p.get("risk_moves", []):
+                risk = state.risks[move["risk_id"]]
+                risk.spec = risk.spec.model_copy(update={"scope_id": move["to"]})
             for change in p.get("breach_changes", []):
                 _change_breach(state, change, entry)
+            for merged in p.get("merged_into", []):
+                _repoint(state, merged["from"], merged["to"])
+            for scope_id in p.get("scopes_removed", []):
+                state.scopes.pop(scope_id, None)
+                state.budgets.pop(scope_id, None)
         case "breach_observed":
             state.watches[f"{p['scope_id']}|{p['limit']}"] = datetime.fromisoformat(p["since"])
         case "breach_observation_cleared":
@@ -273,6 +281,23 @@ def apply(state: RegisterState, entry: Entry) -> None:
         state.jobs[entry.job_id].calls.append(entry.id)
     if entry.idempotency_key is not None and "result" in p:
         state.results[f"{entry.principal}\x1f{entry.idempotency_key}"] = p["result"]
+
+
+def _repoint(state: RegisterState, old: str, new: str) -> None:
+    """After a merge, everything that referred to the old scope refers to the
+    one it was merged into. History stays with the risks and records."""
+    for risk in state.risks.values():
+        shares = risk.spec.apportionment
+        if shares and old in shares:
+            merged = dict(shares)
+            merged[new] = merged.get(new, 0.0) + merged.pop(old)
+            risk.spec = risk.spec.model_copy(update={"apportionment": merged})
+    for collection in (state.losses, state.decisions, state.jobs, state.signals, state.proposals):
+        for item in collection.values():
+            if item.scope_id == old:
+                item.scope_id = new
+    for key in [k for k in state.watches if k.startswith(f"{old}|")]:
+        state.watches.pop(key)
 
 
 def _apply_loss_evidence(state: RegisterState, p: dict) -> None:

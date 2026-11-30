@@ -14,7 +14,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from . import calibration, escalation, inference
+from . import calibration, escalation, inference, reorg
 from . import exposure as exp
 from .model import (
     HARM_CLASSES,
@@ -1531,28 +1531,8 @@ class Service:
             else None,
         }
 
-    def _scope_effects(self, state: RegisterState, payload: dict) -> list[Scope]:
-        action = payload.get("action")
-        if action == "add":
-            parent = state.scopes.get(payload.get("parent_id"))
-            name, owner = payload.get("name"), payload.get("owner")
-            if parent is None:
-                raise AletheiaError("stale_draft", "the parent scope no longer exists")
-            if not name or not owner:
-                raise AletheiaError("invalid_input", "a new scope needs a name and an owner")
-            if any(c.name.lower() == name.lower() for c in state.children(parent.id)):
-                raise AletheiaError("conflict", f"{parent.name} already has a scope named {name}")
-            return [Scope(id=payload["new_id"], name=name, parent_id=parent.id, owner=owner)]
-        if action == "change_owner":
-            scope = state.scopes.get(payload.get("scope_id"))
-            if scope is None:
-                raise AletheiaError("stale_draft", "the scope no longer exists")
-            if not payload.get("owner"):
-                raise AletheiaError("invalid_input", "a new owner is required")
-            return [scope.model_copy(update={"owner": payload["owner"]})]
-        raise AletheiaError(
-            "invalid_input", "action is add or change_owner; moves and merges are not available yet"
-        )
+    def _scope_effects(self, state: RegisterState, payload: dict) -> dict:
+        return reorg.effects(state, exp.Trials(state, self.store), payload, self.store.clock())
 
     def draft_scope_change(
         self,
@@ -1564,25 +1544,46 @@ class Service:
         scope_id: str | None = None,
         name: str | None = None,
         owner: str | None = None,
+        target_id: str | None = None,
+        risk_id: str | None = None,
     ) -> dict:
+        """Prepare a change to the scope tree for a person to commit. Whoever
+        owns the lowest scope containing everything affected decides."""
+        if action not in reorg.ACTIONS:
+            raise AletheiaError("invalid_input", f"action is one of {', '.join(reorg.ACTIONS)}")
+
         def run(tx, record):
             state = tx.state
+            payload: dict[str, Any] = {"action": action}
             if action == "add":
                 authority = self._scope(state, principal, parent_id)
-                payload = {
-                    "action": "add",
+                payload |= {
                     "parent_id": parent_id,
                     "name": name,
                     "owner": owner,
                     "new_id": _new("scope"),
                 }
-            else:
+            elif action == "change_owner":
                 target = self._scope(state, principal, scope_id)
                 # An owner is appointed from above; the company owner appoints their successor.
                 authority = state.scopes[target.parent_id] if target.parent_id else target
-                payload = {"action": action, "scope_id": scope_id, "owner": owner}
-            self._require_owner(authority, principal, "change the scopes beneath it")
-            scopes = self._scope_effects(state, payload)
+                payload |= {"scope_id": scope_id, "owner": owner}
+            elif action == "move_risk":
+                risk = self._risk(state, principal, risk_id)
+                to = self._scope(state, principal, target_id)
+                authority = state.scopes[reorg.common_ancestor(state, risk.scope_id, to.id)]
+                payload |= {"risk_id": risk.id, "target_id": to.id}
+            else:
+                moving = self._scope(state, principal, scope_id)
+                other = self._scope(state, principal, parent_id if action == "move" else target_id)
+                if moving.parent_id is None:
+                    raise AletheiaError("invalid_input", "the company scope stays where it is")
+                # Above both the place it leaves and the place it goes.
+                authority = state.scopes[reorg.common_ancestor(state, moving.parent_id, other.id)]
+                payload |= {"scope_id": moving.id}
+                payload |= {"parent_id": other.id} if action == "move" else {"target_id": other.id}
+            self._require_owner(authority, principal, "re-organise the scopes beneath it")
+            effects = self._scope_effects(state, payload)
             return self._record_draft(
                 tx,
                 record,
@@ -1591,7 +1592,19 @@ class Service:
                 payload,
                 authority.owner,
                 rationale,
-                {"would_set": [s.model_dump() for s in scopes]},
+                {
+                    "would_set": effects.get("scopes", []),
+                    "would_remove": effects.get("scopes_removed", []),
+                    "risks_moving": effects.get("risk_moves", []),
+                    "budgets_after": [
+                        self._budget_view(Budget(**b)) for b in effects.get("budgets", [])
+                    ],
+                    "breaches_passing_to_a_new_owner": [
+                        c["breach_id"]
+                        for c in effects.get("breach_changes", [])
+                        if c["patch"].get("status") != "closed"
+                    ],
+                },
             )
 
         return self._write(principal, idempotency_key, rationale, run)
@@ -1664,11 +1677,7 @@ class Service:
                         ]
                     }
                 else:
-                    effects = {
-                        "scopes": [
-                            s.model_dump() for s in self._scope_effects(state, draft.payload)
-                        ]
-                    }
+                    effects = self._scope_effects(state, draft.payload)
             except AletheiaError as e:
                 raise AletheiaError(
                     "stale_draft",
@@ -2049,8 +2058,10 @@ class Service:
                 endogenous = p["spec"]["origin"] == "endogenous"
                 cause = "decisions" if endogenous else "outside_changes"
                 what = "new risk recognised"
-            elif entry.type == "draft_committed" and p.get("scopes"):
-                cause, what = "decisions", "scopes changed"
+            elif entry.type == "draft_committed" and (
+                p.get("scopes") or p.get("risk_moves") or p.get("scopes_removed")
+            ):
+                cause, what = "decisions", "scopes re-organised"
             apply(state, entry)
             if cause is None:
                 continue

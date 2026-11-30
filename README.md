@@ -45,9 +45,13 @@ Phases 1 to 4 are built.
 
 36 tools are available.
 
+- **Re-organisation:** scopes can be moved and merged and risks moved between
+  them, with budget following the risks and open breaches passing to the new
+  owner.
+
 Not built yet: the briefing agent and notifications, the Claude API and
-Managed Agents runners, moving and merging scopes, sign-in through the company
-identity provider, and the web view. Until the web view exists, a
+Managed Agents runners, sign-in through the company identity provider, and
+the web view. Until the web view exists, a
 person commits human-only actions from the command line.
 
 ## Run it
