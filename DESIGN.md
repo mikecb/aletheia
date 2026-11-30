@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.10 · 2026-11-30
+Status: draft v0.11 · 2026-11-30
 
 ## 1. Summary
 
@@ -571,9 +571,8 @@ The familiar three lines map directly:
 The risk model is one consumer of the core (scope tree, authority, ledger,
 agents, drivers). Two seams are kept deliberately open:
 
-- **Drivers** are the join with a future **world model**: today they are
-  estimated distributions; later a world model can supply them, with the risk
-  model unchanged. Better-grounded drivers also mean better-measured
+- **Drivers** are the join with the **world model** (10.6), which supplies
+  them with the risk model unchanged. Better-grounded drivers also mean better-measured
   dependence between scopes, which is the precondition for allowing
   diversification credit in budget allocation (6.2).
 - **What-if evaluation** is the join with the **decision model** (10.5): the
@@ -610,6 +609,37 @@ recorded as such.
 - A taken decision is attributed by name when exposure changes are explained,
   and prompts a discovery agent to look for the risks nobody listed.
 
+### 10.6 The world model
+
+Exogenous risk comes from conditions outside the company, and several risks
+usually share the same one. The world model is the company's beliefs about
+those conditions.
+
+- **A driver is a belief.** The risk function gives a driver a calibrated range
+  for how likely it is in a year. That becomes a prior, updated by evidence
+  exactly as a risk's factors are: observed (in how many of the last so many
+  years the condition was present) or judged (what a forecast or a signal says
+  about its probability). A driver may still be held as a fixed number.
+- **Uncertainty about the world is part of exposure.** Each simulated year
+  draws the driver's probability from the belief, so every risk linked to a
+  poorly understood driver carries a wider distribution.
+- **Drivers move together.** A driver can be influenced by others: when a
+  recession is present in a simulated year, vendor failure becomes more likely
+  in that same year. This is how dependence that runs through several steps
+  reaches the tail, at every level of the roll-up. Influence may not run in a
+  circle.
+- **One update reaches everything.** Evidence about a driver moves every risk
+  linked to it, directly or through another driver, without anyone repeating
+  the judgement risk by risk.
+- **Who decides.** The driver catalogue belongs to the risk function. Observed
+  evidence applies at once. A judgement about a driver applies at once only if
+  it is sourced, moves the company's measures by less than the materiality
+  threshold, and changes no budget's state anywhere; otherwise it is a
+  proposal for the risk function, not for any scope's owner.
+- A driver's belief is about its own likelihood in a year when nothing that
+  influences it is present. The probability shown for it includes its
+  influences.
+
 ## 11. Phasing
 
 1. **Core.** Scope tree, register, ledger, simulation, roll-up, budgets and
@@ -623,7 +653,7 @@ recorded as such.
    technology, since FAIR practice and loss data are most mature there.
 4. **Calibration.** Loss events, scoring, source weights. *Built.*
 5. **Breadth.** Further domains; decision and world models. *The decision
-   model is built.*
+   and world models are built; further domains are not.*
 
 ## 12. Decisions taken
 

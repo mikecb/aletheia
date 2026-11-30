@@ -10,7 +10,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 HarmClass = Literal["life_and_safety", "licence_to_operate", "integrity"]
 HARM_CLASSES: tuple[str, ...] = ("life_and_safety", "licence_to_operate", "integrity")
 Origin = Literal["endogenous", "exogenous"]
-Factor = Literal["frequency", "vulnerability", "magnitude"]
+# "probability" is the one factor of a driver; the others belong to risks.
+Factor = Literal["frequency", "vulnerability", "magnitude", "probability"]
 
 
 class Model(BaseModel):
@@ -114,15 +115,40 @@ class Scope(Model):
     owner: str
 
 
+class DriverInfluence(Model):
+    """Another driver that makes this one more (or less) likely: when it is
+    present in a year, this driver's odds are multiplied."""
+
+    driver_id: str
+    odds_multiplier: float = Field(gt=0)
+
+
 class Driver(Model):
-    """A shared uncertain condition. In any simulated year it is either
-    present or not; risks linked to it become more (or less) frequent when it
-    is present."""
+    """A shared uncertain condition: a recession, a regional outage, a change
+    in the law. In any simulated year it is either present or not, and risks
+    linked to it become more (or less) frequent when it is present.
+
+    Its probability is either a fixed number, or a belief: a prior fitted to a
+    stated range and updated by evidence, as a risk's factors are. The belief
+    is about the driver's own likelihood in a year when none of the drivers
+    that influence it is present."""
 
     id: str
     name: str
     description: str = ""
-    probability: float = Field(ge=0.0, le=1.0)
+    probability: float | None = Field(default=None, ge=0.0, le=1.0)
+    range: Range | None = None
+    prior: BetaBelief | None = None
+    evidence: list[Evidence] = []
+    influenced_by: list[DriverInfluence] = []
+
+    @model_validator(mode="after")
+    def _one_form(self) -> Driver:
+        if (self.probability is None) == (self.range is None):
+            raise ValueError("give a driver either a fixed probability or a range, one of them")
+        if self.range is not None and not (0 <= self.range.low and self.range.high <= 1):
+            raise ValueError("a driver's range is a probability between 0 and 1")
+        return self
 
 
 class DriverLink(Model):
@@ -232,13 +258,14 @@ class Budget(Model):
 
 class Proposal(Model):
     id: str
-    kind: Literal["new_risk", "evidence", "estimate", "withdrawal"]
+    kind: Literal["new_risk", "evidence", "estimate", "withdrawal", "driver_evidence"]
     scope_id: str
     spec: RiskSpec | None = None
     evidence: list[Evidence] = []
     # For a challenge: restated ranges by factor, or the judgement to remove.
     ranges: dict[str, Range] = {}
     evidence_id: str | None = None
+    driver_id: str | None = None
     reason: str = ""
     proposed_by: str
     rationale: str
@@ -446,6 +473,7 @@ EntryType = Literal[
     "decision_proposed",
     "decision_decided",
     "decision_outcome_recorded",
+    "driver_evidence_applied",
 ]
 
 

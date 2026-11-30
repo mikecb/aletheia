@@ -50,7 +50,7 @@ def test_expected_loss_matches_the_analytic_value():
 
 def test_a_shared_driver_makes_risks_move_together():
     driver = Driver(id="d", name="Recession", probability=0.2)
-    on = {"d": simulation.simulate_driver(driver, S)}
+    on = {"d": simulation.simulate_driver(driver, {}, S)}
     assert on["d"].mean() == pytest.approx(0.2, abs=0.01)
     link = [DriverLink(driver_id="d", frequency_multiplier=8)]
     a = simulation.simulate_risk("r1", beliefs(), link, on, S)

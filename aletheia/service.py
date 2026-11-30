@@ -46,7 +46,7 @@ ROLES = ("risk_function", "audit")
 # everything it does write goes through the same rules as anyone's.
 AGENT_WRITES = {
     "discovery": {"propose_risk"},
-    "update": {"submit_evidence"},
+    "update": {"submit_evidence", "submit_driver_evidence"},
     "calibration": {"challenge_estimate", "report_loss_event"},
 }
 CONNECTOR = "aletheia:connector"
@@ -297,17 +297,49 @@ class Service:
 
     def set_driver(self, principal: Principal, driver: dict, rationale: str, key: str) -> dict:
         """Create or revise a shared driver. The driver catalogue belongs to
-        the risk function."""
+        the risk function. A driver is given either a fixed probability or a
+        calibrated range, and may be influenced by other drivers."""
         self._require_human(principal, "change drivers")
+        if isinstance(driver, dict) and ("prior" in driver or "evidence" in driver):
+            raise AletheiaError(
+                "invalid_input", "a driver's belief and evidence are not set directly"
+            )
         d = _parse(Driver, driver, "driver")
 
         def run(tx, record):
-            if "risk_function" not in self._roles(tx.state, principal):
+            state = tx.state
+            if "risk_function" not in self._roles(state, principal):
                 raise AletheiaError(
                     "not_permitted_for_tier", "only the risk function can change drivers"
                 )
-            result = {"driver_id": d.id}
-            record("driver_set", {"driver": d.model_dump()}, result)
+            for influence in d.influenced_by:
+                if influence.driver_id not in state.drivers or influence.driver_id == d.id:
+                    raise AletheiaError(
+                        "invalid_input", f"unknown driver {influence.driver_id!r} in influenced_by"
+                    )
+                # No circles: a driver cannot, through others, influence itself.
+                seen, frontier = set(), [influence.driver_id]
+                while frontier:
+                    current = frontier.pop()
+                    if current == d.id:
+                        raise AletheiaError(
+                            "invalid_input",
+                            f"{d.name} would influence itself through {influence.driver_id}",
+                        )
+                    if current not in seen:
+                        seen.add(current)
+                        frontier.extend(x.driver_id for x in state.drivers[current].influenced_by)
+            existing = state.drivers.get(d.id)
+            new = d.model_copy(
+                update={
+                    "prior": inference.fit_beta(d.range) if d.range is not None else None,
+                    # Restating the range starts the belief over; what has been
+                    # observed since still counts on top of it.
+                    "evidence": existing.evidence if existing and d.range is not None else [],
+                }
+            )
+            result = {"driver_id": new.id}
+            record("driver_set", {"driver": new.model_dump(mode="json")}, result)
             return result
 
         return self._write(principal, key, rationale, run)
@@ -345,7 +377,12 @@ class Service:
         mine = {s.id for s in self._owned(state, principal)}
         items: list[dict] = []
         for prop in state.proposals.values():
-            if prop.status == "pending" and prop.scope_id in mine:
+            is_mine = (
+                "risk_function" in self._roles(state, principal)
+                if prop.kind == "driver_evidence"
+                else prop.scope_id in mine
+            )
+            if prop.status == "pending" and is_mine:
                 items.append(
                     {
                         "type": "decide_proposal",
@@ -437,6 +474,8 @@ class Service:
     def _proposal_title(state: RegisterState, prop: Proposal) -> str:
         if prop.kind == "new_risk":
             return prop.spec.title
+        if prop.kind == "driver_evidence":
+            return f"Evidence on the driver: {state.drivers[prop.driver_id].name}"
         title = state.risks[prop.risk_id].spec.title
         return {
             "evidence": f"Evidence on: {title}",
@@ -461,6 +500,12 @@ class Service:
             }
         if prop.kind == "withdrawal":
             out |= {"risk_id": prop.risk_id, "why": prop.reason, "evidence_id": prop.evidence_id}
+        if prop.kind == "driver_evidence":
+            out |= {
+                "driver_id": prop.driver_id,
+                "why_it_needs_you": prop.reason,
+                "evidence": [self._evidence_view(ev) for ev in prop.evidence],
+            }
         if prop.kind == "evidence":
             out |= {
                 "risk_id": prop.risk_id,
@@ -804,11 +849,31 @@ class Service:
         hits.sort(key=lambda h: -h[0])
         return {"results": [h[1] for h in hits[: max(1, min(int(limit), 50))]]}
 
-    def list_drivers(self, principal: Principal) -> dict:
-        state = self.store.read()
-        out = []
-        for d in sorted(state.drivers.values(), key=lambda d: d.name):
-            linked = [
+    def _driver_view(
+        self, state: RegisterState, principal: Principal, d: Driver, trials: exp.Trials
+    ) -> dict:
+        belief = inference.driver_belief(d)
+        out = {
+            "driver_id": d.id,
+            "name": d.name,
+            "description": d.description,
+            # Present in this share of simulated years, influences included.
+            "probability_in_a_year": _p(trials.driver(d.id).mean()),
+            "held_as": "a belief updated by evidence" if belief else "a fixed number",
+            "influenced_by": [
+                {
+                    "driver_id": i.driver_id,
+                    "name": state.drivers[i.driver_id].name,
+                    "odds_multiplier": i.odds_multiplier,
+                }
+                for i in d.influenced_by
+            ],
+            "influences": sorted(
+                o.name
+                for o in state.drivers.values()
+                if any(i.driver_id == d.id for i in o.influenced_by)
+            ),
+            "risks": [
                 {
                     "risk_id": r.id,
                     "title": r.spec.title,
@@ -817,17 +882,59 @@ class Service:
                 for r in state.active_risks()
                 for link in r.spec.drivers
                 if link.driver_id == d.id and self._can_see(state, principal, r.scope_id)
+            ],
+        }
+        if belief:
+            out["on_its_own"] = self._probability_summary(belief)
+            out["evidence_count"] = len(d.evidence)
+        return out
+
+    @staticmethod
+    def _probability_summary(belief) -> dict:
+        from scipy import stats
+
+        dist = stats.beta(belief.a, belief.b)
+        return {
+            "mean": _p(belief.a / (belief.a + belief.b)),
+            "p5": _p(dist.ppf(0.05)),
+            "p95": _p(dist.ppf(0.95)),
+            "evidence_weight_years": round(belief.a + belief.b, 2),
+        }
+
+    def list_drivers(self, principal: Principal) -> dict:
+        state = self.store.read()
+        trials = exp.Trials(state, self.store)
+        return {
+            "drivers": [
+                self._driver_view(state, principal, d, trials)
+                for d in sorted(state.drivers.values(), key=lambda d: d.name)
             ]
-            out.append(
+        }
+
+    def get_driver(self, principal: Principal, driver_id: str) -> dict:
+        """One driver, and how its belief was reached."""
+        state = self.store.read()
+        d = state.drivers.get(driver_id) if isinstance(driver_id, str) else None
+        if d is None:
+            raise _not_found("driver")
+        out = self._driver_view(state, principal, d, exp.Trials(state, self.store))
+        if d.prior is not None:
+            chain = [
                 {
-                    "driver_id": d.id,
-                    "name": d.name,
-                    "description": d.description,
-                    "probability_in_a_year": d.probability,
-                    "risks": linked,
+                    "step": "prior",
+                    "from_range": d.range.model_dump(),
+                    "summary": self._probability_summary(d.prior),
                 }
-            )
-        return {"drivers": out}
+            ]
+            for n, ev in enumerate(d.evidence, 1):
+                belief = inference.driver_belief(d.model_copy(update={"evidence": d.evidence[:n]}))
+                chain.append(
+                    {"step": "evidence"}
+                    | self._evidence_view(ev)
+                    | {"summary": self._probability_summary(belief)}
+                )
+            out["chain"] = chain
+        return out
 
     # --- proposals -----------------------------------------------------------
 
@@ -889,9 +996,23 @@ class Service:
         def run(tx, record):
             state = tx.state
             proposal = state.proposals.get(proposal_id)
-            if proposal is None or not self._can_see(state, principal, proposal.scope_id):
+            # Drivers belong to the whole company, so a proposal about one is
+            # not hidden by scope.
+            if proposal is None or not (
+                proposal.kind == "driver_evidence"
+                or self._can_see(state, principal, proposal.scope_id)
+            ):
                 raise _not_found("proposal")
-            self._require_owner(state.scopes[proposal.scope_id], principal, "decide this proposal")
+            if proposal.kind == "driver_evidence":
+                if "risk_function" not in self._roles(state, principal):
+                    raise AletheiaError(
+                        "not_permitted_for_tier",
+                        "evidence about a driver is decided by the risk function",
+                    )
+            else:
+                self._require_owner(
+                    state.scopes[proposal.scope_id], principal, "decide this proposal"
+                )
             if proposal.status != "pending":
                 raise AletheiaError("conflict", f"this proposal was already {proposal.status}")
             if decision == "reject":
@@ -900,6 +1021,8 @@ class Service:
                     "proposal_decided", {"proposal_id": proposal.id, "status": "rejected"}, result
                 )
                 return result
+            if proposal.kind == "driver_evidence":
+                return self._accept_driver_evidence(state, proposal, amendments, record)
             if proposal.kind == "evidence":
                 return self._accept_evidence(state, principal, proposal, amendments, record)
             if proposal.kind in ("estimate", "withdrawal"):
@@ -1090,7 +1213,7 @@ class Service:
         # change, so the threshold cannot be passed in slices.
         cutoff = now - timedelta(days=s.materiality_window_days)
         baseline = after.model_copy(deep=True)
-        for r in baseline.risks.values():
+        for r in [*baseline.risks.values(), *baseline.drivers.values()]:
             r.evidence = [
                 ev for ev in r.evidence if not (ev.auto_applied and ev.recorded_at >= cutoff)
             ]
@@ -1867,6 +1990,11 @@ class Service:
             cause, what = None, None
             if entry.type == "evidence_applied":
                 cause, what = "new_information", "evidence recorded"
+            elif entry.type == "driver_evidence_applied" or (
+                entry.type == "proposal_decided" and p.get("kind") == "driver_evidence"
+            ):
+                name = state.drivers[p["driver_id"]].name
+                cause, what = "outside_changes", f"the outlook changed: {name}"
             elif entry.type == "driver_set":
                 cause, what = "outside_changes", f"driver revised: {p['driver']['name']}"
             elif entry.type == "decision_decided" and p.get("status") == "taken":
@@ -3199,6 +3327,228 @@ class Service:
                 "untrusted_outcome_notes": d.outcome_notes,
             }
         return out
+
+    # --- the world model: evidence about drivers -----------------------------
+
+    def _driver_tier(
+        self, state: RegisterState, after: RegisterState, has_source: bool, now: datetime
+    ) -> tuple[bool, str]:
+        """Whether a judgement about a driver may be applied without the risk
+        function. A driver reaches every scope with a risk linked to it, so
+        the test is made at the company level and against every budget."""
+        s = state.settings
+        if not has_source:
+            return False, "No source is attached, so the risk function decides."
+        root = state.root()
+        cache = _ReadThrough(self.store)
+        cutoff = now - timedelta(days=s.materiality_window_days)
+        baseline = after.model_copy(deep=True)
+        for holder in [*baseline.risks.values(), *baseline.drivers.values()]:
+            holder.evidence = [
+                ev for ev in holder.evidence if not (ev.auto_applied and ev.recorded_at >= cutoff)
+            ]
+        t_base, t_after, t_now = (
+            exp.Trials(baseline, cache),
+            exp.Trials(after, cache),
+            exp.Trials(state, self.store),
+        )
+        e0 = exp.scope_exposure(baseline, t_base, root.id)
+        e1 = exp.scope_exposure(after, t_after, root.id)
+        for name, was, now_ in (("expected", e0.eal, e1.eal), ("tail", e0.tail, e1.tail)):
+            moved = abs(now_ - was) / max(was, 1.0)
+            if moved >= s.materiality:
+                return False, (
+                    f"Moves the company's {name} loss by {moved:.1%} counting everything "
+                    f"applied without an owner in the last {s.materiality_window_days:g} "
+                    f"days, at or above the {s.materiality:.0%} threshold."
+                )
+        for scope_id in sorted(state.budgets):
+            was = exp.budget_status(state, exp.scope_exposure(state, t_now, scope_id))["state"]
+            new = exp.budget_status(after, exp.scope_exposure(after, t_after, scope_id))["state"]
+            if was != new:
+                return False, f"Would move {state.scopes[scope_id].name} from {was} to {new}."
+        return True, "Below the materiality threshold, sourced, and no budget state changes."
+
+    def submit_driver_evidence(
+        self,
+        principal: Principal,
+        driver_id: str,
+        kind: str,
+        summary: str,
+        rationale: str,
+        idempotency_key: str,
+        observations: dict | None = None,
+        likelihood_ratio: float | None = None,
+        threshold: float | None = None,
+        reasoning: str | None = None,
+        source: dict | None = None,
+        confidence: float | None = None,
+    ) -> dict:
+        """Evidence about how likely a driver is. Observed: in how many of some
+        number of years the condition was present. Judged: what a piece of
+        information says about its probability."""
+        source = source if isinstance(source, dict) else {}
+        if kind not in ("observed", "judged"):
+            raise AletheiaError("invalid_input", "kind is observed or judged")
+
+        def run(tx, record):
+            state = tx.state
+            d = state.drivers.get(driver_id) if isinstance(driver_id, str) else None
+            if d is None:
+                raise _not_found("driver")
+            if d.prior is None:
+                raise AletheiaError(
+                    "invalid_input",
+                    f"{d.name} is held as a fixed number; the risk function must give it "
+                    "a range before evidence can update it",
+                )
+            ref, derived = source.get("ref"), source.get("derived_from")
+            if ref and any(ev.source_ref == ref for ev in d.evidence):
+                raise AletheiaError(
+                    "conflict", "evidence from this source is already recorded for this driver"
+                )
+            if derived and any(ev.source_ref == derived for ev in d.evidence):
+                raise AletheiaError(
+                    "conflict", "this derives from a source already counted for this driver"
+                )
+            fields: dict[str, Any] = {}
+            weight = 1.0
+            if kind == "observed":
+                if not isinstance(observations, dict) or likelihood_ratio is not None:
+                    raise AletheiaError(
+                        "invalid_input", "observed evidence is observations {years, occurred}"
+                    )
+                inference.check_driver_observations(observations)
+                if float(observations["years"]) != int(observations["years"]) or float(
+                    observations["occurred"]
+                ) != int(observations["occurred"]):
+                    raise AletheiaError("invalid_input", "observed years are whole numbers")
+                fields["observations"] = observations
+            else:
+                if not isinstance(confidence, (int, float)) or not 0 < confidence <= 1:
+                    raise AletheiaError(
+                        "invalid_input",
+                        "judged evidence needs your confidence, above 0 and at most 1",
+                    )
+                if not str(reasoning or "").strip():
+                    raise AletheiaError("invalid_input", "judged evidence needs its reasoning")
+                if (observations is None) == (likelihood_ratio is None):
+                    raise AletheiaError(
+                        "invalid_input",
+                        "judged evidence gives either observations it is worth, or a "
+                        "likelihood_ratio with a threshold probability",
+                    )
+                weight = max(
+                    1e-6,
+                    float(confidence)
+                    * calibration.judged_weight(
+                        state.calibration, calibration.source_of(principal.id)
+                    ),
+                )
+                if observations is not None:
+                    if not isinstance(observations, dict):
+                        raise AletheiaError("invalid_input", "observations must be an object")
+                    inference.check_driver_observations(observations)
+                    fields["observations"] = observations
+                else:
+                    fields |= {"likelihood_ratio": likelihood_ratio, "threshold": threshold}
+                fields["reasoning"] = str(reasoning)
+            now = self.store.clock()
+            ev = Evidence(
+                id=_new("ev"),
+                factor="probability",
+                kind=kind,
+                weight=weight,
+                summary=summary or "",
+                source_ref=ref,
+                derived_from=derived,
+                submitted_by=principal.id,
+                job_id=principal.job_id,
+                recorded_at=now,
+                auto_applied=kind == "judged",
+                **fields,
+            )
+            after = state.model_copy(deep=True)
+            after.drivers[d.id].evidence.append(ev)
+            # Fitting now surfaces a judgement the belief cannot take.
+            belief = inference.driver_belief(after.drivers[d.id])
+            auto, reason = True, "Observed evidence is applied at any size."
+            if kind == "judged":
+                auto, reason = self._driver_tier(state, after, bool(ref), now)
+                if not auto:
+                    ev.auto_applied = False
+            root = state.root()
+            result: dict[str, Any] = {
+                "outcome": "applied" if auto else "proposed",
+                "reason": reason,
+                "driver_id": d.id,
+                "probability": {
+                    "before": self._probability_summary(inference.driver_belief(d))["mean"],
+                    "after": self._probability_summary(belief)["mean"],
+                },
+            }
+            if self._can_see(state, principal, root.id):
+                result["effect_on_the_company"] = self._effect_on(state, after, root.id)
+            if auto:
+                result["evidence_ids"] = [ev.id]
+                record(
+                    "driver_evidence_applied",
+                    {
+                        "driver_id": d.id,
+                        "evidence": [ev.model_dump(mode="json")],
+                        "posterior": belief.model_dump(),
+                    },
+                    result,
+                )
+                return result
+            proposal = Proposal(
+                id=_new("prop"),
+                kind="driver_evidence",
+                scope_id=root.id,
+                driver_id=d.id,
+                evidence=[ev],
+                reason=reason,
+                proposed_by=principal.id,
+                rationale=rationale,
+                created_at=now,
+            )
+            result |= {"proposal_id": proposal.id, "awaiting": "the risk function"}
+            record("risk_proposed", {"proposal": proposal.model_dump(mode="json")}, result)
+            return result
+
+        return self._write(principal, idempotency_key, rationale, run, "submit_driver_evidence")
+
+    def _accept_driver_evidence(self, state, proposal: Proposal, amendments, record) -> dict:
+        if amendments:
+            raise AletheiaError(
+                "invalid_input", "evidence about a driver is accepted or rejected as it stands"
+            )
+        d = state.drivers[proposal.driver_id]
+        ref = proposal.evidence[0].source_ref
+        if ref and any(ev.source_ref == ref for ev in d.evidence):
+            raise AletheiaError(
+                "conflict", "evidence from this source is already recorded for this driver"
+            )
+        after = state.model_copy(deep=True)
+        after.drivers[d.id].evidence.extend(proposal.evidence)
+        result = {
+            "proposal_id": proposal.id,
+            "status": "accepted",
+            "driver_id": d.id,
+            "effect_on_the_company": self._effect_on(state, after, state.root().id),
+        }
+        record(
+            "proposal_decided",
+            {
+                "proposal_id": proposal.id,
+                "status": "accepted",
+                "kind": "driver_evidence",
+                "driver_id": d.id,
+                "evidence": [ev.model_dump(mode="json") for ev in proposal.evidence],
+            },
+            result,
+        )
+        return result
 
     # --- integrity -----------------------------------------------------------
 

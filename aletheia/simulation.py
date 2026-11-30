@@ -15,6 +15,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy import stats
 
+from . import inference
 from .model import AletheiaError, Beliefs, Driver, DriverLink, Settings
 
 MAX_EVENTS_PER_TRIAL = 5_000
@@ -33,9 +34,40 @@ def _uniform(settings: Settings, *key: str) -> np.ndarray:
     return np.clip(u, 1e-12, 1 - 1e-12)
 
 
-def simulate_driver(driver: Driver, settings: Settings) -> np.ndarray:
-    """Whether the driver is present in each trial."""
-    return _uniform(settings, "driver", driver.id) < driver.probability
+def simulate_driver(
+    driver: Driver, influences_on: dict[str, np.ndarray], settings: Settings
+) -> np.ndarray:
+    """Whether the driver is present in each trial. A driver held as a belief
+    has its probability drawn from that belief in every trial, so uncertainty
+    about the world is part of every loss distribution that depends on it.
+    `influences_on` gives, for each driver that influences this one, the
+    trials in which it is present."""
+    belief = inference.driver_belief(driver)
+    if belief is None:
+        p: np.ndarray | float = driver.probability
+    else:
+        p = stats.beta.ppf(_uniform(settings, "driver", driver.id, "belief"), belief.a, belief.b)
+    for influence in driver.influenced_by:
+        p = np.clip(p, 1e-12, 1 - 1e-12)
+        odds = (
+            p
+            / (1 - p)
+            * np.where(influences_on[influence.driver_id], influence.odds_multiplier, 1.0)
+        )
+        p = odds / (1 + odds)
+    return _uniform(settings, "driver", driver.id) < p
+
+
+def driver_signature(drivers: dict[str, Driver], driver_id: str) -> list:
+    """Everything that determines a driver's trials, for cache keys."""
+    d = drivers[driver_id]
+    belief = inference.driver_belief(d)
+    return [
+        d.id,
+        d.probability,
+        belief.model_dump() if belief else None,
+        [[driver_signature(drivers, i.driver_id), i.odds_multiplier] for i in d.influenced_by],
+    ]
 
 
 @dataclass(frozen=True)
@@ -102,8 +134,7 @@ def cache_key(
         "risk": risk_id,
         "beliefs": beliefs.model_dump(),
         "links": [
-            [link.driver_id, link.frequency_multiplier, drivers[link.driver_id].probability]
-            for link in links
+            [link.frequency_multiplier, driver_signature(drivers, link.driver_id)] for link in links
         ],
         "seed": settings.master_seed,
         "trials": settings.trials,

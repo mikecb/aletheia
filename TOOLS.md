@@ -1,6 +1,6 @@
 # Aletheia — Tool Interface
 
-Status: draft v0.6 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.7 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
 [STACK.md](STACK.md)
 
 The tool interface is how every agent, a person's or the platform's, works with
@@ -14,8 +14,8 @@ each named for a task someone actually has.
 scope, change an owner), `get_approval`, `what_if`, `list_breaches`,
 `get_breach`, `respond_to_breach`, `draft_acceptance`, `explain_change`,
 `withdraw_evidence`, `get_job`, `complete_job`, `list_jobs`,
-`report_loss_event`, `get_calibration`, `challenge_estimate`, and the five
-decision tools in 2.8. Still to
+`report_loss_event`, `get_calibration`, `challenge_estimate`, the five
+decision tools in 2.8, and the two world-model tools in 2.9. Still to
 come: `propose_risk_change`, `record_control`, and `post_briefing`. A person
 confirms a reported loss with `aletheia confirm-loss <event_id>`. Two of these
 were added to the catalogue in phase 3: `withdraw_evidence` (2.4) and
@@ -162,6 +162,18 @@ Added with the decision model (DESIGN 10.5).
 | `get_decision` | Read | What it changes, its expected gain, the effect expected when proposed and when taken, and since then the losses on its risks and the gain it brought. |
 | `list_decisions` | Read | Decisions in the caller's scopes, newest first. |
 | `record_decision_outcome` | Decide | The owner records the gain a decision actually brought. Scored against the expected gain at the next calibration. |
+
+### 2.9 The world model
+
+Added with the world model (DESIGN 10.6).
+
+| Tool | Tier | Purpose |
+|---|---|---|
+| `get_driver` | Read | One driver: its probability in a year, what influences it and what it influences, the risks that depend on it, and the evidence behind its belief step by step. |
+| `submit_driver_evidence` | Write | Evidence about how likely a driver is. Observed (`{years, occurred}`) applies at once. Judged (a likelihood ratio at a threshold probability, or the observations it is worth) applies at once if small and sourced, and otherwise goes to the risk function. The update agent may use it. |
+
+`list_drivers` now shows, for each driver, whether it is held as a belief, its
+influences, and its probability in a year with those influences included.
 
 A platform agent makes its changes with the write tools above, under a service
 identity tied to its job. Every such call is validated and routed by the same
