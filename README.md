@@ -39,11 +39,15 @@ Phases 1 to 4 are built.
   and drivers can influence one another, so that one update about the world
   reaches every risk that depends on it.
 
-34 tools are available.
+- **Controls:** a control on a risk has a reduction and a reliability; tests
+  of it update the reliability, so a control that stops working raises
+  exposure. Risks can be changed or retired by proposal.
 
-Not built yet: controls, the briefing agent and notifications, the Claude API
-and Managed Agents runners, moving and merging scopes, sign-in through the
-company identity provider, and the web view. Until the web view exists, a
+36 tools are available.
+
+Not built yet: the briefing agent and notifications, the Claude API and
+Managed Agents runners, moving and merging scopes, sign-in through the company
+identity provider, and the web view. Until the web view exists, a
 person commits human-only actions from the command line.
 
 ## Run it

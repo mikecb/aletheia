@@ -20,6 +20,7 @@ from .model import (
     HARM_CLASSES,
     AletheiaError,
     Budget,
+    Control,
     Decision,
     Draft,
     Driver,
@@ -46,7 +47,12 @@ ROLES = ("risk_function", "audit")
 # everything it does write goes through the same rules as anyone's.
 AGENT_WRITES = {
     "discovery": {"propose_risk"},
-    "update": {"submit_evidence", "submit_driver_evidence"},
+    "update": {
+        "submit_evidence",
+        "submit_driver_evidence",
+        "record_control",
+        "propose_risk_change",
+    },
     "calibration": {"challenge_estimate", "report_loss_event"},
 }
 CONNECTOR = "aletheia:connector"
@@ -241,6 +247,7 @@ class Service:
                 submitted_by=escalation.ENGINE,
                 recorded_at=now,
             )
+            self._scale_evidence(tx.state, risk, [evidence])
             self._system(
                 tx,
                 escalation.ENGINE,
@@ -476,6 +483,13 @@ class Service:
             return prop.spec.title
         if prop.kind == "driver_evidence":
             return f"Evidence on the driver: {state.drivers[prop.driver_id].name}"
+        if prop.kind == "control":
+            verb = "Remove" if prop.control.get("status") == "removed" else "Record"
+            risk = state.risks[prop.risk_id].spec.title
+            return f"{verb} control '{prop.control['name']}' on: {risk}"
+        if prop.kind == "risk_change":
+            verb = "Retire" if prop.change.get("retire") else "Change"
+            return f"{verb}: {state.risks[prop.risk_id].spec.title}"
         title = state.risks[prop.risk_id].spec.title
         return {
             "evidence": f"Evidence on: {title}",
@@ -500,6 +514,14 @@ class Service:
             }
         if prop.kind == "withdrawal":
             out |= {"risk_id": prop.risk_id, "why": prop.reason, "evidence_id": prop.evidence_id}
+        if prop.kind == "control":
+            out |= {
+                "risk_id": prop.risk_id,
+                "why": prop.reason,
+                "control": self._control_view(Control(**prop.control)),
+            }
+        if prop.kind == "risk_change":
+            out |= {"risk_id": prop.risk_id, "why": prop.reason, "change": prop.change}
         if prop.kind == "driver_evidence":
             out |= {
                 "driver_id": prop.driver_id,
@@ -533,6 +555,9 @@ class Service:
                 "applied_without_owner": ev.auto_applied,
                 "job_id": ev.job_id,
             }
+        if ev.scale != 1.0:
+            # Made with controls in place; scaled to describe the risk without them.
+            out["scaled_for_controls_by"] = round(ev.scale, 4)
         if ev.likelihood_ratio is not None:
             out |= {"likelihood_ratio": ev.likelihood_ratio, "threshold": ev.threshold}
         else:
@@ -747,6 +772,7 @@ class Service:
             "as_of": when.isoformat() if when else None,
             "created_at": risk.created_at.isoformat(),
             "calibration": self._risk_calibration(state, risk),
+            "controls": [self._control_view(c) for c in state.controls_on(risk.id)],
         }
         if own.loss is not None:
             from . import simulation
@@ -1023,6 +1049,8 @@ class Service:
                 return result
             if proposal.kind == "driver_evidence":
                 return self._accept_driver_evidence(state, proposal, amendments, record)
+            if proposal.kind in ("control", "risk_change"):
+                return self._accept_register_change(state, proposal, amendments, record)
             if proposal.kind == "evidence":
                 return self._accept_evidence(state, principal, proposal, amendments, record)
             if proposal.kind in ("estimate", "withdrawal"):
@@ -1283,6 +1311,7 @@ class Service:
                 now,
                 calibration.judged_weight(state.calibration, calibration.source_of(principal.id)),
             )
+            self._scale_evidence(state, risk, recorded)
             beliefs = inference.current_beliefs(risk)
             for ev in recorded:
                 beliefs = inference.apply_evidence(beliefs, ev)
@@ -1990,6 +2019,12 @@ class Service:
             cause, what = None, None
             if entry.type == "evidence_applied":
                 cause, what = "new_information", "evidence recorded"
+            elif entry.type == "control_tested":
+                cause, what = "new_information", "control tested"
+            elif entry.type == "proposal_decided" and p.get("kind") == "control":
+                cause, what = "decisions", f"control changed: {p['control']['name']}"
+            elif entry.type == "proposal_decided" and p.get("kind") == "risk_change":
+                cause, what = "decisions", "risk changed or retired"
             elif entry.type == "driver_evidence_applied" or (
                 entry.type == "proposal_decided" and p.get("kind") == "driver_evidence"
             ):
@@ -2202,6 +2237,18 @@ class Service:
                     f"change {i}: an apportioned risk cannot be moved in a what-if yet",
                 )
             risk.spec = risk.spec.model_copy(update={"scope_id": target.id})
+        elif kind == "add_control":
+            risk = self._risk(after, principal, change["risk_id"])
+            cid = change.get("control_id") or f"hypothetical_{i}"
+            after.controls[cid] = self._build_control(
+                after, risk, change["control"], cid, principal.id, f"change {i}"
+            )
+        elif kind == "remove_control":
+            control = after.controls.get(change["control_id"])
+            if control is None or control.status != "active":
+                raise _not_found("control")
+            self._risk(after, principal, control.risk_id)
+            control.status = "removed"
         elif kind == "move_budget":
             src = self._scope(after, principal, change["from"])
             dst = self._scope(after, principal, change["to"])
@@ -2232,7 +2279,7 @@ class Service:
             raise AletheiaError(
                 "invalid_input",
                 f"change {i}: type is add_risk, retire_risk, change_estimate, "
-                "add_evidence, move_risk, or move_budget",
+                "add_evidence, add_control, remove_control, move_risk, or move_budget",
             )
 
     # --- signals and jobs ----------------------------------------------------
@@ -2570,6 +2617,7 @@ class Service:
             return {}
         risk = tx.state.risks[event.risk_id]
         evidence = self._loss_evidence(risk, event, who, self.store.clock())
+        self._scale_evidence(tx.state, risk, evidence)
         return {"risk_id": risk.id, "evidence": [ev.model_dump(mode="json") for ev in evidence]}
 
     def _after_confirmation(self, tx: Transaction, event: LossEvent) -> None:
@@ -2949,7 +2997,13 @@ class Service:
 
     # --- decisions -----------------------------------------------------------
 
-    _DECISION_CHANGES = ("add_risk", "retire_risk", "change_estimate")
+    _DECISION_CHANGES = (
+        "add_risk",
+        "retire_risk",
+        "change_estimate",
+        "add_control",
+        "remove_control",
+    )
 
     def _decision_effects(
         self, state: RegisterState, principal: Principal, scope: Scope, changes
@@ -2967,11 +3021,15 @@ class Service:
                     f"change {i}: type is one of {', '.join(self._DECISION_CHANGES)}",
                 )
             try:
-                target = (
-                    change["risk"].get("scope_id")
-                    if kind == "add_risk"
-                    else self._risk(after, principal, change["risk_id"]).scope_id
-                )
+                if kind == "add_risk":
+                    target = change["risk"].get("scope_id")
+                elif kind == "remove_control":
+                    held = after.controls.get(change["control_id"])
+                    if held is None:
+                        raise _not_found("control")
+                    target = self._risk(after, principal, held.risk_id).scope_id
+                else:
+                    target = self._risk(after, principal, change["risk_id"]).scope_id
             except (KeyError, AttributeError):
                 raise AletheiaError("invalid_input", f"change {i} is incomplete") from None
             if target != scope.id:
@@ -3012,6 +3070,8 @@ class Service:
                 if risk.setdefault("origin", "endogenous") == "endogenous":
                     risk.setdefault("arises_from", f"decision: {title}")
                 change = {**change, "risk": risk, "risk_id": _new("risk")}
+            elif isinstance(change, dict) and change.get("type") == "add_control":
+                change = {**change, "control_id": _new("ctl")}
             out.append(change)
         return out
 
@@ -3148,6 +3208,7 @@ class Service:
                 state.calibration, calibration.source_of(d.proposed_by)
             )
             risks, retired, restated = [], [], []
+            controls, controls_removed = [], []
             for change in d.changes:
                 if change["type"] == "add_risk":
                     spec = _parse(RiskSpec, change["risk"], "risk")
@@ -3164,6 +3225,19 @@ class Service:
                     )
                 elif change["type"] == "retire_risk":
                     retired.append(change["risk_id"])
+                elif change["type"] == "add_control":
+                    controls.append(
+                        self._build_control(
+                            state,
+                            state.risks[change["risk_id"]],
+                            change["control"],
+                            change["control_id"],
+                            d.proposed_by,
+                            "control",
+                        )
+                    )
+                elif change["type"] == "remove_control":
+                    controls_removed.append(change["control_id"])
                 else:
                     risk = state.risks[change["risk_id"]]
                     fields = {
@@ -3186,6 +3260,8 @@ class Service:
                 "status": "taken",
                 "risks_created": [r.id for r in risks],
                 "risks_retired": retired,
+                "controls_added": [c.id for c in controls],
+                "controls_removed": controls_removed,
                 "estimates_restated": [r["risk_id"] for r in restated],
                 "effect": self._evaluation_view(state, principal, rows),
                 "warnings": self._warnings(rows),
@@ -3198,6 +3274,8 @@ class Service:
                     "evaluation": rows,
                     "risks": [r.model_dump(mode="json") for r in risks],
                     "retired": retired,
+                    "controls": [c.model_dump(mode="json") for c in controls],
+                    "controls_removed": controls_removed,
                     "restated": restated,
                 },
                 result,
@@ -3548,6 +3626,355 @@ class Service:
             },
             result,
         )
+        return result
+
+    # --- controls and changes to a risk ---------------------------------------
+
+    DEFAULT_RELIABILITY = {"low": 0.8, "high": 0.99}
+    # A stated reliability counts for at most this many tests. A narrow range
+    # near 1 would otherwise outweigh any number of failed drills.
+    RELIABILITY_PRIOR_TESTS = 20.0
+
+    @classmethod
+    def _reliability_prior(cls, stated: Range):
+        fitted = inference.fit_beta(stated)
+        worth = fitted.a + fitted.b
+        if worth <= cls.RELIABILITY_PRIOR_TESTS:
+            return fitted
+        k = cls.RELIABILITY_PRIOR_TESTS / worth
+        return fitted.model_copy(update={"a": fitted.a * k, "b": fitted.b * k})
+
+    @staticmethod
+    def _scale_evidence(state: RegisterState, risk: Risk, evidence: list[Evidence]) -> None:
+        """Observations are made with the risk's controls in place. Record what
+        each must be scaled by to describe the risk without them."""
+        for ev in evidence:
+            if ev.likelihood_ratio is not None or ev.factor not in ("frequency", "magnitude"):
+                continue
+            on = "magnitude" if ev.factor == "magnitude" else ("frequency", "vulnerability")
+            scale = 1.0
+            for control in state.controls_on(risk.id):
+                if control.factor in on:
+                    scale *= inference.control_multiplier(control)
+            ev.scale = scale
+
+    def _build_control(
+        self,
+        state: RegisterState,
+        risk: Risk,
+        raw,
+        control_id: str,
+        who: str,
+        what: str,
+        existing: Control | None = None,
+    ) -> Control:
+        if not isinstance(raw, dict):
+            raise AletheiaError("invalid_input", f"{what}: a control is an object")
+        allowed = {
+            "name",
+            "description",
+            "factor",
+            "reduction",
+            "reliability",
+            "included_in_estimate",
+        }
+        if set(raw) - allowed:
+            raise AletheiaError(
+                "invalid_input", f"{what}: unknown field {sorted(set(raw) - allowed)[0]!r}"
+            )
+        base = (
+            {
+                "name": existing.name,
+                "description": existing.description,
+                "factor": existing.factor,
+                "reduction": existing.reduction_range.model_dump(),
+                "reliability": existing.reliability_range.model_dump(),
+                "included_in_estimate": existing.included_in_estimate,
+            }
+            if existing
+            else {"reliability": self.DEFAULT_RELIABILITY, "included_in_estimate": False}
+        )
+        raw = base | raw
+        if not str(raw.get("name") or "").strip():
+            raise AletheiaError("invalid_input", f"{what}: a control needs a name")
+        if raw.get("factor") not in ("frequency", "vulnerability", "magnitude"):
+            raise AletheiaError(
+                "invalid_input", f"{what}: factor is frequency, vulnerability, or magnitude"
+            )
+        if raw["factor"] == "vulnerability" and risk.priors.vulnerability is None:
+            raise AletheiaError(
+                "invalid_input",
+                f"{what}: this risk has no vulnerability factor; the control acts on frequency",
+            )
+        if raw["factor"] == "magnitude" and risk.priors.magnitude is None:
+            raise AletheiaError("invalid_input", f"{what}: an intangible risk has no magnitude")
+        reduction = _parse(Range, raw.get("reduction"), f"{what}: reduction")
+        reliability = _parse(Range, raw.get("reliability"), f"{what}: reliability")
+        for name, r in (("reduction", reduction), ("reliability", reliability)):
+            if not (0 <= r.low and r.high <= 1):
+                raise AletheiaError("invalid_input", f"{what}: {name} is a share between 0 and 1")
+        control = Control(
+            id=control_id,
+            risk_id=risk.id,
+            name=str(raw["name"]).strip(),
+            description=str(raw.get("description") or ""),
+            factor=raw["factor"],
+            reduction_range=reduction,
+            reduction=inference.fit_beta(reduction),
+            reliability_range=reliability,
+            reliability=self._reliability_prior(reliability),
+            evidence=existing.evidence if existing else [],
+            included_in_estimate=bool(raw["included_in_estimate"]),
+            created_by=existing.created_by if existing else who,
+            created_at=existing.created_at if existing else self.store.clock(),
+        )
+        # What it is expected to remove as recorded, before any tests: the
+        # reference point for a control already in the risk's estimate.
+        untested = control.model_copy(update={"evidence": []})
+        return control.model_copy(update={"baseline": inference.control_effect(untested)})
+
+    @staticmethod
+    def _control_view(c: Control) -> dict:
+        w = inference.control_reliability(c)
+        return {
+            "control_id": c.id,
+            "risk_id": c.risk_id,
+            "name": c.name,
+            "untrusted_description": c.description,
+            "acts_on": c.factor,
+            "status": c.status,
+            "reduction_when_working": c.reduction_range.model_dump(),
+            "reliability": {
+                "stated": c.reliability_range.model_dump(),
+                "now": round(w.a / (w.a + w.b), 3),
+                "tests_recorded": sum(ev.observations["tests"] for ev in c.evidence),
+                "failures_recorded": sum(ev.observations["failures"] for ev in c.evidence),
+            },
+            "expected_share_removed": round(inference.control_effect(c), 3),
+            "already_in_the_estimate": c.included_in_estimate,
+        }
+
+    def record_control(
+        self,
+        principal: Principal,
+        risk_id: str,
+        rationale: str,
+        idempotency_key: str,
+        control: dict | None = None,
+        control_id: str | None = None,
+        tests: dict | None = None,
+        remove: bool = False,
+        source: dict | None = None,
+    ) -> dict:
+        """Record a control on a risk, change or remove one, or record tests of
+        one. Test results are observations and apply at once. Anything else
+        changes what the risk is believed to be and goes to its owner."""
+        source = source if isinstance(source, dict) else {}
+        if sum(x is not None for x in (control, tests)) + int(bool(remove)) != 1:
+            raise AletheiaError(
+                "invalid_input",
+                "give one of: a control to record or change, tests of a control, or remove",
+            )
+
+        def run(tx, record):
+            state = tx.state
+            risk = self._risk(state, principal, risk_id)
+            if risk.status != "active":
+                raise AletheiaError("conflict", "this risk has been retired")
+            existing = None
+            if control_id is not None:
+                existing = state.controls.get(control_id)
+                if existing is None or existing.risk_id != risk.id or existing.status != "active":
+                    raise _not_found("control on this risk")
+            elif tests is not None or remove:
+                raise AletheiaError("invalid_input", "say which control by control_id")
+
+            if tests is not None:
+                if not isinstance(tests, dict):
+                    raise AletheiaError("invalid_input", "tests are {tests, failures}")
+                inference.check_control_tests(tests)
+                ref = source.get("ref")
+                if ref and any(ev.source_ref == ref for ev in existing.evidence):
+                    raise AletheiaError(
+                        "conflict", "tests from this source are already recorded for this control"
+                    )
+                ev = Evidence(
+                    id=_new("ev"),
+                    factor="probability",
+                    observations=tests,
+                    summary=rationale,
+                    source_ref=ref,
+                    submitted_by=principal.id,
+                    job_id=principal.job_id,
+                    recorded_at=self.store.clock(),
+                )
+                after = state.model_copy(deep=True)
+                after.controls[existing.id].evidence.append(ev)
+                result = {
+                    "outcome": "applied",
+                    "reason": "Test results are observations and apply at any size.",
+                    "control": self._control_view(after.controls[existing.id]),
+                    "effect": self._effect_on(state, after, risk.scope_id),
+                }
+                record(
+                    "control_tested",
+                    {
+                        "control_id": existing.id,
+                        "risk_id": risk.id,
+                        "evidence": [ev.model_dump(mode="json")],
+                    },
+                    result,
+                )
+                return result
+
+            if remove:
+                proposed = existing.model_copy(update={"status": "removed"})
+            else:
+                proposed = self._build_control(
+                    state,
+                    risk,
+                    control,
+                    existing.id if existing else _new("ctl"),
+                    principal.id,
+                    "control",
+                    existing,
+                )
+            after = state.model_copy(deep=True)
+            after.controls[proposed.id] = proposed
+            proposal = Proposal(
+                id=_new("prop"),
+                kind="control",
+                scope_id=risk.scope_id,
+                risk_id=risk.id,
+                control=proposed.model_dump(mode="json"),
+                reason=rationale,
+                proposed_by=principal.id,
+                rationale=rationale,
+                created_at=self.store.clock(),
+            )
+            result = {
+                "outcome": "proposed",
+                "reason": "A control changes what the risk is believed to be; its owner decides.",
+                "proposal_id": proposal.id,
+                "awaiting": state.scopes[risk.scope_id].owner,
+                "control": self._control_view(proposed),
+                "effect": self._effect_on(state, after, risk.scope_id)
+                | {"note": "what it would do if the owner accepts"},
+            }
+            record("risk_proposed", {"proposal": proposal.model_dump(mode="json")}, result)
+            return result
+
+        return self._write(principal, idempotency_key, rationale, run, "record_control")
+
+    _RISK_FIELDS = (
+        "title",
+        "description",
+        "reference_class",
+        "arises_from",
+        "drivers",
+        "apportionment",
+    )
+
+    def propose_risk_change(
+        self,
+        principal: Principal,
+        risk_id: str,
+        rationale: str,
+        idempotency_key: str,
+        changes: dict | None = None,
+        retire: bool = False,
+    ) -> dict:
+        """Propose a change to a risk that is not to its estimate: its
+        description, drivers, or apportionment, or that it be retired."""
+        if bool(changes) == bool(retire):
+            raise AletheiaError("invalid_input", "give changes, or retire, one of them")
+
+        def run(tx, record):
+            state = tx.state
+            risk = self._risk(state, principal, risk_id)
+            if risk.status != "active":
+                raise AletheiaError("conflict", "this risk has been retired")
+            after = state.model_copy(deep=True)
+            if retire:
+                change: dict[str, Any] = {"retire": True}
+                after.risks[risk.id].status = "retired"
+            else:
+                if not isinstance(changes, dict) or set(changes) - set(self._RISK_FIELDS):
+                    raise AletheiaError(
+                        "invalid_input",
+                        f"changes may set {', '.join(self._RISK_FIELDS)}; estimates are "
+                        "changed with challenge_estimate, and a risk is moved with its scope",
+                    )
+                spec = _parse(RiskSpec, risk.spec.model_dump() | changes, "changes")
+                self._check_spec(state, principal, spec)
+                change = dict(changes)
+                after.risks[risk.id].spec = spec
+            proposal = Proposal(
+                id=_new("prop"),
+                kind="risk_change",
+                scope_id=risk.scope_id,
+                risk_id=risk.id,
+                change=change,
+                reason=rationale,
+                proposed_by=principal.id,
+                rationale=rationale,
+                created_at=self.store.clock(),
+            )
+            result = {
+                "outcome": "proposed",
+                "reason": "A change to a risk is decided by its owner.",
+                "proposal_id": proposal.id,
+                "awaiting": state.scopes[risk.scope_id].owner,
+                "effect": self._effect_on(state, after, risk.scope_id)
+                | {"note": "what it would do if the owner accepts"},
+            }
+            record("risk_proposed", {"proposal": proposal.model_dump(mode="json")}, result)
+            return result
+
+        return self._write(principal, idempotency_key, rationale, run, "propose_risk_change")
+
+    def _accept_register_change(self, state, proposal: Proposal, amendments, record) -> dict:
+        if amendments:
+            raise AletheiaError(
+                "invalid_input", "this proposal is accepted or rejected as it stands"
+            )
+        risk = state.risks[proposal.risk_id]
+        if risk.status != "active":
+            raise AletheiaError("conflict", "this risk has been retired")
+        after = state.model_copy(deep=True)
+        payload: dict[str, Any] = {
+            "proposal_id": proposal.id,
+            "status": "accepted",
+            "kind": proposal.kind,
+            "risk_id": risk.id,
+        }
+        if proposal.kind == "control":
+            control = Control(**proposal.control)
+            held = state.controls.get(control.id)
+            if held is not None and held.status != "active":
+                raise AletheiaError("conflict", "that control has already been removed")
+            # Tests recorded while the proposal waited are kept.
+            if held is not None:
+                control = control.model_copy(update={"evidence": held.evidence})
+            after.controls[control.id] = control
+            payload["control"] = control.model_dump(mode="json")
+        elif proposal.change.get("retire"):
+            after.risks[risk.id].status = "retired"
+            payload["retire"] = True
+        else:
+            spec = _parse(RiskSpec, risk.spec.model_dump() | proposal.change, "changes")
+            for link in spec.drivers:
+                if link.driver_id not in state.drivers:
+                    raise AletheiaError("conflict", f"driver {link.driver_id!r} no longer exists")
+            after.risks[risk.id].spec = spec
+            payload["spec"] = spec.model_dump()
+        result = {
+            "proposal_id": proposal.id,
+            "status": "accepted",
+            "risk_id": risk.id,
+            "effect": self._effect_on(state, after, risk.scope_id),
+        }
+        record("proposal_decided", payload, result)
         return result
 
     # --- integrity -----------------------------------------------------------

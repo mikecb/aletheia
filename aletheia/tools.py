@@ -44,6 +44,8 @@ ALL_TOOLS = {
     "report_loss_event",
     "get_calibration",
     "challenge_estimate",
+    "record_control",
+    "propose_risk_change",
     "get_driver",
     "submit_driver_evidence",
     "propose_decision",
@@ -350,6 +352,63 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
         evidence cannot be challenged."""
         return call(
             service.challenge_estimate, risk_id, rationale, idempotency_key, ranges, evidence_id
+        )
+
+    @server.tool()
+    def record_control(
+        risk_id: str,
+        rationale: str,
+        idempotency_key: str,
+        control: dict[str, Any] | None = None,
+        control_id: str | None = None,
+        tests: dict[str, Any] | None = None,
+        remove: bool = False,
+        source: dict[str, Any] | None = None,
+    ) -> dict:
+        """Record a control on a risk, change or remove one, or record tests
+        of one. Give exactly one of `control`, `tests`, or `remove`.
+
+        `control` is {name, factor (frequency, vulnerability or magnitude),
+        reduction (the share of the factor it removes when working, as a range
+        between 0 and 1), reliability? (the chance it works in a year, as a
+        range; defaults to 0.8-0.99), included_in_estimate? (true if it was
+        already in place when the risk was estimated, so recording it changes
+        nothing until its reliability moves; false, the default, for a new
+        control that lowers the risk), description?}. With `control_id` it
+        changes that control. A new, changed or removed control goes to the
+        risk's owner.
+
+        `tests` is {tests, failures} for the control named by `control_id`:
+        how many times it was tested and how many times it failed. Test
+        results apply at once, so a control that stops working raises the
+        risk's exposure."""
+        return call(
+            service.record_control,
+            risk_id,
+            rationale,
+            idempotency_key,
+            control,
+            control_id,
+            tests,
+            remove,
+            source,
+        )
+
+    @server.tool()
+    def propose_risk_change(
+        risk_id: str,
+        rationale: str,
+        idempotency_key: str,
+        changes: dict[str, Any] | None = None,
+        retire: bool = False,
+    ) -> dict:
+        """Propose a change to a risk other than to its estimate, for its
+        owner to decide: `changes` may set title, description, reference_class,
+        arises_from, drivers, or apportionment; or set `retire` to propose
+        that the risk no longer exists. Estimates are changed with evidence or
+        challenge_estimate."""
+        return call(
+            service.propose_risk_change, risk_id, rationale, idempotency_key, changes, retire
         )
 
     # --- the world model ---

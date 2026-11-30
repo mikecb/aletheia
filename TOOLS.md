@@ -1,6 +1,6 @@
 # Aletheia — Tool Interface
 
-Status: draft v0.7 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.8 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
 [STACK.md](STACK.md)
 
 The tool interface is how every agent, a person's or the platform's, works with
@@ -14,9 +14,9 @@ each named for a task someone actually has.
 scope, change an owner), `get_approval`, `what_if`, `list_breaches`,
 `get_breach`, `respond_to_breach`, `draft_acceptance`, `explain_change`,
 `withdraw_evidence`, `get_job`, `complete_job`, `list_jobs`,
-`report_loss_event`, `get_calibration`, `challenge_estimate`, the five
-decision tools in 2.8, and the two world-model tools in 2.9. Still to
-come: `propose_risk_change`, `record_control`, and `post_briefing`. A person
+`report_loss_event`, `get_calibration`, `challenge_estimate`,
+`record_control`, `propose_risk_change`, the five decision tools in 2.8, and
+the two world-model tools in 2.9. Still to come: `post_briefing`. A person
 confirms a reported loss with `aletheia confirm-loss <event_id>`. Two of these
 were added to the catalogue in phase 3: `withdraw_evidence` (2.4) and
 `list_jobs` (2.7). The rest arrive with
@@ -108,10 +108,10 @@ most material item comes first.
 | Tool | Tier | Purpose |
 |---|---|---|
 | `propose_risk` | Write | A new risk: description, owning scope, origin, harm class if intangible, a prior for each factor with its reference class, drivers, links. Always a proposal. |
-| `propose_risk_change` | Write | A change to a risk that is not an estimate: description, owner, apportionment, drivers, or retirement. Always a proposal. |
+| `propose_risk_change` | Write | A change to a risk that is not to its estimate: title, description, reference class, what it arises from, drivers, apportionment, or retirement. Always a proposal. |
 | `submit_evidence` | Write | Evidence bearing on one or more factors of a risk. Observed evidence is applied; judged evidence follows the autonomy tiers. See 3.1. |
 | `report_loss_event` | Write | A loss or near miss, with date, cost if known, and the risk it belongs to (or none). Held as `pending_confirmation` until a person confirms it, unless a person reported it. |
-| `record_control` | Write | A new control or a change to one: the factor it acts on, its claimed effect as a range, and its evidence. The effect is an estimate and follows the tiers. |
+| `record_control` | Write | Record a control on a risk (the factor it acts on, the share it removes when working, how reliably it works), change or remove one, or record tests of one. Test results apply at once; anything else goes to the risk's owner. |
 | `challenge_estimate` | Write | A reasoned objection to a risk's starting ranges (with better ones) or to a judgement on it (by evidence id). Opens a proposal for the owner. The evidence recorded since still counts on restated ranges. Cannot be used against observed evidence. |
 
 ### 2.4 Owner decisions
@@ -279,8 +279,8 @@ Input
 ```
 
 Change types: `add_risk`, `change_estimate`, `add_evidence`, `retire_risk`,
-`move_budget`, `move_risk`, and, once controls exist, `add_control` and
-`remove_control`.
+`add_control`, `remove_control`, `move_budget`, and `move_risk`. A decision may
+use the first, second, fourth, fifth and sixth.
 
 Output: for the named scope and each ancestor, the measures and budget state
 before and after, and the contributors whose share changed most. The result is

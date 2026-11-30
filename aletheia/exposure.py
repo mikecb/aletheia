@@ -49,7 +49,10 @@ class Trials:
         risk = self.state.risks[risk_id]
         beliefs = inference.current_beliefs(risk)
         links = risk.spec.drivers
-        key = simulation.cache_key(risk_id, beliefs, links, self.state.drivers, self.state.settings)
+        controls = self.state.controls_on(risk_id)
+        key = simulation.cache_key(
+            risk_id, beliefs, links, self.state.drivers, self.state.settings, controls
+        )
         trials = self._cache.get_trials(key) if self._cache else None
         if trials is None:
             trials = simulation.simulate_risk(
@@ -58,6 +61,7 @@ class Trials:
                 links,
                 {link.driver_id: self.driver(link.driver_id) for link in links},
                 self.state.settings,
+                controls,
             )
             if self._cache:
                 self._cache.put_trials(key, trials)

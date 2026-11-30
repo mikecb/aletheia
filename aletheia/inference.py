@@ -13,6 +13,7 @@ from .model import (
     AletheiaError,
     Beliefs,
     BetaBelief,
+    Control,
     Driver,
     Evidence,
     GammaBelief,
@@ -289,7 +290,43 @@ def apply_evidence(beliefs: Beliefs, ev: Evidence) -> Beliefs:
     """The posterior after one piece of evidence, observed or judged."""
     if ev.likelihood_ratio is not None:
         return update_ratio(beliefs, ev.factor, ev.likelihood_ratio, ev.threshold, ev.weight)
-    return update(beliefs, ev.factor, ev.observations, ev.weight, whole=ev.kind == "observed")
+    obs = ev.observations
+    if ev.scale != 1.0 and ev.factor == "frequency":
+        obs = {**obs, "years": obs["years"] * ev.scale}
+    elif ev.scale != 1.0 and ev.factor == "magnitude":
+        obs = {**obs, "costs": [c / ev.scale for c in obs["costs"]]}
+    return update(beliefs, ev.factor, obs, ev.weight, whole=ev.kind == "observed")
+
+
+def control_reliability(control: Control) -> BetaBelief:
+    """How reliably a control works: its prior updated by each test."""
+    a, b = control.reliability.a, control.reliability.b
+    for ev in control.evidence:
+        passed = ev.observations["tests"] - ev.observations["failures"]
+        a, b = a + ev.weight * passed, b + ev.weight * ev.observations["failures"]
+    return BetaBelief(a=a, b=b)
+
+
+def control_effect(control: Control) -> float:
+    """The share of its factor a control is expected to remove: its expected
+    reduction when working, times the probability it works."""
+    r, w = control.reduction, control_reliability(control)
+    return (r.a / (r.a + r.b)) * (w.a / (w.a + w.b))
+
+
+def control_multiplier(control: Control) -> float:
+    """What a control is expected to multiply its factor by. For a control
+    that was already in the estimate this is measured against its baseline."""
+    m = 1 - control_effect(control)
+    return m / (1 - control.baseline) if control.included_in_estimate else m
+
+
+def check_control_tests(obs: dict) -> None:
+    tests, failures = obs.get("tests"), obs.get("failures")
+    if set(obs) != {"tests", "failures"} or not _pos(tests) or not _nonneg(failures):
+        raise _bad("control tests are {tests > 0, failures >= 0}")
+    if failures > tests or float(tests) != int(tests) or float(failures) != int(failures):
+        raise _bad("failures is a whole number no greater than tests")
 
 
 def replay(priors: Beliefs, evidence: list[Evidence]) -> Beliefs:
