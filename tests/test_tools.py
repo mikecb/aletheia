@@ -54,6 +54,11 @@ def test_every_built_tool_is_listed_with_a_description(servers):
         "report_loss_event",
         "get_calibration",
         "challenge_estimate",
+        "propose_decision",
+        "decide_decision",
+        "get_decision",
+        "list_decisions",
+        "record_decision_outcome",
     }
     assert all(t.description and len(t.description) > 40 for t in tools)
     schema = next(t for t in tools if t.name == "submit_evidence").input_schema

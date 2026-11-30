@@ -225,6 +225,18 @@ def compute(state: RegisterState, now: datetime, past: RegisterState | None = No
             rec["judgements_scored"] += 1
             rec["judgement_log_gain"] += gain
 
+    # A decision's expected gain is a range too, and is scored the same way
+    # once the gain it actually brought has been recorded.
+    for decision in state.decisions.values():
+        if decision.expected_gain is None or decision.realised_gain is None:
+            continue
+        rec = sources.setdefault(source_of(decision.proposed_by), _blank())
+        stated = decision.expected_gain
+        rec["ranges_tested"] += 1
+        rec["ranges_hit"] += int(stated.low <= decision.realised_gain <= stated.high)
+        rec["coverage_expected"] += stated.confidence
+        rec["gains_scored"] = rec.get("gains_scored", 0) + 1
+
     for rec in sources.values():
         n = rec["judgements_scored"]
         rec["judged_weight"] = float(

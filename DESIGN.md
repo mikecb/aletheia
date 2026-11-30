@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.9 · 2026-11-30
+Status: draft v0.10 · 2026-11-30
 
 ## 1. Summary
 
@@ -576,10 +576,39 @@ agents, drivers). Two seams are kept deliberately open:
   model unchanged. Better-grounded drivers also mean better-measured
   dependence between scopes, which is the precondition for allowing
   diversification credit in budget allocation (6.2).
-- **What-if evaluation** is the join with a future **decision model**: the
-  simulation can already evaluate a hypothetical change to the register, which
-  is what a decision model needs in order to show a decision's marginal effect
-  on exposure and budget before it is taken.
+- **What-if evaluation** is the join with the **decision model** (10.5): the
+  simulation evaluates a hypothetical change to the register, which is what
+  shows a decision's marginal effect on exposure and budget before it is
+  taken.
+
+### 10.5 The decision model
+
+Endogenous risk comes from the company's own decisions, so decisions are
+recorded as such.
+
+- **A decision** belongs to one scope and lists what it does to that scope's
+  own risks: the risks it creates, retires, or changes. It may carry an
+  **expected gain** over the next 12 months, as a calibrated range.
+- **Before it is taken**, the engine shows its effect at the deciding scope and
+  at every scope above: added expected loss, added tail loss, and the state of
+  each budget before and after. Expected loss adds straight up the tree; the
+  added tail shrinks on the way up, by diversification, so the same decision
+  costs the company less tail than it costs the team.
+- **Gain and risk are shown side by side and never netted.** Budgets remain
+  limits on loss. Whether the gain is worth the risk is the owner's judgement,
+  made with both numbers in front of them.
+- **The engine warns; it does not block.** A decision that would strain a
+  budget says so, the owner may still take it, and any breach then runs its
+  usual course. An owner above is told only when their own scope's state would
+  change.
+- **Taking it** is the scope owner's act. It is evaluated afresh at that
+  moment, since the register may have moved, and both evaluations are kept: what
+  was expected when it was proposed and when it was taken.
+- **Afterwards** the decision shows the losses on the risks it created and the
+  gain it actually brought. The gain estimate is scored like any other range
+  and counts toward its source's calibration.
+- A taken decision is attributed by name when exposure changes are explained,
+  and prompts a discovery agent to look for the risks nobody listed.
 
 ## 11. Phasing
 
@@ -593,7 +622,8 @@ agents, drivers). Two seams are kept deliberately open:
    runner; the briefing agent and the production runners are still to come.* The pilot domain is cyber and
    technology, since FAIR practice and loss data are most mature there.
 4. **Calibration.** Loss events, scoring, source weights. *Built.*
-5. **Breadth.** Further domains; decision and world models.
+5. **Breadth.** Further domains; decision and world models. *The decision
+   model is built.*
 
 ## 12. Decisions taken
 

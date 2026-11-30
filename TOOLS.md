@@ -1,6 +1,6 @@
 # Aletheia — Tool Interface
 
-Status: draft v0.5 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.6 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
 [STACK.md](STACK.md)
 
 The tool interface is how every agent, a person's or the platform's, works with
@@ -14,7 +14,8 @@ each named for a task someone actually has.
 scope, change an owner), `get_approval`, `what_if`, `list_breaches`,
 `get_breach`, `respond_to_breach`, `draft_acceptance`, `explain_change`,
 `withdraw_evidence`, `get_job`, `complete_job`, `list_jobs`,
-`report_loss_event`, `get_calibration`, and `challenge_estimate`. Still to
+`report_loss_event`, `get_calibration`, `challenge_estimate`, and the five
+decision tools in 2.8. Still to
 come: `propose_risk_change`, `record_control`, and `post_briefing`. A person
 confirms a reported loss with `aletheia confirm-loss <event_id>`. Two of these
 were added to the catalogue in phase 3: `withdraw_evidence` (2.4) and
@@ -149,6 +150,18 @@ view after signing in.
 | `complete_job` | Job | Closes the job with a summary, what was examined, what was found, and stated confidence. Required even when nothing was proposed. |
 | `post_briefing` | Job | Sends an explanation or notification to a named person through their configured channel, with links to the items concerned. |
 | `list_jobs` | Read | Platform agent runs: role, scope, status, the agent's report, and the ledger entries written under each. For the risk function and audit. |
+
+### 2.8 Decisions
+
+Added with the decision model (DESIGN 10.5).
+
+| Tool | Tier | Purpose |
+|---|---|---|
+| `propose_decision` | Write | Record a decision a scope is considering: what it does to the scope's own risks (add, retire, change an estimate) and, optionally, its expected gain as a range. Returns its effect at that scope and every scope above, with warnings where a budget would be strained. |
+| `decide_decision` | Decide | The scope's owner takes or declines it. Taking it applies the changes and records the effect expected at that moment. Not blocked by a budget. |
+| `get_decision` | Read | What it changes, its expected gain, the effect expected when proposed and when taken, and since then the losses on its risks and the gain it brought. |
+| `list_decisions` | Read | Decisions in the caller's scopes, newest first. |
+| `record_decision_outcome` | Decide | The owner records the gain a decision actually brought. Scored against the expected gain at the next calibration. |
 
 A platform agent makes its changes with the write tools above, under a service
 identity tied to its job. Every such call is validated and routed by the same

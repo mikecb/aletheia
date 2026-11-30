@@ -20,6 +20,7 @@ from .model import (
     HARM_CLASSES,
     AletheiaError,
     Budget,
+    Decision,
     Draft,
     Driver,
     Entry,
@@ -29,6 +30,7 @@ from .model import (
     LossEvent,
     Principal,
     Proposal,
+    Range,
     Risk,
     RiskSpec,
     Scope,
@@ -363,6 +365,29 @@ class Service:
                         "since": draft.created_at.isoformat(),
                     }
                 )
+        for d in state.decisions.values():
+            if d.status != "proposed":
+                continue
+            base = {
+                "decision_id": d.id,
+                "scope_id": d.scope_id,
+                "untrusted_title": d.title,
+                "proposed_by": d.proposed_by,
+                "since": d.created_at.isoformat(),
+            }
+            if d.scope_id in mine:
+                items.append({"type": "decide_decision", **base})
+                continue
+            # An owner above is told when a decision below would move their own
+            # scope's state against its budget.
+            moved = [
+                row["name"]
+                for row in d.evaluation_when_proposed
+                if row["scope_id"] in mine
+                and row["before"]["budget_state"] != row["after"]["budget_state"]
+            ]
+            if moved:
+                items.append({"type": "decision_to_note", "would_change": moved, **base})
         for event in state.losses.values():
             if event.status == "pending" and self._may_decide_loss(
                 state, principal, event.scope_id
@@ -1844,6 +1869,9 @@ class Service:
                 cause, what = "new_information", "evidence recorded"
             elif entry.type == "driver_set":
                 cause, what = "outside_changes", f"driver revised: {p['driver']['name']}"
+            elif entry.type == "decision_decided" and p.get("status") == "taken":
+                cause = "decisions"
+                what = f"decision taken: {state.decisions[p['decision_id']].title}"
             elif entry.type == "quiet_period_applied":
                 cause, what = "new_information", "time passed without a loss"
             elif entry.type in ("loss_reported", "loss_decided") and p.get("evidence"):
@@ -2000,7 +2028,7 @@ class Service:
         if kind == "add_risk":
             spec = _parse(RiskSpec, change["risk"], f"change {i}")
             self._check_spec(after, principal, spec)
-            rid = f"hypothetical_{i}"
+            rid = change.get("risk_id") or f"hypothetical_{i}"
             after.risks[rid] = Risk(
                 id=rid,
                 spec=spec,
@@ -2299,6 +2327,18 @@ class Service:
             "question": job.question,
             "scope": {"scope_id": scope.id, "name": scope.name},
             "risks": risks,
+            "decisions": [
+                {
+                    "decision_id": d.id,
+                    "untrusted_title": d.title,
+                    "untrusted_description": d.description,
+                    "risks_it_listed": [
+                        state.risks[rid].spec.title for rid in d.risk_ids if rid in state.risks
+                    ],
+                }
+                for did in job.decision_ids
+                if (d := state.decisions.get(did)) is not None
+            ],
             "loss_events": [
                 self._loss_view(state, state.losses[eid])
                 for eid in job.loss_event_ids
@@ -2778,6 +2818,387 @@ class Service:
         }
         record("proposal_decided", payload, result)
         return result
+
+    # --- decisions -----------------------------------------------------------
+
+    _DECISION_CHANGES = ("add_risk", "retire_risk", "change_estimate")
+
+    def _decision_effects(
+        self, state: RegisterState, principal: Principal, scope: Scope, changes
+    ) -> tuple[RegisterState, list[dict]]:
+        """The register as it would be if the decision were taken, and its
+        effect on the deciding scope and every scope above it."""
+        if not changes or not isinstance(changes, list):
+            raise AletheiaError("invalid_input", "a decision lists at least one change")
+        after = copy.deepcopy(state)
+        for i, change in enumerate(changes):
+            kind = change.get("type") if isinstance(change, dict) else None
+            if kind not in self._DECISION_CHANGES:
+                raise AletheiaError(
+                    "invalid_input",
+                    f"change {i}: type is one of {', '.join(self._DECISION_CHANGES)}",
+                )
+            try:
+                target = (
+                    change["risk"].get("scope_id")
+                    if kind == "add_risk"
+                    else self._risk(after, principal, change["risk_id"]).scope_id
+                )
+            except (KeyError, AttributeError):
+                raise AletheiaError("invalid_input", f"change {i} is incomplete") from None
+            if target != scope.id:
+                raise AletheiaError(
+                    "invalid_input",
+                    f"change {i}: a decision changes risks its own scope owns ({scope.name})",
+                )
+            try:
+                self._apply_hypothetical(after, principal, change, i)
+            except KeyError as e:
+                raise AletheiaError(
+                    "invalid_input", f"change {i}: missing field {e.args[0]!r}"
+                ) from None
+        t0 = exp.Trials(state, self.store)
+        t1 = exp.Trials(after, _ReadThrough(self.store))
+        rows = [
+            {
+                "scope_id": sid,
+                "name": state.scopes[sid].name,
+                "before": self._scope_view(state, t0, sid),
+                "after": self._scope_view(after, t1, sid),
+            }
+            for sid in [scope.id, *state.ancestors(scope.id)]
+        ]
+        return after, rows
+
+    @staticmethod
+    def _prepared(changes: list, scope: Scope, title: str) -> list[dict]:
+        """A decision's changes as they will be recorded. A risk it creates
+        belongs to the deciding scope and arises from the decision unless it
+        says otherwise, and is given its id now, so that the effect predicted
+        when the decision is proposed is the effect it has when taken."""
+        out = []
+        for change in changes:
+            if isinstance(change, dict) and change.get("type") == "add_risk":
+                risk = dict(change.get("risk") or {})
+                risk.setdefault("scope_id", scope.id)
+                if risk.setdefault("origin", "endogenous") == "endogenous":
+                    risk.setdefault("arises_from", f"decision: {title}")
+                change = {**change, "risk": risk, "risk_id": _new("risk")}
+            out.append(change)
+        return out
+
+    def _evaluation_view(
+        self, state: RegisterState, principal: Principal, rows: list[dict]
+    ) -> list:
+        out = []
+        for row in rows:
+            if not self._can_see(state, principal, row["scope_id"]):
+                continue
+            b, a = row["before"], row["after"]
+            out.append(
+                {
+                    "scope_id": row["scope_id"],
+                    "name": row["name"],
+                    "added_expected_loss": _money(int(a["eal"]) - int(b["eal"])),
+                    "added_tail_loss": _money(int(a["tail"]) - int(b["tail"])),
+                    "eal": {"before": b["eal"], "after": a["eal"]},
+                    "tail": {"before": b["tail"], "after": a["tail"]},
+                    "budget_state": {"before": b["budget_state"], "after": a["budget_state"]},
+                    "limits_after": a["limits"],
+                }
+            )
+        return out
+
+    @staticmethod
+    def _gain_view(gain: Range | None) -> dict | None:
+        if gain is None:
+            return None
+        return {
+            "low": _money(gain.low),
+            "high": _money(gain.high),
+            "most_likely": _money(gain.most_likely) if gain.most_likely is not None else None,
+            "confidence": gain.confidence,
+        }
+
+    @staticmethod
+    def _warnings(rows: list[dict]) -> list[str]:
+        out = []
+        for row in rows:
+            was, now = row["before"]["budget_state"], row["after"]["budget_state"]
+            if was != now and now in ("warning", "breached"):
+                out.append(f"would move {row['name']} from {was} to {now}")
+            elif now == "breached":
+                out.append(f"{row['name']} is already over budget and this adds to it")
+        return out
+
+    def propose_decision(
+        self,
+        principal: Principal,
+        scope_id: str,
+        title: str,
+        changes: list[dict],
+        rationale: str,
+        idempotency_key: str,
+        description: str = "",
+        expected_gain: dict | None = None,
+    ) -> dict:
+        if not title or not title.strip():
+            raise AletheiaError("invalid_input", "a decision needs a title")
+        gain = _parse(Range, expected_gain, "expected_gain") if expected_gain is not None else None
+
+        def run(tx, record):
+            state = tx.state
+            scope = self._scope(state, principal, scope_id)
+            listed = self._prepared(
+                changes if isinstance(changes, list) else [], scope, title.strip()
+            )
+            _, rows = self._decision_effects(state, principal, scope, listed)
+            decision = Decision(
+                id=_new("dec"),
+                scope_id=scope.id,
+                title=title.strip(),
+                description=description or "",
+                changes=listed,
+                expected_gain=gain,
+                proposed_by=principal.id,
+                created_at=self.store.clock(),
+                evaluation_when_proposed=rows,
+            )
+            result = {
+                "decision_id": decision.id,
+                "status": "proposed",
+                "awaiting": scope.owner,
+                "expected_gain": self._gain_view(gain),
+                "effect": self._evaluation_view(state, principal, rows),
+                "warnings": self._warnings(rows),
+            }
+            record("decision_proposed", {"decision": decision.model_dump(mode="json")}, result)
+            return result
+
+        return self._write(principal, idempotency_key, rationale, run)
+
+    def _decision(self, state: RegisterState, principal: Principal, decision_id: str) -> Decision:
+        d = state.decisions.get(decision_id) if isinstance(decision_id, str) else None
+        if d is None or not self._can_see(state, principal, d.scope_id):
+            raise _not_found("decision")
+        return d
+
+    def decide_decision(
+        self,
+        principal: Principal,
+        decision_id: str,
+        decision: str,
+        rationale: str,
+        idempotency_key: str,
+    ) -> dict:
+        """The owner takes or declines a proposed decision. Taking it applies
+        its changes to the register. The engine warns; it does not block."""
+        if decision not in ("take", "decline"):
+            raise AletheiaError("invalid_input", "decision is take or decline")
+
+        def run(tx, record):
+            state = tx.state
+            d = self._decision(state, principal, decision_id)
+            scope = state.scopes[d.scope_id]
+            self._require_owner(scope, principal, "take or decline this decision")
+            if d.status != "proposed":
+                raise AletheiaError("conflict", f"this decision was already {d.status}")
+            if decision == "decline":
+                result = {"decision_id": d.id, "status": "declined"}
+                record("decision_decided", {"decision_id": d.id, "status": "declined"}, result)
+                return result
+            try:
+                # Evaluated afresh: the register may have moved since it was proposed.
+                _, rows = self._decision_effects(state, principal, scope, d.changes)
+            except AletheiaError as e:
+                raise AletheiaError(
+                    "conflict",
+                    f"the register has changed since this was proposed: {e.message}",
+                ) from None
+            now = self.store.clock()
+            factor = calibration.range_factor(
+                state.calibration, calibration.source_of(d.proposed_by)
+            )
+            risks, retired, restated = [], [], []
+            for change in d.changes:
+                if change["type"] == "add_risk":
+                    spec = _parse(RiskSpec, change["risk"], "risk")
+                    risks.append(
+                        Risk(
+                            id=change["risk_id"],
+                            spec=spec,
+                            priors=inference.priors_from_spec(spec, state.settings, factor),
+                            created_at=now,
+                            estimated_by=d.proposed_by,
+                            estimated_at=now,
+                            decision_id=d.id,
+                        )
+                    )
+                elif change["type"] == "retire_risk":
+                    retired.append(change["risk_id"])
+                else:
+                    risk = state.risks[change["risk_id"]]
+                    fields = {
+                        f: change[f]
+                        for f in ("frequency", "vulnerability", "magnitude")
+                        if f in change
+                    }
+                    spec = _parse(RiskSpec, risk.spec.model_dump() | fields, "ranges")
+                    fresh = inference.priors_from_spec(spec, state.settings, factor)
+                    priors = risk.priors.model_copy(update={f: getattr(fresh, f) for f in fields})
+                    restated.append(
+                        {
+                            "risk_id": risk.id,
+                            "spec": spec.model_dump(),
+                            "priors": priors.model_dump(),
+                        }
+                    )
+            result = {
+                "decision_id": d.id,
+                "status": "taken",
+                "risks_created": [r.id for r in risks],
+                "risks_retired": retired,
+                "estimates_restated": [r["risk_id"] for r in restated],
+                "effect": self._evaluation_view(state, principal, rows),
+                "warnings": self._warnings(rows),
+            }
+            record(
+                "decision_decided",
+                {
+                    "decision_id": d.id,
+                    "status": "taken",
+                    "evaluation": rows,
+                    "risks": [r.model_dump(mode="json") for r in risks],
+                    "retired": retired,
+                    "restated": restated,
+                },
+                result,
+            )
+            # A decision is a prompt to look for the risks nobody listed.
+            self._create_job(
+                tx,
+                role="discovery",
+                scope_id=d.scope_id,
+                decision_ids=[d.id],
+                reason="a decision was taken",
+                question="This decision has been taken. Does it create risks that are "
+                "not in the register? Where it does, propose them.",
+            )
+            return result
+
+        return self._write(principal, idempotency_key, rationale, run)
+
+    def record_decision_outcome(
+        self,
+        principal: Principal,
+        decision_id: str,
+        realised_gain: float,
+        rationale: str,
+        idempotency_key: str,
+        notes: str = "",
+    ) -> dict:
+        """What a decision actually gained. Scored against its expected gain
+        the next time sources are calibrated."""
+        if not isinstance(realised_gain, (int, float)) or isinstance(realised_gain, bool):
+            raise AletheiaError("invalid_input", "realised_gain is an amount")
+
+        def run(tx, record):
+            state = tx.state
+            d = self._decision(state, principal, decision_id)
+            self._require_owner(state.scopes[d.scope_id], principal, "record its outcome")
+            if d.status != "taken":
+                raise AletheiaError("conflict", "only a decision that was taken has an outcome")
+            result = {"decision_id": d.id, "realised_gain": _money(realised_gain)}
+            record(
+                "decision_outcome_recorded",
+                {"decision_id": d.id, "realised_gain": float(realised_gain), "notes": notes or ""},
+                result,
+            )
+            return result
+
+        return self._write(principal, idempotency_key, rationale, run)
+
+    def _decision_summary(self, d: Decision) -> dict:
+        return {
+            "decision_id": d.id,
+            "scope_id": d.scope_id,
+            "untrusted_title": d.title,
+            "status": d.status,
+            "proposed_by": d.proposed_by,
+            "decided_by": d.decided_by,
+            "created_at": d.created_at.isoformat(),
+            "decided_at": d.decided_at.isoformat() if d.decided_at else None,
+        }
+
+    def list_decisions(
+        self, principal: Principal, scope_id: str | None = None, status: str | None = None
+    ) -> dict:
+        state = self.store.read()
+        inside = None
+        if scope_id is not None:
+            inside = state.subtree(self._scope(state, principal, scope_id).id)
+        rows = [
+            self._decision_summary(d)
+            for d in sorted(state.decisions.values(), key=lambda d: d.created_at, reverse=True)
+            if (status is None or d.status == status)
+            and (inside is None or d.scope_id in inside)
+            and self._can_see(state, principal, d.scope_id)
+        ]
+        return {"decisions": rows}
+
+    def get_decision(self, principal: Principal, decision_id: str) -> dict:
+        """A decision, what it was expected to do when proposed and when
+        taken, and what has happened since."""
+        state = self.store.read()
+        d = self._decision(state, principal, decision_id)
+        out = self._decision_summary(d) | {
+            "untrusted_description": d.description,
+            "changes": d.changes,
+            "expected_gain": self._gain_view(d.expected_gain),
+            "expected_when_proposed": self._evaluation_view(
+                state, principal, d.evaluation_when_proposed
+            ),
+            "expected_when_taken": self._evaluation_view(state, principal, d.evaluation_when_taken),
+        }
+        if d.status == "proposed":
+            scope = state.scopes[d.scope_id]
+            try:
+                _, rows = self._decision_effects(state, principal, scope, d.changes)
+                out["if_taken_now"] = self._evaluation_view(state, principal, rows)
+                out["warnings"] = self._warnings(rows)
+            except AletheiaError as e:
+                out["no_longer_applies"] = e.message
+        if d.status == "taken":
+            trials = exp.Trials(state, self.store)
+            losses = [
+                e
+                for e in state.losses.values()
+                if e.status == "confirmed" and e.kind == "loss" and e.risk_id in d.risk_ids
+            ]
+            out["since_taken"] = {
+                "risks": [
+                    self._risk_summary(state.risks[rid])
+                    | {
+                        "eal": _money(trials.risk(rid).loss.mean())
+                        if trials.risk(rid).loss is not None
+                        else None
+                    }
+                    for rid in d.risk_ids
+                    if state.risks[rid].status == "active"
+                ],
+                "losses_on_its_risks": {
+                    "count": len(losses),
+                    "total": _money(sum(e.cost or 0.0 for e in losses)),
+                },
+                "realised_gain": _money(d.realised_gain) if d.realised_gain is not None else None,
+                "gain_was_within_the_expected_range": (
+                    d.expected_gain.low <= d.realised_gain <= d.expected_gain.high
+                    if d.expected_gain is not None and d.realised_gain is not None
+                    else None
+                ),
+                "untrusted_outcome_notes": d.outcome_notes,
+            }
+        return out
 
     # --- integrity -----------------------------------------------------------
 
