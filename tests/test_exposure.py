@@ -8,7 +8,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from aletheia import exposure as exp
-from aletheia import inference
+from aletheia import inference, simulation
 from aletheia.model import (
     Budget,
     Driver,
@@ -173,16 +173,32 @@ def test_if_every_child_is_within_budget_so_is_the_parent(state, slack):
 def test_changing_one_risk_changes_no_other_risks_trials(state):
     if len(state.risks) < 2:
         return
+
+    def keys():
+        return {
+            rid: simulation.cache_key(
+                rid, inference.current_beliefs(r), r.spec.drivers, state.drivers, state.settings
+            )
+            for rid, r in state.risks.items()
+        }
+
     before = {rid: exp.Trials(state).risk(rid) for rid in state.risks}
+    keys_before = keys()
     victim = sorted(state.risks)[0]
     state.risks[victim].priors = inference.update(
         state.risks[victim].priors, "frequency", {"events": 7, "years": 1}
     )
+    # The changed risk is re-simulated (a small change to a rare risk may
+    # leave its sampled years the same, so check its identity, not its draws)...
+    assert keys()[victim] != keys_before[victim]
+    # ...and no other risk is touched at all.
     after = exp.Trials(state)
-    assert not np.array_equal(after.risk(victim).events, before[victim].events)
     for rid in state.risks:
         if rid != victim:
+            assert keys()[rid] == keys_before[rid]
             assert np.array_equal(after.risk(rid).events, before[rid].events)
+            if before[rid].loss is not None:
+                assert np.array_equal(after.risk(rid).loss, before[rid].loss)
 
 
 def test_over_allocation_is_reported():
