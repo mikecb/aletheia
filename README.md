@@ -56,8 +56,9 @@ Phases 1 to 4 are built.
 - **Three agent runners:** Claude Code (testing), the Claude API, and Claude
   Managed Agents. The last two are untested against the live API.
 
-Not built yet: sign-in through the company identity provider, and the web
-view. Until the web view exists, a
+- **Sign-in and the web view:** the tool interface over HTTP for anyone signed
+  in through the company's OpenID Connect provider, and a small web view for
+  reading your scopes and committing in person. Until the web view exists, a
 person commits human-only actions from the command line.
 
 ## Run it
@@ -101,6 +102,29 @@ default (a Slack incoming-webhook URL works as it is), and optionally
 URL. `uv run aletheia notifications --as alice` shows what you have been told.
 
 `uv run aletheia verify` checks the register against a replay of the ledger.
+
+## Sign-in, the HTTP tool interface, and the web view
+
+The commands above use a local connection where you say who the agent acts
+for. For a shared deployment, people sign in through your identity provider:
+
+```sh
+export ALETHEIA_OIDC_ISSUER=https://your-idp.example.com     # any OpenID Connect provider
+export ALETHEIA_OIDC_AUDIENCE=aletheia                       # what agents' tokens are issued for
+export ALETHEIA_MCP_URL=https://risk.example.com/mcp         # where the tool interface is published
+uv run aletheia serve --http --host 0.0.0.0 --port 8000
+
+export ALETHEIA_OIDC_CLIENT_ID=... ALETHEIA_OIDC_CLIENT_SECRET=...   # the web view's registration
+export ALETHEIA_PUBLIC_URL=https://risk.example.com          # redirect URI is <this>/callback
+export ALETHEIA_SESSION_SECRET=$(openssl rand -hex 32)
+uv run aletheia web --host 0.0.0.0 --port 8080
+```
+
+The person is identified by the token's `email` claim (set
+`ALETHEIA_OIDC_PRINCIPAL_CLAIM` to use another), which must match the names
+used as scope owners. Put both behind TLS. The web view is where budgets, scope
+changes, acceptances and reported losses are committed in person; the
+`approve` and `confirm-loss` commands remain for local use.
 
 ## Losses and calibration
 

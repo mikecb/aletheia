@@ -1682,6 +1682,63 @@ class Service:
             "untrusted_rationale": draft.rationale,
         }
 
+    def preview_draft(self, principal: Principal, draft_id: str) -> dict:
+        """Exactly what committing a draft would do now, for the person who
+        is about to commit it. Records nothing."""
+        state = self.store.read()
+        draft = state.drafts.get(draft_id) if isinstance(draft_id, str) else None
+        if draft is None or draft.approver != principal.id:
+            raise _not_found("draft awaiting you")
+        out: dict[str, Any] = {
+            "draft_id": draft.id,
+            "kind": draft.kind,
+            "status": draft.status,
+            "drafted_by": draft.drafted_by,
+            "untrusted_rationale": draft.rationale,
+            "created_at": draft.created_at.isoformat(),
+            "would_do": None,
+            "cannot_be_committed": None,
+        }
+        if draft.status != "waiting":
+            return out
+        names = {s.id: s.name for s in state.scopes.values()}
+        try:
+            if draft.kind == "acceptance":
+                change = self._acceptance_effects(state, draft.payload, principal.id)
+                breach = state.breaches[change["breach_id"]]
+                accepted = change["patch"]["acceptance"]
+                out["would_do"] = {
+                    "accept": f"{names[breach.scope_id]}: excess over its {breach.limit} limit",
+                    "up_to": self._fmt(breach.limit, accepted["level"]),
+                    "until": accepted["expires_at"],
+                    "conditions": accepted["conditions"],
+                }
+            elif draft.kind == "budget_allocation":
+                out["would_do"] = {
+                    "budgets": [
+                        self._budget_view(b) | {"scope": names[b.scope_id]}
+                        for b in self._budget_effects(state, draft.payload)
+                    ]
+                }
+            else:
+                effects = self._scope_effects(state, draft.payload)
+                out["would_do"] = {
+                    "action": draft.payload["action"],
+                    "scopes": effects.get("scopes", []),
+                    "scopes_removed": [names.get(x, x) for x in effects.get("scopes_removed", [])],
+                    "risks_moving": [
+                        {"risk": state.risks[m["risk_id"]].spec.title, "to": names[m["to"]]}
+                        for m in effects.get("risk_moves", [])
+                    ],
+                    "budgets": [
+                        self._budget_view(Budget(**b)) | {"scope": names.get(b["scope_id"], "")}
+                        for b in effects.get("budgets", [])
+                    ],
+                }
+        except AletheiaError as e:
+            out["cannot_be_committed"] = e.message
+        return out
+
     def commit_draft(self, principal: Principal, draft_id: str, decision: str = "commit") -> dict:
         """A person commits or declines a prepared action. Never an agent."""
         self._require_human(principal, "commit this")

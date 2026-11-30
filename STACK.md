@@ -1,6 +1,6 @@
 # Aletheia — Stack
 
-Status: draft v0.5 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.6 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
 [TOOLS.md](TOOLS.md)
 
 ## 1. Decisions
@@ -253,6 +253,22 @@ to the tool interface with that person's token.
 - In local testing the server also accepts a stdio connection with a principal
   set in configuration.
 
+As built:
+
+- **Any OpenID Connect provider.** Aletheia is configured with the provider's
+  issuer and discovers the rest. A token must be signed by a key the provider
+  publishes, with an asymmetric method, for this service, and unexpired. One
+  claim (email by default, and then only if verified) names the person; it
+  must match the names used as scope owners.
+- **The tool interface over HTTP** (`aletheia serve --http`) takes a bearer
+  token on every request and makes each call as whoever the token names. It
+  answers only to its published hostname and to the local machine.
+- **A token an agent carries is never a person's own sign-in.** Only the web
+  view, after a person has signed in themselves, can commit a human-only
+  action.
+- Platform agents do not use this path: their jobs run in the worker under an
+  identity tied to the job.
+
 ## 9. Web view
 
 Server-rendered pages from the same process, with two jobs:
@@ -264,6 +280,15 @@ Server-rendered pages from the same process, with two jobs:
    and records the person's decision in the ledger.
 
 Agents link to these pages rather than reproducing them.
+
+As built (`aletheia web`): people sign in through the identity provider with
+the authorization-code flow. The session is a signed cookie that lasts eight
+hours. A commit needs a sign-in no more than 15 minutes old; an older session
+is sent back to the provider and asked to sign in again. Each approval shows
+the effects recomputed at that moment, or says why it can no longer be
+committed. Reported losses are confirmed here too. Pages show text written by
+others as text, never as markup, and carry a restrictive content security
+policy.
 
 ## 10. Deployment and operations
 
