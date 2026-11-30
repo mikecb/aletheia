@@ -166,6 +166,43 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
             service.decide_proposal, proposal_id, decision, rationale, idempotency_key, amendments
         )
 
+    @server.tool()
+    def list_breaches(scope_id: str | None = None, include_closed: bool = False) -> dict:
+        """Breaches in your scopes (or one scope and everything beneath it):
+        which limit, status, who must act now, and by when."""
+        return call(service.list_breaches, scope_id, include_closed)
+
+    @server.tool()
+    def get_breach(breach_id: str) -> dict:
+        """One breach: the limit and the excess, what moved the scope before
+        it went over, the response so far, and its escalation history."""
+        return call(service.get_breach, breach_id)
+
+    @server.tool()
+    def respond_to_breach(
+        breach_id: str,
+        response: Literal["treat", "transfer", "avoid", "request_budget", "request_acceptance"],
+        rationale: str,
+        idempotency_key: str,
+        plan: dict[str, Any] | None = None,
+    ) -> dict:
+        """The scope owner's response to a breach. treat, transfer and avoid
+        need a plan {actions: [...], complete_by: date, expected_effect?}; the
+        breach escalates if still over after that date. request_budget and
+        request_acceptance go to the owner above (for an intangible limit,
+        acceptance goes to the company's owner). An owner cannot accept their
+        own breach."""
+        return call(
+            service.respond_to_breach, breach_id, response, rationale, idempotency_key, plan
+        )
+
+    @server.tool()
+    def explain_change(scope_id: str, since: str, until: str | None = None) -> dict:
+        """Why a scope's expected and tail loss moved between two times, split
+        into the company's own decisions, changes in the outside world, and
+        new information about existing risks, with the risks responsible."""
+        return call(service.explain_change, scope_id, since, until)
+
     # --- human-only actions ---
 
     @server.tool()
@@ -217,6 +254,30 @@ def build_server(service: Service, principal: Principal) -> MCPServer:
             scope_id,
             name,
             owner,
+        )
+
+    @server.tool()
+    def draft_acceptance(
+        breach_id: str,
+        expires_at: str,
+        rationale: str,
+        idempotency_key: str,
+        level: float | None = None,
+        conditions: str | None = None,
+    ) -> dict:
+        """Prepare an acceptance of a breach's excess for a fixed term, for
+        the owner above the breached scope to commit in person (the company's
+        owner for an intangible limit). `level` is how high the measure is
+        accepted up to; it defaults to where it stands now. If the term ends
+        or the level is exceeded, the breach reopens."""
+        return call(
+            service.draft_acceptance,
+            breach_id,
+            expires_at,
+            rationale,
+            idempotency_key,
+            level,
+            conditions,
         )
 
     @server.tool()

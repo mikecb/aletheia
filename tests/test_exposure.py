@@ -221,3 +221,7 @@ def test_states_against_a_limit():
     assert exp.limit_state(100.01, 100, s) == "breached"
     assert exp.limit_state(0, 0, s) == "within"
     assert exp.limit_state(0.001, 0, s) == "breached"
+    # Rounding in the last digits of a large sum is not a breach.
+    assert exp.limit_state(1055154.0935006947, 1055154.0935006945, s) == "warning"
+    assert exp.limit_state(1055154.10, 1055154.09, s) == "breached"
+    assert not exp.exceeds(11083915.512521338, 11083915.512521334)

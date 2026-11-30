@@ -1,17 +1,18 @@
 # Aletheia — Tool Interface
 
-Status: draft v0.2 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.3 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
 [STACK.md](STACK.md)
 
 The tool interface is how every agent, a person's or the platform's, works with
 Aletheia. It is served over the Model Context Protocol. There are 28 tools,
 each named for a task someone actually has.
 
-**Built so far (phase 1):** `whoami`, `list_my_actions`, `get_scope`,
+**Built so far (phases 1 and 2):** `whoami`, `list_my_actions`, `get_scope`,
 `list_risks`, `get_risk`, `get_estimate_history`, `search_register`,
 `list_drivers`, `propose_risk`, `submit_evidence` (observed evidence only),
 `decide_proposal`, `draft_budget_allocation`, `draft_scope_change` (add a
-scope, change an owner), `get_approval`, and `what_if`. The rest arrive with
+scope, change an owner), `get_approval`, `what_if`, `list_breaches`,
+`get_breach`, `respond_to_breach`, `draft_acceptance`, and `explain_change`. The rest arrive with
 the phases they belong to. Until the web view exists, a person commits a draft
 with `aletheia approve <draft_id>`.
 

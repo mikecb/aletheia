@@ -221,12 +221,46 @@ class Proposal(Model):
     created_at: datetime
 
 
+class Acceptance(Model):
+    """A decision from the level above to tolerate an excess for a fixed term."""
+
+    level: float  # the measure is accepted up to this value
+    expires_at: datetime
+    accepted_by: str
+    conditions: str = ""
+
+
+class Breach(Model):
+    """A scope over one of its limits. `limit` names which: eal, tail,
+    intangible:<harm class>, or single_risk:<risk id>."""
+
+    id: str
+    scope_id: str
+    limit: str
+    status: Literal["open", "remediating", "requested", "accepted", "closed"] = "open"
+    opened_at: datetime
+    measure_at_open: float
+    limit_at_open: float
+    limit_value: float  # the limit when last evaluated, to notice budget changes
+    holder: str  # who must act now
+    level: int = 0  # how many levels above the owner it has been escalated
+    deadline: datetime | None = None
+    informed: list[str] = []
+    response: dict[str, Any] | None = None
+    plan_due: datetime | None = None
+    request: dict[str, Any] | None = None
+    acceptance: Acceptance | None = None
+    under_since: datetime | None = None
+    closed_at: datetime | None = None
+    history: list[dict[str, Any]] = []
+
+
 class Draft(Model):
     """A prepared human-only action. It takes effect only when the approver,
     a person, commits it."""
 
     id: str
-    kind: Literal["budget_allocation", "scope_change"]
+    kind: Literal["budget_allocation", "scope_change", "acceptance"]
     payload: dict[str, Any]
     drafted_by: str
     approver: str
@@ -244,6 +278,11 @@ class Settings(Model):
     warning_level: float = 0.8
     # Pseudo-observations a magnitude range is worth against later evidence.
     magnitude_prior_weight: float = 4.0
+    # A money limit must stay over (or back under) this long before a breach
+    # opens (or closes). Intangible limits take effect at once.
+    confirmation_days: float = 3.0
+    response_business_days: int = 10
+    intangible_response_business_days: int = 2
 
 
 class Principal(Model):
@@ -266,6 +305,10 @@ EntryType = Literal[
     "draft_created",
     "draft_committed",
     "draft_declined",
+    "breach_observed",
+    "breach_observation_cleared",
+    "breach_opened",
+    "breach_changed",
 ]
 
 

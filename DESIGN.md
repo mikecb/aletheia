@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.6 · 2026-11-30
+Status: draft v0.7 · 2026-11-30
 
 ## 1. Summary
 
@@ -324,9 +324,13 @@ parent's owner. An owner can always reallocate among their own children.
 | Warning | at or above 80% of a limit | owner informed |
 | Breached | above 100% | response required, escalation clock starts |
 
-A change of state on a money limit must persist for 3 days before it takes
-effect, so that sampling noise and minor estimate churn do not make budgets
-flap. A breach of an intangible limit takes effect immediately.
+The state shown for a scope is always the current comparison of measure and
+limit. A *breach record*, which is what starts the response clock, is more
+deliberate: a money limit must stay exceeded for 3 days before a breach opens,
+and exposure must stay back within it for 3 days before the breach closes, so
+that sampling noise and minor estimate churn do not make breaches flap. A
+breach of an intangible limit opens and closes immediately. A decision is not
+noise: when a limit is raised above the measure, the breach closes at once.
 
 ### 6.4 Re-organisation
 
@@ -376,7 +380,16 @@ Escalation to the parent owner happens when:
 - a remediation plan misses its date, or
 - a single risk exceeds the single-risk limit.
 
-Escalation then repeats at each level. Separately, a breach low in the tree
+Escalation then repeats at each level: whoever it reaches has the same
+response deadline, and if they do nothing it goes to the level above them.
+
+The company scope has nobody above it. An excess there cannot be accepted or
+referred upward; its owner must treat it or re-set the company budget, and an
+unanswered breach at the top is recorded as exactly that.
+
+Accepting a child's excess does not excuse the parent. If the same exposure
+puts the parent over its own limit, the parent has its own breach to answer
+for. Separately, a breach low in the tree
 raises the exposure of every ancestor, so a large enough breach will trip
 ancestor budgets directly without waiting for the clock.
 
@@ -544,7 +557,7 @@ agents, drivers). Two seams are kept deliberately open:
    states, tool interface. Risks entered by hand or by a person's agent.
    *Built.*
 2. **Accountability.** Breach records, responses, escalation, acceptance,
-   attribution of exposure changes.
+   attribution of exposure changes. *Built.*
 3. **Platform agents in one pilot domain.** Discovery and update agents with
    connectors for that domain; autonomy tiers. The pilot domain is cyber and
    technology, since FAIR practice and loss data are most mature there.

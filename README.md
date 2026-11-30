@@ -11,13 +11,20 @@ in.
 
 ## Status
 
-Phase 1 (the core) is built: the scope tree, the register, the append-only
-ledger, Bayesian estimates updated by observed evidence, simulation and
-roll-up, budgets and their states, what-if, and the first 15 tools.
+Phases 1 and 2 are built.
 
-Not built yet: breaches and escalation, judged evidence and autonomy tiers,
-controls, loss events and calibration, platform-run agents, sign-in through
-the company identity provider, and the web view. Until the web view exists, a
+- **Core:** the scope tree, the register, the append-only ledger, Bayesian
+  estimates updated by observed evidence, simulation and roll-up, budgets and
+  their states, and what-if.
+- **Accountability:** breach records, the owner's required response,
+  escalation up the tree when deadlines pass, acceptance from the level above
+  for a fixed term, and an explanation of why a scope's exposure moved.
+
+20 of the 28 tools are available.
+
+Not built yet: judged evidence and autonomy tiers, controls, loss events and
+calibration, platform-run agents, notifications, moving and merging scopes,
+sign-in through the company identity provider, and the web view. Until the web view exists, a
 person commits human-only actions from the command line.
 
 ## Run it
@@ -49,6 +56,10 @@ draft a budget. When it drafts a budget or a new scope, commit it yourself:
 uv run aletheia approvals --as alice
 uv run aletheia approve <draft_id> --as alice
 ```
+
+Deadlines only move when the engine is told that time has passed. Run
+`uv run aletheia worker` alongside the server (or `uv run aletheia tick` from a
+scheduler) so that breaches are confirmed, escalated, and reopened on time.
 
 `uv run aletheia verify` checks the register against a replay of the ledger.
 

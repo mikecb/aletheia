@@ -7,12 +7,14 @@ written, so `apply` itself never rejects."""
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from pydantic import Field
 
 from .model import (
     Beliefs,
+    Breach,
     Budget,
     Draft,
     Driver,
@@ -35,6 +37,9 @@ class RegisterState(Model):
     budgets: dict[str, Budget] = {}
     proposals: dict[str, Proposal] = {}
     drafts: dict[str, Draft] = {}
+    breaches: dict[str, Breach] = {}
+    # "<scope id>|<limit>" -> when the limit was first seen exceeded
+    watches: dict[str, datetime] = {}
     roles: dict[str, list[str]] = {}
     # principal + idempotency key -> the result first returned
     results: dict[str, Any] = Field(default_factory=dict)
@@ -71,6 +76,9 @@ class RegisterState(Model):
 
     def active_risks(self) -> list[Risk]:
         return [r for r in self.risks.values() if r.status == "active"]
+
+    def active_breaches(self) -> list[Breach]:
+        return [b for b in self.breaches.values() if b.status != "closed"]
 
 
 def apply(state: RegisterState, entry: Entry) -> None:
@@ -122,8 +130,30 @@ def apply(state: RegisterState, entry: Entry) -> None:
                 state.scopes[scope["id"]] = Scope(**scope)
             for budget in p.get("budgets", []):
                 state.budgets[budget["scope_id"]] = Budget(**budget)
+            for change in p.get("breach_changes", []):
+                _change_breach(state, change, entry)
+        case "breach_observed":
+            state.watches[f"{p['scope_id']}|{p['limit']}"] = datetime.fromisoformat(p["since"])
+        case "breach_observation_cleared":
+            state.watches.pop(f"{p['scope_id']}|{p['limit']}", None)
+        case "breach_opened":
+            breach = Breach(**p["breach"])
+            state.breaches[breach.id] = breach
+            state.watches.pop(f"{breach.scope_id}|{breach.limit}", None)
+        case "breach_changed":
+            _change_breach(state, p, entry)
     if entry.idempotency_key is not None and "result" in p:
         state.results[f"{entry.principal}\x1f{entry.idempotency_key}"] = p["result"]
+
+
+def _change_breach(state: RegisterState, change: dict, entry: Entry) -> None:
+    breach = state.breaches[change["breach_id"]]
+    data = breach.model_dump(mode="json") | change["patch"]
+    for event in change["events"]:
+        data["history"].append(
+            {"at": entry.recorded_at.isoformat(), "by": entry.principal, **event}
+        )
+    state.breaches[breach.id] = Breach.model_validate(data)
 
 
 def fold(entries: list[Entry]) -> RegisterState:

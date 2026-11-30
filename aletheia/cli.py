@@ -54,6 +54,9 @@ def main(argv: list[str] | None = None) -> None:
         p.add_argument("--as", dest="who", required=True)
 
     sub.add_parser("verify", help="check the register against a replay of the ledger")
+    sub.add_parser("tick", help="apply the passage of time to breaches (run on a timer)")
+    p = sub.add_parser("worker", help="run tick repeatedly")
+    p.add_argument("--interval", type=float, default=300.0, help="seconds between ticks")
     sub.add_parser("serve", help="run the MCP server on stdio for ALETHEIA_PRINCIPAL")
 
     args = parser.parse_args(argv)
@@ -104,6 +107,16 @@ def _run(args, service: Service, store: PostgresStore):
             return service.commit_draft(person(), args.draft_id, "decline")
         case "verify":
             return service.verify()
+        case "tick":
+            return service.tick()
+        case "worker":
+            import time
+
+            while True:
+                changes = service.tick()["changes"]
+                if changes:
+                    print(json.dumps({"changes": changes}), flush=True)
+                time.sleep(args.interval)
         case "serve":
             from .tools import build_server, principal_from_env
 
