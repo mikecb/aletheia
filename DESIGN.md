@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.3 · 2026-11-30
+Status: draft v0.4 · 2026-11-30
 
 ## 1. Summary
 
@@ -160,8 +160,9 @@ answer, and a changed input changes only what depends on it.
 Two measures are taken from each scope's exposure:
 
 - **Expected annual loss (EAL)**: the mean. It adds exactly up the tree.
-- **Tail loss**: expected shortfall at a company-wide confidence level (default
-  95%), i.e. the average loss in the worst 5% of years.
+- **Tail loss**: expected shortfall at 95%, i.e. the average loss in the worst
+  1-in-20 years. The level is the same for every scope, which aggregation
+  requires.
 
 Expected shortfall is used rather than value-at-risk because it is subadditive:
 a parent's tail loss is never more than the sum of its children's. Value-at-risk
@@ -179,9 +180,17 @@ of a licence to operate, a grave ethical or legal breach. Pricing them would let
 an owner offset them with savings elsewhere in the budget, which is the wrong
 incentive. These are modelled as **intangible risks**.
 
-- **Classes.** The risk function maintains a short list of intangible harm
-  classes (for example: life and safety, licence to operate, integrity). The
-  list is deliberately small; anything that can reasonably be priced should be.
+- **Classes.** There are three to start with:
+  - *Life and safety*: death or serious injury to employees, customers, or the
+    public.
+  - *Licence to operate*: loss or suspension of a licence, certification, or
+    regulatory permission the business cannot run without.
+  - *Integrity*: a serious legal or ethical breach by the company itself, such
+    as fraud, corruption, or deliberate deception of customers or regulators.
+
+  The risk function maintains the list and keeps it small; anything that can
+  reasonably be priced should be. Large-scale exposure of personal data was
+  considered and left out: it is priced through secondary loss.
 - **Estimate.** An intangible risk has a frequency estimate, built from the same
   factors and evidence as any other risk, and a harm class in place of a loss
   magnitude.
@@ -202,7 +211,11 @@ incentive. These are modelled as **intangible risks**.
 
 ### 6.1 Shape
 
-A budget belongs to a scope for a period and has these limits:
+A budget belongs to a scope for a year and is set with the annual plan. It is
+reviewed formally each quarter and may be reallocated at any time under the
+rules in 6.2. Exposure always looks forward 12 months, whatever the date.
+
+A budget has these limits:
 
 - an **EAL limit**,
 - a **tail limit**,
@@ -246,12 +259,32 @@ parent's owner. An owner can always reallocate among their own children.
 | State | Condition (any limit) | Effect |
 |---|---|---|
 | Within | below warning threshold | none |
-| Warning | at or above warning threshold (default 80%) | owner informed |
+| Warning | at or above 80% of a limit | owner informed |
 | Breached | above 100% | response required, escalation clock starts |
 
-A state change must persist across a short confirmation window and clear a small
-margin before it takes effect, so that sampling noise and minor estimate churn
-do not make budgets flap.
+A change of state on a money limit must persist for 3 days before it takes
+effect, so that sampling noise and minor estimate churn do not make budgets
+flap. A breach of an intangible limit takes effect immediately.
+
+### 6.4 Re-organisation
+
+When scopes are moved, split, or merged mid-year, budget follows the risks:
+each risk carries budget to its new scope in proportion to its contribution to
+the old scope's measures. Open breaches and accepted excesses transfer to the
+new owner, who must reconfirm the response within the normal deadline. History
+stays attached to the risks, so it survives any change to the tree.
+
+### 6.5 Default thresholds
+
+These are starting values; the risk function may tune them.
+
+| Setting | Money limits | Intangible limits |
+|---|---|---|
+| Warning level | 80% of limit | 80% of limit |
+| Confirmation before a state change | 3 days | none |
+| Owner's response deadline | 10 business days | 2 business days |
+| Parent informed | on escalation | immediately |
+| Agent auto-apply (8.3) | change moves a scope's measures by under 2% | never; always a proposal |
 
 ## 7. Breach and escalation
 
@@ -259,7 +292,7 @@ When a scope is breached, the engine opens a breach record and notifies the
 owner with the cause: which risks moved, by how much, and whether the movement
 came from a decision, an outside change, or a revised estimate.
 
-The owner must respond within a deadline. The available responses are:
+The owner must respond within the deadline in 6.5. The available responses are:
 
 - **Treat**: commit to controls or changes, with a date and an expected effect.
   The breach stays open, in a "remediating" state, until exposure returns within
@@ -271,8 +304,8 @@ The owner must respond within a deadline. The available responses are:
 
 An owner cannot accept their own breach. Acceptance above a budget always comes
 from the level above, always expires, and is recorded with the accepting
-person's name. Acceptance above an intangible limit is reserved to a level the
-risk function names for each harm class, typically the executive or the board.
+person's name. Acceptance above an intangible limit is reserved to the CEO, for
+a fixed term, and every such acceptance is reported to the board.
 
 Escalation to the parent owner happens when:
 
@@ -319,8 +352,8 @@ the register directly. The engine validates the result and then routes it.
 
 | Tier | Applies when | Handling |
 |---|---|---|
-| **Auto-apply** | an existing risk's estimate changes, evidence is attached, the effect on the scope's measures is below the materiality threshold, and no budget state changes | applied at once, logged, visible in the owner's digest, reversible |
-| **Proposal** | a new risk, a retired risk, a change above the materiality threshold, or any change that would move a budget state | waits for the owner to accept, amend, or reject |
+| **Auto-apply** | an existing priced risk's estimate changes, evidence is attached, the effect on the scope's measures is below the materiality threshold (6.5), and no budget state changes | applied at once, logged, visible in the owner's digest, reversible |
+| **Proposal** | a new risk, a retired risk, any change to an intangible risk, a change above the materiality threshold, or any change that would move a budget state | waits for the owner to accept, amend, or reject |
 | **Human only** | accepting risk, setting or moving budgets, changing the scope tree, changing thresholds | agents may draft; only a person with authority may commit |
 
 Many small auto-applied changes in one direction are summed over a window and
@@ -443,6 +476,14 @@ agents, drivers). Two seams are kept deliberately open:
 | Budget unit | Money, as a loss distribution |
 | First-version coverage | Domain-agnostic core; pilot domain is cyber and technology |
 | Unpriceable harm | Intangible risk category, limited by probability per harm class |
+| Intangible harm classes | Life and safety; licence to operate; integrity |
+| Acceptance above an intangible limit | CEO only, fixed term, reported to the board |
+| Intangible breaches | Immediate effect, 2-business-day response, parent informed at once |
+| Tail confidence level | 95% expected shortfall |
+| Upside | Out of scope; budgets are loss-only until the decision model |
+| Budget period | Annual, reviewed quarterly, forward-looking 12-month exposure |
+| Re-orgs | Budget follows the risks; breaches and acceptances transfer and are reconfirmed |
+| Default thresholds | Moderate (see 6.5) |
 | Force on breach | Inform and escalate; never block |
 | Agent autonomy | Tiered by materiality |
 | Deployment | One company, internal |
@@ -453,17 +494,10 @@ agents, drivers). Two seams are kept deliberately open:
 
 ## 13. Open questions
 
-1. **Intangible harm classes.** The initial list of classes, and who may
-   accept above each limit, need to be set by the risk function.
-2. **Tail confidence level.** 95% is the default. A higher level looks further
-   into the tail but rests on thinner evidence.
-3. **Upside.** The model covers loss only. Whether budgets should be weighed
-   against the return a risk is taken for belongs with the decision model.
-4. **Budget period and re-baselining.** Annual with a rolling horizon is
-   assumed; how mid-period re-orgs carry budgets and breach history is not yet
-   specified.
-5. **Thresholds.** Materiality, warning level, response deadlines, and
-   confirmation window need defaults from the risk function.
+None outstanding at the design level. Upside and return are deferred to the
+decision model; diversification credit is deferred until the world model
+supplies measured dependence between scopes. The next document should choose
+the implementation stack and specify the tool interface.
 
 ## 14. References
 
