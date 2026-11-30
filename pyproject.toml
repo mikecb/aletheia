@@ -9,6 +9,7 @@ dependencies = [
     "pydantic>=2.7",
     "psycopg[binary]>=3.3.9",
     "mcp>=2.3,<3",
+    "anthropic>=0.80",
 ]
 
 [project.scripts]

@@ -53,8 +53,11 @@ Phases 1 to 4 are built.
   outbox delivered to a webhook, and a briefing agent explains each breach to
   its owner.
 
-Not built yet: the Claude API and Managed Agents runners, sign-in through the
-company identity provider, and the web view. Until the web view exists, a
+- **Three agent runners:** Claude Code (testing), the Claude API, and Claude
+  Managed Agents. The last two are untested against the live API.
+
+Not built yet: sign-in through the company identity provider, and the web
+view. Until the web view exists, a
 person commits human-only actions from the command line.
 
 ## Run it
@@ -131,7 +134,13 @@ uv run aletheia run-jobs --limit 2           # run them with Claude Code, under 
 uv run aletheia jobs --as rita               # what each agent did (risk function or audit)
 ```
 
-`run-jobs` uses the `claude` command on this machine and whatever account it is
+For production, `run-jobs --backend claude-api` drives jobs through the Claude
+API from this process, and `--backend managed-agents` runs them as sessions on
+Claude Managed Agents (run `uv run aletheia agents sync` once first, and after
+changing an agent definition). Both need an Anthropic API credential in the
+environment, and neither has yet been run against the live API.
+
+By default `run-jobs` uses the `claude` command on this machine and whatever account it is
 signed in to. That is for testing only: it spends that account's usage and is
 one person's identity, not a production one. An agent's small, sourced
 judgements are applied directly; anything material appears in the owner's

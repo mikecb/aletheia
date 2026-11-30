@@ -1,6 +1,6 @@
 # Aletheia — Stack
 
-Status: draft v0.4 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.5 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
 [TOOLS.md](TOOLS.md)
 
 ## 1. Decisions
@@ -186,8 +186,28 @@ that job, so the three backends differ only in who runs the model loop.
 | **Claude API** | Aletheia's worker, using the Anthropic SDK's tool loop against the Messages API | Production where risk data and the MCP endpoint must stay inside the company network. |
 | **Claude Managed Agents** | Anthropic hosts the loop and a sandbox; agents are stored, versioned configs; schedules are built in; the agent reaches Aletheia through MCP | Production where hosted operation is acceptable. |
 
-Order of work: the Claude Code backend first, then the Claude API backend,
-then Managed Agents. The Claude Code backend is built: it starts `claude` in
+All three backends are built. Only the Claude Code backend's seam has been
+exercised end to end (with a scripted stand-in for the agent); **the two
+production backends have not been run against the live API.** They are written
+from the SDK documentation and tested against stand-ins that check what is
+sent and what is done with each kind of reply.
+
+Both production backends run Aletheia's tools in the worker process, under the
+job's identity. The register is never exposed on the network for them and no
+credential for it leaves the worker.
+
+- **Claude API** (`run-jobs --backend claude-api`): the worker asks the model,
+  runs the tools it calls, and returns the results until it stops. Web search
+  and fetch are Anthropic-hosted tools. A policy refusal falls back to another
+  model inside the same call.
+- **Managed Agents** (`run-jobs --backend managed-agents`, after `aletheia
+  agents sync`): each role is an agent on the platform whose Aletheia tools are
+  custom tools; a job is a session, and the worker stays connected to answer
+  those tool calls. The platform's own tools are off except web search and
+  fetch. Each session has a spending cap (5 USD by default) and its agent
+  pinned by version; agent ids are kept in `.aletheia/managed-agents.json`.
+
+The Claude Code backend: it starts `claude` in
 headless mode with only Aletheia's MCP server attached, offers the agent only
 the tools its role may use, and records a job as failed if the agent stops
 without completing it.
@@ -209,11 +229,11 @@ Notes for the production paths:
 - **Model.** `claude-opus-5-5` by default for both. Reading-heavy sub-tasks can
   move to a cheaper model later; that is a cost decision to take with data.
 - **Managed Agents** is in beta, bills session runtime in addition to tokens,
-  and keeps session history until it is deleted. Aletheia's MCP endpoint must
-  be reachable from the hosted agent, and its credentials are held in a vault
-  rather than in the agent's sandbox. Whether risk data may be held in hosted
-  session history is a question for the risk function before this backend is
-  used.
+  and keeps session history until it is deleted. Because Aletheia's tools are
+  answered by the worker, no endpoint has to be reachable from the hosted
+  agent; but everything those tools return passes through the hosted session.
+  Whether risk data may be held in hosted session history is a question for
+  the risk function before this backend is used.
 - **The Claude Code backend is for testing only.** It runs under one person's
   login and so cannot be the identity of a production platform agent.
 
