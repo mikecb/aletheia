@@ -16,6 +16,13 @@ from .state import RegisterState
 _EPS = 1e-9
 
 
+def exceeds(measure: float, limit: float) -> bool:
+    """Whether a measure is over a limit, ignoring differences that are only
+    floating-point rounding (sums of large amounts differ in the last digits
+    depending on the order they are added)."""
+    return measure > limit + _EPS + 1e-9 * abs(limit)
+
+
 class Trials:
     """Trial vectors for every active risk in a register, computed on demand
     and cached by content, so only risks that changed are re-simulated."""
@@ -116,7 +123,7 @@ def risk_tail(state: RegisterState, trials: Trials, risk_id: str) -> float:
 
 
 def limit_state(measure: float, limit: float, settings: Settings) -> str:
-    if measure > limit + _EPS:
+    if exceeds(measure, limit):
         return "breached"
     if limit > 0 and measure >= settings.warning_level * limit:
         return "warning"
@@ -172,7 +179,7 @@ def allocation_violations(
     reserve = _components(parent.reserve)
     for name, limit in held.items():
         allocated = sum(_components(c.limits)[name] for c in children) + reserve[name]
-        if allocated > limit + _EPS:
+        if exceeds(allocated, limit):
             show = (
                 (lambda x: f"{x:g}") if name.startswith("intangible") else (lambda x: f"{x:,.0f}")
             )

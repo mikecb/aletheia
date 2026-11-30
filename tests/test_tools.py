@@ -25,7 +25,7 @@ def servers(company):
     return {who: build_server(company.service, Principal(id=who)) for who in ("ceo", "pat", "dee")}
 
 
-def test_every_phase_one_tool_is_listed_with_a_description(servers):
+def test_every_built_tool_is_listed_with_a_description(servers):
     tools = asyncio.run(servers["pat"].list_tools())
     names = {t.name for t in tools}
     assert names == {
@@ -44,6 +44,11 @@ def test_every_phase_one_tool_is_listed_with_a_description(servers):
         "draft_scope_change",
         "get_approval",
         "what_if",
+        "list_breaches",
+        "get_breach",
+        "respond_to_breach",
+        "draft_acceptance",
+        "explain_change",
     }
     assert all(t.description and len(t.description) > 40 for t in tools)
     schema = next(t for t in tools if t.name == "submit_evidence").input_schema
@@ -127,3 +132,58 @@ def test_an_unexpected_failure_is_not_described_to_the_agent(servers, company, m
     with pytest.raises(Exception) as e:
         tool(servers["pat"], "whoami")
     assert "hunter2" not in str(e.value)
+
+
+def test_an_agent_can_work_a_breach_end_to_end(servers, company):
+    from datetime import timedelta
+
+    ceo, pat = servers["ceo"], servers["pat"]
+    draft = tool(
+        ceo,
+        "draft_budget_allocation",
+        scope_id=company.root,
+        rationale="plan",
+        idempotency_key="b1",
+        limits={"eal": 9e7, "tail": 4e8},
+        allocations={company.platform: {"eal": 1000, "tail": 2000}},
+    )
+    company.service.commit_draft(person("ceo"), draft["draft_id"])
+    company.store.clock.now += timedelta(days=3, minutes=1)
+    company.service.tick()
+
+    due = [a for a in tool(pat, "list_my_actions")["actions"] if a["type"] == "respond_to_breach"]
+    assert {a["limit"] for a in due} == {"eal", "tail"}
+    breach = tool(pat, "get_breach", breach_id=due[0]["breach_id"])
+    assert breach["status"] == "open" and "cause" in breach
+    why = tool(pat, "explain_change", scope_id=company.platform, since="2026-11-01")
+    assert set(why["by_cause"]) == {"decisions", "outside_changes", "new_information"}
+    asked = tool(
+        pat,
+        "respond_to_breach",
+        breach_id=due[0]["breach_id"],
+        response="request_acceptance",
+        rationale="until the migration lands",
+        idempotency_key="r1",
+    )
+    assert asked["sent_to"] == "ceo"
+    with pytest.raises(Exception, match="cannot accept their own"):
+        tool(
+            pat,
+            "draft_acceptance",
+            breach_id=due[0]["breach_id"],
+            expires_at="2027-06-30",
+            rationale="mine",
+            idempotency_key="a0",
+        )
+    accept = tool(
+        ceo,
+        "draft_acceptance",
+        breach_id=due[0]["breach_id"],
+        expires_at="2027-06-30",
+        rationale="agreed for two quarters",
+        idempotency_key="a1",
+    )
+    assert accept["status"] == "waiting"
+    company.service.commit_draft(person("ceo"), accept["draft_id"])
+    listed = {b["limit"]: b["status"] for b in tool(pat, "list_breaches")["breaches"]}
+    assert listed == {due[0]["limit"]: "accepted", due[1]["limit"]: "open"}
