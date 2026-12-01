@@ -419,6 +419,10 @@ class Proposal(Model):
     decision_rationale: str | None = None
     risk_id: str | None = None
     created_at: datetime
+    # Other scopes whose owners must also accept, because the change raises a
+    # risk of theirs; and the scopes it has been accepted for so far.
+    also_needs: list[str] = []
+    accepted_for: list[str] = []
 
 
 class Acceptance(Model):
@@ -616,6 +620,7 @@ EntryType = Literal[
     "driver_set",
     "risk_proposed",
     "proposal_decided",
+    "proposal_endorsed",
     "evidence_applied",
     "draft_created",
     "draft_committed",

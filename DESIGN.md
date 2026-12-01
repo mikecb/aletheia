@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.21 · 2026-12-01
+Status: draft v0.22 · 2026-12-01
 
 ## 1. Summary
 
@@ -156,7 +156,10 @@ each simulated year the control either works or does not.
   affects and by how much; the effect applies as far as the control is in
   place, and comes and goes with it. Whoever proposes the control is shown
   whose risk it changes, and that risk's owner sees the control named on
-  their risk. The owner of the affected risk is told, not asked.
+  their risk. A control that **raises** a risk in another scope needs that
+  scope's owner to accept it as well: it takes effect only when every owner
+  it affects has accepted, and any one of them can refuse. If they disagree,
+  the owner of the lowest scope above them all can settle it either way.
 
 Non-financial harm that the company is willing to price (most reputational and
 regulatory harm) is translated to money through secondary loss. Harm it will

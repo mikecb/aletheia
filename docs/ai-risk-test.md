@@ -164,8 +164,8 @@ raises, and the owner of that risk sees the control named on it.
 What these do not do. Irreversibility has no weight of its own: a limit on
 probability treats a recoverable harm and a permanent one alike, and it is for
 whoever sets the limit to set it lower. A side effect is a fixed multiplier,
-not a belief that evidence updates. And the owner of the risk a control
-worsens is told, not asked.
+not a belief that evidence updates. (The owner of a risk that a control
+worsens was at first only told; they now have to accept it too.)
 
 ## What would close the gaps
 

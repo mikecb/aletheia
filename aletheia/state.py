@@ -165,6 +165,9 @@ def apply(state: RegisterState, entry: Entry) -> None:
         case "risk_proposed":
             proposal = Proposal(**p["proposal"])
             state.proposals[proposal.id] = proposal
+        case "proposal_endorsed":
+            proposal = state.proposals[p["proposal_id"]]
+            proposal.accepted_for = sorted({*proposal.accepted_for, *p["scopes"]})
         case "proposal_decided":
             proposal = state.proposals[p["proposal_id"]]
             proposal.status = p["status"]

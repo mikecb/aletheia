@@ -169,6 +169,29 @@ class Service:
             (s for s in state.scopes.values() if s.owner == principal.id), key=lambda s: s.name
         )
 
+    def _speaks_for(self, state: RegisterState, principal: Principal, proposal) -> set[str]:
+        """The scopes a proposal needs an answer from that this person can
+        answer for: those they own, or all of them if they own the lowest
+        scope above them all, which is where a disagreement between owners
+        is settled. Empty for a proposal that needs only its own scope."""
+        if not proposal.also_needs:
+            return set()
+        needed = [proposal.scope_id, *proposal.also_needs]
+        needed = [x for x in needed if x in state.scopes]
+        above = needed[0]
+        for scope_id in needed[1:]:
+            above = reorg.common_ancestor(state, above, scope_id)
+        if state.scopes[above].owner == principal.id:
+            return set(needed)
+        return {x for x in needed if state.scopes[x].owner == principal.id}
+
+    @staticmethod
+    def _needs_view(state: RegisterState, scope_ids) -> list[dict]:
+        return [
+            {"scope": state.scopes[x].name, "owner": state.scopes[x].owner}
+            for x in sorted(scope_ids, key=lambda x: state.scopes[x].name)
+        ]
+
     def _require_owner(self, scope: Scope, principal: Principal, action: str) -> None:
         if scope.owner != principal.id:
             raise AletheiaError(
@@ -501,11 +524,14 @@ class Service:
         mine = {s.id for s in self._owned(state, principal)}
         items: list[dict] = []
         for prop in state.proposals.values():
-            is_mine = (
-                "risk_function" in self._roles(state, principal)
-                if prop.kind == "driver_evidence"
-                else prop.scope_id in mine
-            )
+            if prop.kind == "driver_evidence":
+                is_mine = "risk_function" in self._roles(state, principal)
+            elif prop.also_needs:
+                # Waiting on this person for a scope of theirs, or to settle it.
+                waiting = {prop.scope_id, *prop.also_needs} - set(prop.accepted_for)
+                is_mine = bool(waiting & self._speaks_for(state, principal, prop))
+            else:
+                is_mine = prop.scope_id in mine
             if prop.status == "pending" and is_mine:
                 items.append(
                     {
@@ -627,6 +653,15 @@ class Service:
             "proposed_by": prop.proposed_by,
             "untrusted_rationale": prop.rationale,
         }
+        if prop.also_needs:
+            waiting = {prop.scope_id, *prop.also_needs} - set(prop.accepted_for)
+            out |= {
+                "needs_every_owner_it_affects": True,
+                "accepted_for": [
+                    state.scopes[x].name for x in prop.accepted_for if x in state.scopes
+                ],
+                "still_needs": self._needs_view(state, {x for x in waiting if x in state.scopes}),
+            }
         if prop.kind == "estimate":
             out |= {
                 "risk_id": prop.risk_id,
@@ -1335,11 +1370,14 @@ class Service:
         def run(tx, record):
             state = tx.state
             proposal = state.proposals.get(proposal_id)
+            speaks_for = self._speaks_for(state, principal, proposal) if proposal else set()
             # Drivers belong to the whole company, so a proposal about one is
-            # not hidden by scope.
+            # not hidden by scope. A proposal that raises someone else's risk
+            # is theirs to see too.
             if proposal is None or not (
                 proposal.kind == "driver_evidence"
                 or self._can_see(state, principal, proposal.scope_id)
+                or speaks_for
             ):
                 raise _not_found("proposal")
             if proposal.kind == "driver_evidence":
@@ -1348,12 +1386,34 @@ class Service:
                         "not_permitted_for_tier",
                         "evidence about a driver is decided by the risk function",
                     )
-            else:
+            elif not speaks_for:
                 self._require_owner(
                     state.scopes[proposal.scope_id], principal, "decide this proposal"
                 )
             if proposal.status != "pending":
                 raise AletheiaError("conflict", f"this proposal was already {proposal.status}")
+            needed = {proposal.scope_id, *proposal.also_needs}
+            waiting = needed - set(proposal.accepted_for) - speaks_for
+            if decision != "reject" and proposal.also_needs and waiting:
+                # Accepted for this owner's part; it takes effect when every
+                # owner whose risk it raises has accepted.
+                if amendments:
+                    raise AletheiaError(
+                        "invalid_input",
+                        "a proposal that needs several owners is accepted or rejected as it stands",
+                    )
+                result = {
+                    "proposal_id": proposal.id,
+                    "status": "pending",
+                    "accepted_for": sorted(state.scopes[x].name for x in speaks_for),
+                    "still_needs": self._needs_view(state, waiting),
+                }
+                record(
+                    "proposal_endorsed",
+                    {"proposal_id": proposal.id, "scopes": sorted(speaks_for)},
+                    result,
+                )
+                return result
             if decision == "reject":
                 result = {"proposal_id": proposal.id, "status": "rejected"}
                 record(
@@ -4363,6 +4423,15 @@ class Service:
                 scope_id=risk.scope_id,
                 risk_id=risk.id,
                 control=proposed.model_dump(mode="json"),
+                # Raising someone else's risk needs their agreement as well.
+                also_needs=sorted(
+                    {
+                        state.risks[e.risk_id].scope_id
+                        for e in proposed.also_affects
+                        if e.frequency_multiplier > 1 and not remove
+                    }
+                    - {risk.scope_id}
+                ),
                 reason=rationale,
                 proposed_by=principal.id,
                 rationale=rationale,
@@ -4373,6 +4442,7 @@ class Service:
                 "reason": "A control changes what the risk is believed to be; its owner decides.",
                 "proposal_id": proposal.id,
                 "awaiting": state.scopes[risk.scope_id].owner,
+                "also_awaiting": self._needs_view(state, proposal.also_needs),
                 "control": self._control_view(exp.covered(proposed, risk, self.store.clock())),
                 "effect": self._effect_on(state, after, risk.scope_id)
                 | {"note": "what it would do if the owner accepts"},
