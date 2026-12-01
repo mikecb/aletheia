@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.21 · 2026-12-01
+Status: draft v0.27 · 2026-12-01
 
 ## 1. Summary
 
@@ -156,7 +156,10 @@ each simulated year the control either works or does not.
   affects and by how much; the effect applies as far as the control is in
   place, and comes and goes with it. Whoever proposes the control is shown
   whose risk it changes, and that risk's owner sees the control named on
-  their risk. The owner of the affected risk is told, not asked.
+  their risk. A control that **raises** a risk in another scope needs that
+  scope's owner to accept it as well: it takes effect only when every owner
+  it affects has accepted, and any one of them can refuse. If they disagree,
+  the owner of the lowest scope above them all can settle it either way.
 
 Non-financial harm that the company is willing to price (most reputational and
 regulatory harm) is translated to money through secondary loss. Harm it will
@@ -260,6 +263,28 @@ For any scope the engine also reports each risk's *contribution* to the tail
 (its average loss in the scope's worst years). Contributions sum to the scope's
 tail loss, so an owner can see exactly which risks are consuming the budget.
 
+**What the register does not contain.** A register describes the risks
+someone thought of. So that the absence of a risk is not read as its absence,
+a scope carries an allowance: a share added to its money measures and to its
+intangible probabilities, set by the risk function for the company or for a
+scope, and inherited downward. It counts against budgets like the rest. It is
+shown apart and belongs to no risk, so what the risks contribute falls short
+of the whole by exactly the allowance. The scope's own record suggests a
+figure, the loss that matched no risk against the loss that matched one, and
+says of itself that it counts surprises of kinds already met and cannot size
+what has never happened.
+
+**Loss to others.** A company's register counts the company's losses. Harm to
+people outside it appears only as far as it comes back, as a fine or lost
+business, and most of it does not. A risk can therefore state what one event
+costs others. It is simulated for the same events as the company's own loss,
+rolled up the scope tree in the same way, and shown beside it: "this costs us
+this much, and others this much". It is never added to the company's loss and
+no limit applies to it. The engine shows it to owners and to whoever sets
+budgets; what the company does about it is not the engine's to decide. It is a
+stated range and is not yet updated by evidence, and it is not carried into
+the longer horizon.
+
 ### 5.5 Intangible risk
 
 Some harms should not be traded against money: a death or serious injury, loss
@@ -335,8 +360,10 @@ then; for money, the loss in each of those years and in total.
   event and stays exposed for years: traffic recorded now and read later. Such
   a risk says how long its exposure lasts. A control marked as protecting only
   what comes after it then covers nothing on the day it is in place, and more
-  as older exposure ages out, taking exposure to be created evenly: a control
-  two years old on exposure that lasts six covers a third. This holds in the
+  as older exposure ages out: a control two years old on exposure that lasts
+  six covers a third. Exposure is taken to be created evenly unless the risk
+  says how much each calendar year created relative to an ordinary one, in
+  which case a year that created three times as much counts three times. This holds in the
   12-month measures as well as the horizon. Its effect is that the date such a
   control goes in matters more than its strength.
 - **What cannot be undone.** A risk can be marked irreversible, for something
@@ -344,15 +371,23 @@ then; for money, the loss in each of those years and in total.
   horizon it does not recur in a trial after it has happened; and time
   without it is not counted as evidence, because had it happened nobody
   would be counting. The horizon reports, for each kind of harm, how much of
-  the chance is of something irreversible. The engine gives irreversibility
-  no extra weight of its own: that is for whoever sets the limit.
+  the chance is of something irreversible. A budget can hold a second limit
+  for it: the highest acceptable chance, over ten years, of something in that
+  harm class that cannot be undone. Whoever sets budgets decides the figure;
+  the engine adds no weight of its own.
 - **Beside the limit.** A yearly limit kept every year still allows more as
   the years add up (a limit of p allows 1 - (1 - p)^n over n years). The view
   shows the chance beside what the limit allows, and marks where the chance is
   past it. A scope can be inside its limit this year and well past what that
   limit allows over ten.
-- **It informs; it does not breach.** Breaches stay on the 12-month measure.
-  The horizon is for the owner and whoever sets the limit.
+- **It informs; with one exception it does not breach.** Breaches stay on the
+  12-month measures, and the horizon is for the owner and whoever sets the
+  limit. The exception is the ten-year limit on what cannot be undone: for a
+  harm that leaves no later year in which to put things right, a yearly
+  measure is the wrong test. It opens at once and escalates like any
+  intangible breach. It is set scope by scope and is not part of the rule
+  that children's limits must fit within the parent's, since each scope's
+  measure already includes everything beneath it.
 - **It assumes today, and the plan.** Estimates are held as they are now, and
   defences as they are now or are planned to be. It is what the current
   position and its plans add up to, not a forecast of what else will change.
@@ -645,6 +680,26 @@ As built:
   decides, and the evidence recorded since still counts on the new ranges.
 - **The scope check** compares the last 12 months of confirmed losses with the
   distribution the engine predicted for that scope a year earlier.
+
+### Risks that can happen at most once
+
+Scoring needs outcomes, and a risk that happens once or never gives none
+until it is too late to learn from. Three things stand in.
+
+- **Precursors.** Such a risk can name something observable that would be
+  expected before it, and how often. Each is recorded as a near miss on the
+  risk. The source is scored on the precursors as it would be on events:
+  whether the count fell in the stated range, and a flag when there were far
+  more than the estimate allowed.
+- **Drivers.** What is observed of a driver, in how many years it was present,
+  is scored against the range it was given and counts toward the range record
+  of whoever gave it.
+- **Unconfirmed moves.** An irreversible risk whose estimate judgement alone
+  has moved by a factor of three or more, either way, is flagged for a second
+  look. This checks consistency, not accuracy, and says so.
+
+None of this scores the estimate of the event itself. It scores the things
+near it that can be seen.
 
 ## 10. Record and architecture
 

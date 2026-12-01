@@ -16,7 +16,7 @@ from typing import Any
 import numpy as np
 from pydantic import ValidationError
 
-from . import calibration, escalation, inference, notify, reorg
+from . import calibration, escalation, inference, notify, reorg, simulation
 from . import exposure as exp
 from .model import (
     HARM_CLASSES,
@@ -168,6 +168,29 @@ class Service:
         return sorted(
             (s for s in state.scopes.values() if s.owner == principal.id), key=lambda s: s.name
         )
+
+    def _speaks_for(self, state: RegisterState, principal: Principal, proposal) -> set[str]:
+        """The scopes a proposal needs an answer from that this person can
+        answer for: those they own, or all of them if they own the lowest
+        scope above them all, which is where a disagreement between owners
+        is settled. Empty for a proposal that needs only its own scope."""
+        if not proposal.also_needs:
+            return set()
+        needed = [proposal.scope_id, *proposal.also_needs]
+        needed = [x for x in needed if x in state.scopes]
+        above = needed[0]
+        for scope_id in needed[1:]:
+            above = reorg.common_ancestor(state, above, scope_id)
+        if state.scopes[above].owner == principal.id:
+            return set(needed)
+        return {x for x in needed if state.scopes[x].owner == principal.id}
+
+    @staticmethod
+    def _needs_view(state: RegisterState, scope_ids) -> list[dict]:
+        return [
+            {"scope": state.scopes[x].name, "owner": state.scopes[x].owner}
+            for x in sorted(scope_ids, key=lambda x: state.scopes[x].name)
+        ]
 
     def _require_owner(self, scope: Scope, principal: Principal, action: str) -> None:
         if scope.owner != principal.id:
@@ -351,6 +374,73 @@ class Service:
 
         return self._write(principal, f"bootstrap:{company}:{owner}", "Initial setup.", run)
 
+    def set_unmodelled(
+        self, principal: Principal, scope_id: str, share: float | None, rationale: str
+    ) -> dict:
+        """Set the allowance a scope carries for what the register does not
+        contain, as a share added to its measures (0.2 adds a fifth), or
+        clear it with None so the scope uses the one above. For the risk
+        function, in person."""
+        self._require_human(principal, "set the allowance for what is not modelled")
+        if share is not None and (
+            isinstance(share, bool) or not isinstance(share, (int, float)) or not 0 <= share <= 5
+        ):
+            raise AletheiaError("invalid_input", "share is between 0 and 5, or none to clear it")
+
+        def run(tx, record):
+            state = tx.state
+            if "risk_function" not in self._roles(state, principal):
+                raise AletheiaError(
+                    "not_permitted_for_tier",
+                    "only the risk function sets the allowance for what is not modelled",
+                )
+            if scope_id not in state.scopes:
+                raise _not_found("scope")
+            after = state.model_copy(deep=True)
+            if share is None:
+                after.unmodelled.pop(scope_id, None)
+            else:
+                after.unmodelled[scope_id] = float(share)
+            result = {
+                "scope_id": scope_id,
+                "share": share,
+                "effect": self._effect_on(state, after, scope_id),
+                "the_record_suggests": self._unmodelled_record(state, scope_id),
+            }
+            record("unmodelled_set", {"scope_id": scope_id, "share": share}, result)
+            return result
+
+        return self._write(principal, f"unmodelled:{scope_id}:{share}:{rationale}", rationale, run)
+
+    @staticmethod
+    def _unmodelled_record(state: RegisterState, scope_id: str) -> dict:
+        """What the scope's own losses say about how much it fails to model:
+        confirmed losses that matched no risk, against those that matched one."""
+        inside = state.subtree(scope_id)
+        matched = unmatched = 0
+        matched_cost = unmatched_cost = 0.0
+        for event in state.losses.values():
+            if event.status != "confirmed" or event.kind != "loss" or event.scope_id not in inside:
+                continue
+            if event.risk_id is None:
+                unmatched, unmatched_cost = unmatched + 1, unmatched_cost + (event.cost or 0)
+            else:
+                matched, matched_cost = matched + 1, matched_cost + (event.cost or 0)
+        share = None
+        if matched_cost > 0:
+            share = round(unmatched_cost / matched_cost, 3)
+        elif matched > 0:
+            share = round(unmatched / matched, 3)
+        return {
+            "losses_matching_a_risk": matched,
+            "losses_matching_none": unmatched,
+            # Unmatched loss per unit of matched loss, by cost where costs are
+            # known. None until there is a matched loss to compare with.
+            "share": share,
+            "caution": "This counts surprises of kinds already met. It cannot size "
+            "what has never happened.",
+        }
+
     def grant_role(self, principal: Principal, to: str, role: str) -> dict:
         self._require_human(principal, "grant roles")
         if role not in ROLES:
@@ -440,8 +530,11 @@ class Service:
                         seen.add(current)
                         frontier.extend(x.driver_id for x in state.drivers[current].influenced_by)
             existing = state.drivers.get(d.id)
+            restated = existing is None or existing.range != d.range
             new = d.model_copy(
                 update={
+                    "estimated_by": principal.id if restated else existing.estimated_by,
+                    "estimated_at": self.store.clock() if restated else existing.estimated_at,
                     "prior": inference.fit_beta(d.range) if d.range is not None else None,
                     # Restating the range starts the belief over; what has been
                     # observed since still counts on top of it.
@@ -501,11 +594,14 @@ class Service:
         mine = {s.id for s in self._owned(state, principal)}
         items: list[dict] = []
         for prop in state.proposals.values():
-            is_mine = (
-                "risk_function" in self._roles(state, principal)
-                if prop.kind == "driver_evidence"
-                else prop.scope_id in mine
-            )
+            if prop.kind == "driver_evidence":
+                is_mine = "risk_function" in self._roles(state, principal)
+            elif prop.also_needs:
+                # Waiting on this person for a scope of theirs, or to settle it.
+                waiting = {prop.scope_id, *prop.also_needs} - set(prop.accepted_for)
+                is_mine = bool(waiting & self._speaks_for(state, principal, prop))
+            else:
+                is_mine = prop.scope_id in mine
             if prop.status == "pending" and is_mine:
                 items.append(
                     {
@@ -627,6 +723,15 @@ class Service:
             "proposed_by": prop.proposed_by,
             "untrusted_rationale": prop.rationale,
         }
+        if prop.also_needs:
+            waiting = {prop.scope_id, *prop.also_needs} - set(prop.accepted_for)
+            out |= {
+                "needs_every_owner_it_affects": True,
+                "accepted_for": [
+                    state.scopes[x].name for x in prop.accepted_for if x in state.scopes
+                ],
+                "still_needs": self._needs_view(state, {x for x in waiting if x in state.scopes}),
+            }
         if prop.kind == "estimate":
             out |= {
                 "risk_id": prop.risk_id,
@@ -707,14 +812,31 @@ class Service:
             "eal": _money(e.eal),
             "tail": _money(e.tail),
             "intangible": {c: _p(p) for c, p in e.intangible.items() if p > 0},
+            "loss_to_others": self._others_view(state, e),
             **self._status_view(exp.budget_status(state, e)),
+        }
+
+    @staticmethod
+    def _others_view(state: RegisterState, e) -> dict | None:
+        """What a scope's risks would cost people outside the company. Shown
+        beside the company's own loss; never part of it, and under no limit."""
+        if e.others is None:
+            return None
+        return {
+            "eal": _money(e.others[0]),
+            "tail": _money(e.others[1]),
+            "by_risk": [
+                {"risk_id": rid, "title": state.risks[rid].spec.title, "eal": _money(amount)}
+                for rid, amount in sorted(e.others_by_risk.items(), key=lambda kv: -kv[1])[:10]
+            ],
+            "note": "Not the company's loss, and not counted against any limit.",
         }
 
     @staticmethod
     def _status_view(status: dict) -> dict:
         limits = {}
         for name, lim in status["limits"].items():
-            money = not name.startswith("intangible")
+            money = not name.startswith(("intangible", "irreversible"))
             limits[name] = {
                 "measure": _money(lim["measure"]) if money else _p(lim["measure"]),
                 "limit": _money(lim["limit"]) if money else _p(lim["limit"]),
@@ -729,6 +851,7 @@ class Service:
             "eal": _money(limits.eal),
             "tail": _money(limits.tail),
             "intangible": {c: _p(v) for c, v in limits.intangible.items()},
+            "irreversible": {c: _p(v) for c, v in limits.irreversible.items()},
         }
 
     def get_scope(
@@ -796,6 +919,23 @@ class Service:
             "eal": _money(e.eal),
             "tail": _money(e.tail),
             "intangible": {c: _p(p) for c, p in e.intangible.items() if p > 0},
+            "loss_to_others": self._others_view(state, e),
+            # Part of every measure here is an allowance for what the register
+            # does not contain. It belongs to no risk.
+            "unmodelled": {
+                "share": round(e.unmodelled, 4),
+                "set_on": next(
+                    (
+                        state.scopes[x].name
+                        for x in (scope.id, *state.ancestors(scope.id))
+                        if x in state.unmodelled
+                    ),
+                    None,
+                ),
+                "eal": _money(e.eal - e.eal / (1 + e.unmodelled)),
+                "tail": _money(e.tail - e.tail / (1 + e.unmodelled)),
+                "the_record_suggests": self._unmodelled_record(state, scope.id),
+            },
             **self._status_view(exp.budget_status(state, e)),
             "budget": (
                 {
@@ -902,6 +1042,10 @@ class Service:
             row: dict[str, Any] = {"harm_class": harm_class, "chance_within": by_year(chance)}
             if harm_class in h.irreversible:
                 row["of_which_cannot_be_undone"] = by_year(h.irreversible[harm_class])
+                held = budget.limits.irreversible.get(harm_class) if budget else None
+                if held is not None:
+                    # The one limit held over the horizon: it can breach.
+                    row["ten_year_limit_on_what_cannot_be_undone"] = _p(held)
             if budget:
                 # The yearly limit, held every year, allows this much in all.
                 allowed = {y: 1 - (1 - limit) ** y for y in h.years}
@@ -1064,6 +1208,20 @@ class Service:
             "created_at": risk.created_at.isoformat(),
             "calibration": self._risk_calibration(state, risk),
             "exposure_lasts_years": risk.spec.exposure_lasts_years,
+            "exposure_by_year": risk.spec.exposure_by_year,
+            "precursor": risk.spec.precursor.model_dump() if risk.spec.precursor else None,
+            "loss_to_others": (
+                {
+                    "per_event": risk.spec.loss_to_others.model_dump(),
+                    "eal": _money(
+                        simulation.simulate_others(
+                            risk.id, own.events, risk.spec.loss_to_others, state.settings
+                        ).mean()
+                    ),
+                }
+                if risk.spec.loss_to_others
+                else None
+            ),
             # Controls on other risks that change how often this one happens.
             "affected_by_controls": [
                 {
@@ -1084,8 +1242,6 @@ class Service:
             ],
         }
         if own.loss is not None:
-            from . import simulation
-
             out |= {
                 "eal": _money(own.loss.mean()),
                 "tail": _money(simulation.tail_loss(own.loss, state.settings)),
@@ -1335,11 +1491,14 @@ class Service:
         def run(tx, record):
             state = tx.state
             proposal = state.proposals.get(proposal_id)
+            speaks_for = self._speaks_for(state, principal, proposal) if proposal else set()
             # Drivers belong to the whole company, so a proposal about one is
-            # not hidden by scope.
+            # not hidden by scope. A proposal that raises someone else's risk
+            # is theirs to see too.
             if proposal is None or not (
                 proposal.kind == "driver_evidence"
                 or self._can_see(state, principal, proposal.scope_id)
+                or speaks_for
             ):
                 raise _not_found("proposal")
             if proposal.kind == "driver_evidence":
@@ -1348,12 +1507,34 @@ class Service:
                         "not_permitted_for_tier",
                         "evidence about a driver is decided by the risk function",
                     )
-            else:
+            elif not speaks_for:
                 self._require_owner(
                     state.scopes[proposal.scope_id], principal, "decide this proposal"
                 )
             if proposal.status != "pending":
                 raise AletheiaError("conflict", f"this proposal was already {proposal.status}")
+            needed = {proposal.scope_id, *proposal.also_needs}
+            waiting = needed - set(proposal.accepted_for) - speaks_for
+            if decision != "reject" and proposal.also_needs and waiting:
+                # Accepted for this owner's part; it takes effect when every
+                # owner whose risk it raises has accepted.
+                if amendments:
+                    raise AletheiaError(
+                        "invalid_input",
+                        "a proposal that needs several owners is accepted or rejected as it stands",
+                    )
+                result = {
+                    "proposal_id": proposal.id,
+                    "status": "pending",
+                    "accepted_for": sorted(state.scopes[x].name for x in speaks_for),
+                    "still_needs": self._needs_view(state, waiting),
+                }
+                record(
+                    "proposal_endorsed",
+                    {"proposal_id": proposal.id, "scopes": sorted(speaks_for)},
+                    result,
+                )
+                return result
             if decision == "reject":
                 result = {"proposal_id": proposal.id, "status": "rejected"}
                 record(
@@ -4363,6 +4544,15 @@ class Service:
                 scope_id=risk.scope_id,
                 risk_id=risk.id,
                 control=proposed.model_dump(mode="json"),
+                # Raising someone else's risk needs their agreement as well.
+                also_needs=sorted(
+                    {
+                        state.risks[e.risk_id].scope_id
+                        for e in proposed.also_affects
+                        if e.frequency_multiplier > 1 and not remove
+                    }
+                    - {risk.scope_id}
+                ),
                 reason=rationale,
                 proposed_by=principal.id,
                 rationale=rationale,
@@ -4373,6 +4563,7 @@ class Service:
                 "reason": "A control changes what the risk is believed to be; its owner decides.",
                 "proposal_id": proposal.id,
                 "awaiting": state.scopes[risk.scope_id].owner,
+                "also_awaiting": self._needs_view(state, proposal.also_needs),
                 "control": self._control_view(exp.covered(proposed, risk, self.store.clock())),
                 "effect": self._effect_on(state, after, risk.scope_id)
                 | {"note": "what it would do if the owner accepts"},
@@ -4406,7 +4597,10 @@ class Service:
         "drivers",
         "apportionment",
         "exposure_lasts_years",
+        "exposure_by_year",
         "irreversible",
+        "precursor",
+        "loss_to_others",
     )
 
     def propose_risk_change(

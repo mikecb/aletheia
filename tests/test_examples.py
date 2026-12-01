@@ -24,6 +24,8 @@ def test_the_ai_risk_stress_test_shows_what_its_write_up_claims():
     assert {(b["scope"], b["limit"]) for b in out["6_breaches"]} >= {
         ("Civilisation", "intangible:life_and_safety"),
         ("Civilisation", "intangible:integrity"),
+        ("Civilisation", "irreversible:life_and_safety"),
+        ("Civilisation", "irreversible:integrity"),
     }
     # They are absent from the money view.
     assert {title for title, _ in out["7_money_view"]["top"]} == {
@@ -42,7 +44,10 @@ def test_the_ai_risk_stress_test_shows_what_its_write_up_claims():
     # year is the same either way.
     fresh = out["8_horizon"]["each_year_a_fresh_draw"]["by_harm"]["life_and_safety"]
     stays = out["8_horizon"]["arrival_is_permanent"]["by_harm"]["life_and_safety"]
-    assert fresh["1"] == stays["1"] == evidenced
+    # What nobody has thought of is allowed for, on top of what is modelled.
+    allowed = out["5b_with_an_allowance_for_the_unforeseen"]["life_and_safety"]
+    assert allowed == pytest.approx(1.25 * evidenced, rel=0.001)
+    assert fresh["1"] == stays["1"] == allowed
     assert stays["10"] > 1.5 * fresh["10"]
 
 
@@ -62,6 +67,9 @@ def test_the_quantum_stress_test_shows_what_its_write_up_claims():
         integrity("4_horizon_with_migration_as_planned"),
         integrity("5_horizon_after_the_inventory_scan"),
     )
+    # Its customers stand to lose more from the same events than the company does.
+    first = out["1_twelve_months"]
+    assert int(first["loss_to_others"]["tail"]) > int(first["tail_loss"])
     # Small this year, large over ten.
     assert bare[1] < 0.03 and bare[10] > 0.25
     # The machine, once it exists, goes on existing; ten years match the survey.

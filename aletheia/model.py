@@ -170,6 +170,10 @@ class Driver(Model):
     # from that year on, as believed when it was stated. Evidence on the
     # driver moves the later years with the first.
     later: list[DriverYear] = []
+    # Whose range the belief rests on, and since when, so that what is then
+    # observed of the driver can be scored against it.
+    estimated_by: str = ""
+    estimated_at: datetime | None = None
 
     @model_validator(mode="after")
     def _later_in_order(self) -> Driver:
@@ -267,6 +271,16 @@ class DriverLink(Model):
         return self
 
 
+class Precursor(Model):
+    """Something observable that would be expected before a risk happens, and
+    how often: a model caught deceiving its evaluators, a factoring record.
+    A risk that can happen at most once never gives an outcome to score an
+    estimate against; its precursors do. Each is recorded as a near miss."""
+
+    description: str
+    frequency: Range
+
+
 class RiskSpec(Model):
     """What a proposer supplies for a new risk."""
 
@@ -291,10 +305,32 @@ class RiskSpec(Model):
     # breaks its encryption while its contents still matter. A control marked
     # `from_now_on` protects only what is created after it.
     exposure_lasts_years: float | None = Field(default=None, gt=0, le=100)
+    # How much exposure was (or will be) created in each calendar year,
+    # relative to an ordinary year, which counts as 1 and need not be given:
+    # {2024: 3} for a year with three times the usual. Without it, exposure
+    # is taken to be created evenly.
+    exposure_by_year: dict[int, float] | None = None
+
+    @field_validator("exposure_by_year")
+    @classmethod
+    def _sensible_years(cls, value):
+        for year, amount in (value or {}).items():
+            if not 1970 <= year <= 2200 or amount < 0:
+                raise ValueError(
+                    "exposure_by_year maps a calendar year to an amount of zero or more"
+                )
+        return value
+
     # For something that happens once and cannot be undone. It is counted at
     # most once; over a horizon it does not recur after it has happened; and
     # its not having happened yet is never read as evidence that it will not.
     irreversible: bool = False
+    precursor: Precursor | None = None
+    # What one event costs people outside the company, as a range in money:
+    # customers, the public, anyone who bears a loss the company does not. It
+    # is rolled up beside the company's own loss and never added to it, and
+    # no limit applies to it.
+    loss_to_others: Range | None = None
 
     _starts_utc = field_validator("starts_on")(_in_utc)
 
@@ -373,6 +409,10 @@ class Limits(Model):
     eal: float = Field(ge=0)
     tail: float = Field(ge=0)
     intangible: dict[HarmClass, float] = {}
+    # For each harm class, the highest acceptable chance over ten years of
+    # something that cannot be undone. A class that is not listed has none.
+    # This is the one limit held over a horizon and not over a year.
+    irreversible: dict[HarmClass, float] = {}
 
     def intangible_limit(self, harm_class: str) -> float:
         return self.intangible.get(harm_class, 0.0)  # type: ignore[arg-type]
@@ -419,6 +459,10 @@ class Proposal(Model):
     decision_rationale: str | None = None
     risk_id: str | None = None
     created_at: datetime
+    # Other scopes whose owners must also accept, because the change raises a
+    # risk of theirs; and the scopes it has been accepted for so far.
+    also_needs: list[str] = []
+    accepted_for: list[str] = []
 
 
 class Acceptance(Model):
@@ -616,6 +660,8 @@ EntryType = Literal[
     "driver_set",
     "risk_proposed",
     "proposal_decided",
+    "proposal_endorsed",
+    "unmodelled_set",
     "evidence_applied",
     "draft_created",
     "draft_committed",

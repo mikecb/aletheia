@@ -76,6 +76,8 @@ def build():
             drivers=only_with,
             # MINE: what is in the traffic stays worth reading for seven years.
             exposure_lasts_years=7,
+            # MINE: what it costs the customers whose data it is.
+            loss_to_others={"low": 20e6, "high": 2e9},
         ),
         # Signatures can be forged: software updates, certificates, firmware.
         "forgery": risk(
@@ -144,6 +146,7 @@ def main():
         "tail_loss": money["tail"],
         "share_of_tail": {r["title"][:40]: r["tail_share"] for r in money["top_contributors"]},
         "intangible": money["intangible"],
+        "loss_to_others": {k: money["loss_to_others"][k] for k in ("eal", "tail")},
     }
     horizon("2_horizon_no_migration")
 

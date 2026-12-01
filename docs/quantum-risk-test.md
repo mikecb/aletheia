@@ -109,6 +109,11 @@ A CRQC exists in 0.5% of simulated first years, 9% of fifth years and about
   fraction of a percent, and about $1M of expected loss, more than half of it
   the migration's own outages. In year ten, unmigrated, the tail is about
   twenty times larger and forged signatures are better than one in four.
+- **Customers stand to lose more than the company.** With what exposed
+  traffic would cost the customers whose data it is entered beside what it
+  would cost the company (both ranges ours), the 12-month tail loss to others
+  is about $29M against the company's own $8M. It is shown beside the
+  company's figures and counted against no limit.
 - **Progress counts when it is recorded, and only as far as it goes.** The
   scan finding 14 of 40 signing keys migrated lowers this year's figure by
   about a fifth, where the plan alone changed nothing. The ten-year figure
@@ -190,8 +195,9 @@ in a hundred thousand.
 
 ## What is still open
 
-1. **Exposure is taken to build evenly.** Banked exposure assumes the same
-   amount is created each year and that all of it matters for the same time.
+1. **Exposure built evenly** (since addressed). A risk can now say how much
+   exposure each calendar year created, so a year with far more sensitive
+   traffic counts for more.
 2. **Progress is a share, not a path.** The horizon does not assume a plan
    advances between now and its date; it credits what is recorded and then
    the whole. A plan that will deliver steadily is understated in between.

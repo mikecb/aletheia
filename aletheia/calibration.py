@@ -104,6 +104,35 @@ def _split_logpmf(beliefs: Beliefs, losses: int, trials: int) -> float:
 # --- the record -------------------------------------------------------------
 
 
+# An estimate of something irreversible that judgement alone has moved this
+# far, either way, is flagged: nothing can happen to confirm it.
+UNCONFIRMED_MOVE = 3.0
+
+
+def _unconfirmable(risk: Risk) -> list[dict]:
+    judged = [ev for ev in risk.evidence if ev.kind == "judged"]
+    if not judged or len(judged) != len(risk.evidence):
+        return []
+
+    def rate(beliefs: Beliefs) -> float:
+        v = beliefs.vulnerability
+        return beliefs.frequency.shape / beliefs.frequency.rate * (v.a / (v.a + v.b) if v else 1)
+
+    moved = rate(inference.current_beliefs(risk)) / rate(risk.priors)
+    if 1 / UNCONFIRMED_MOVE <= moved <= UNCONFIRMED_MOVE:
+        return []
+    return [
+        {
+            "risk_id": risk.id,
+            "scope_id": risk.scope_id,
+            "reason": (
+                f"its estimate has moved by a factor of {moved:.1f} on judgement alone, "
+                "and it cannot be undone, so no outcome will confirm it"
+            ),
+        }
+    ]
+
+
 def _blank() -> dict:
     return {
         "risks_estimated": 0,
@@ -116,6 +145,11 @@ def _blank() -> dict:
         "coverage_expected": 0.0,
         "judgements_scored": 0,
         "judgement_log_gain": 0.0,
+        "precursors_expected": 0.0,
+        "precursors_observed": 0,
+        "driver_years_observed": 0.0,
+        "driver_occurrences_expected": 0.0,
+        "driver_occurrences_observed": 0.0,
     }
 
 
@@ -157,8 +191,34 @@ def compute(state: RegisterState, now: datetime, past: RegisterState | None = No
         since = risk.estimated_at or risk.created_at
         years = max(0.0, (now - since).total_seconds() / YEAR)
         losses, near, costs = _outcomes(state, risk, since, now)
-        k = _frequency_events(risk, losses, near)
+        # Near misses on a risk that names a precursor are its precursors.
+        watched = risk.spec.precursor
+        k = losses if watched else _frequency_events(risk, losses, near)
         prior = risk.priors
+        if watched and risk.estimated_by and years > 0:
+            expected = inference.fit_gamma(watched.frequency)
+            rec = sources.setdefault(source_of(risk.estimated_by), _blank())
+            rec["precursors_expected"] += expected.shape / expected.rate * years
+            rec["precursors_observed"] += near
+            spread = stats.nbinom(expected.shape, expected.rate / (expected.rate + years))
+            edge = (1 - watched.frequency.confidence) / 2
+            rec["ranges_tested"] += 1
+            rec["ranges_hit"] += int(spread.ppf(edge) <= near <= spread.ppf(1 - edge))
+            rec["coverage_expected"] += watched.frequency.confidence
+            more = float(spread.sf(near - 1)) if near else 1.0
+            if more < FLAG_TAIL:
+                flags.append(
+                    {
+                        "risk_id": risk.id,
+                        "scope_id": risk.scope_id,
+                        "reason": (
+                            f"{near} precursor(s) in {years:.1f} years; the estimate gave "
+                            f"that or more a {more:.1%} chance"
+                        ),
+                    }
+                )
+        if risk.spec.irreversible:
+            flags.extend(_unconfirmable(risk))
 
         if risk.estimated_by:
             rec = sources.setdefault(source_of(risk.estimated_by), _blank())
@@ -224,6 +284,31 @@ def compute(state: RegisterState, now: datetime, past: RegisterState | None = No
             rec = sources.setdefault(source_of(ev.submitted_by), _blank())
             rec["judgements_scored"] += 1
             rec["judgement_log_gain"] += gain
+
+    # What has been observed of a driver is scored against the range it was
+    # given: the only outcomes there are for conditions that arrive once.
+    for driver in state.drivers.values():
+        if driver.prior is None or not driver.estimated_by:
+            continue
+        seen = [
+            ev.observations
+            for ev in driver.evidence
+            if ev.kind == "observed" and ev.likelihood_ratio is None and ev.observations
+        ]
+        years = sum(float(o.get("years", 0)) for o in seen)
+        if years <= 0:
+            continue
+        occurred = sum(float(o.get("occurred", 0)) for o in seen)
+        prior = driver.prior
+        rec = sources.setdefault(source_of(driver.estimated_by), _blank())
+        rec["driver_years_observed"] += years
+        rec["driver_occurrences_expected"] += prior.a / (prior.a + prior.b) * years
+        rec["driver_occurrences_observed"] += occurred
+        spread = stats.betabinom(max(1, round(years)), prior.a, prior.b)
+        edge = (1 - driver.range.confidence) / 2
+        rec["ranges_tested"] += 1
+        rec["ranges_hit"] += int(spread.ppf(edge) <= occurred <= spread.ppf(1 - edge))
+        rec["coverage_expected"] += driver.range.confidence
 
     # A decision's expected gain is a range too, and is scored the same way
     # once the gain it actually brought has been recorded.

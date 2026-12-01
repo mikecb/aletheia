@@ -212,6 +212,23 @@ def simulate_risk(
     return RiskTrials(events=events, loss=loss * cost_factor)
 
 
+def simulate_others(risk_id: str, events: np.ndarray, stated, settings: Settings) -> np.ndarray:
+    """What each trial's events cost people outside the company. It is drawn
+    for the events already simulated, so it happens in the same trials as the
+    company's own loss, with sizes of its own."""
+    belief = inference.fit_lognormal(stated, settings.magnitude_prior_weight)
+    n = len(events)
+    centre = belief.mu + math.sqrt(belief.tau2) * _stream(
+        settings, "risk", risk_id, "others", "centre"
+    ).standard_normal(n)
+    sigma = math.sqrt(belief.sigma2)
+    loss = np.zeros(n)
+    for k in range(min(int(events.max(initial=0)), MAX_EVENTS_PER_TRIAL)):
+        z = _stream(settings, "risk", risk_id, "others", str(k)).standard_normal(n)
+        loss += np.where(events > k, np.exp(centre + sigma * z), 0.0)
+    return loss
+
+
 def _control_multiplier(control: Control, settings: Settings, year: int = 1) -> np.ndarray:
     """What a control multiplies its factor by in each trial. Its reduction
     and its reliability are drawn from their beliefs, and in each simulated

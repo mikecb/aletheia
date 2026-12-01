@@ -32,7 +32,7 @@ def add_business_days(start: datetime, days: int) -> datetime:
 
 
 def is_intangible(limit: str) -> bool:
-    return limit.startswith("intangible:")
+    return limit.startswith(("intangible:", "irreversible:"))
 
 
 def response_deadline(state: RegisterState, limit: str, now: datetime) -> datetime:
@@ -57,6 +57,8 @@ def measures(
         probability, limit = e.intangible[harm_class], budget.limits.intangible_limit(harm_class)
         if probability > 0 or limit > 0:
             out[f"intangible:{harm_class}"] = (probability, limit)
+    for harm_class, chance in exp.irreversible_measures(state, scope_id).items():
+        out[f"irreversible:{harm_class}"] = (chance, budget.limits.irreversible[harm_class])
     if budget.single_risk_limit is not None:
         for risk in state.live_risks():
             if risk.scope_id == scope_id and risk.spec.harm_class is None:

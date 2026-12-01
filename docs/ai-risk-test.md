@@ -103,18 +103,31 @@ those choices. The register is `examples/ai_risk.py`; run it with
    five to ten years, against powerful AI in one to two. Its reliability
    should rise over time and fall with capability. A control's reliability is
    a single belief with no clock.
-6. **Harm outside the firm.** Almost all the harm he describes falls on people
-   outside the company creating it. A company-scoped register would show a
-   frontier developer almost none of it. We had to make civilisation the
-   "company" to see it, and then nobody owns the top.
+6. **Harm outside the firm** (since addressed in part). Almost all the harm he
+   describes falls on people outside the company creating it. A company-scoped
+   register would show a frontier developer almost none of it. We had to make
+   civilisation the "company" to see it, and then nobody owns the top. A risk
+   can now state what one event costs others, and that is rolled up and shown
+   beside the company's own loss. It is shown and not limited: the engine
+   makes the externality visible to the people who own the risk, and holds
+   nobody to it.
 7. **Harm classes.** There is no class for loss of freedom or for
    concentration of power; integrity was the nearest fit and is not the same
    thing.
-8. **Unknown unknowns.** His fifth category cannot be entered. The register
-   is silent about it, and silence reads as zero.
-9. **Calibration has nothing to work with.** Sources are scored against
-   losses that happen. For an event that happens at most once, no score ever
-   arrives, so judgements about these risks are never checked.
+8. **Unknown unknowns** (since addressed). His fifth category could not be
+   entered. The register was silent about it, and silence read as zero. A
+   scope now carries a stated allowance for what the register does not
+   contain, added to its measures and shown apart. The example adds a quarter
+   (our number), which takes the 12-month chance of a life-and-safety
+   catastrophe from about 1.6% to about 2%. The tables in this document are
+   before that allowance.
+9. **Calibration has nothing to work with** (since addressed in part).
+   Sources are scored against losses that happen. For an event that happens
+   at most once, no score ever arrives. A one-off risk can now name a
+   precursor and be scored on those; what is observed of a driver is scored
+   against its range; and an irreversible estimate that judgement alone has
+   moved a long way is flagged. None of these scores the estimate of the
+   event itself.
 
 ## The horizon view, built in response
 
@@ -161,11 +174,12 @@ of a democracy turning AI on its own people, from about 0.9% to 1.6%. Both
 multipliers are ours. Whoever proposes such a control is shown whose risk it
 raises, and the owner of that risk sees the control named on it.
 
-What these do not do. Irreversibility has no weight of its own: a limit on
-probability treats a recoverable harm and a permanent one alike, and it is for
-whoever sets the limit to set it lower. A side effect is a fixed multiplier,
-not a belief that evidence updates. And the owner of the risk a control
-worsens is told, not asked.
+What these do not do. Irreversibility has no weight the engine chooses, but a
+budget can now hold a separate ten-year limit on what cannot be undone, and
+going over it opens a breach; the example sets 1% over ten years and is
+breached on both counts. A side effect is a fixed multiplier,
+not a belief that evidence updates. (The owner of a risk that a control
+worsens was at first only told; they now have to accept it too.)
 
 ## What would close the gaps
 
@@ -177,9 +191,7 @@ In rough order of value for the effort:
 4. **Reliability that changes with a driver.** Let a control's reliability
    depend on whether a driver is present, so a defence can fail exactly when
    it is needed.
-5. **An "unmodelled" allowance.** A stated reserve against what the register
-   does not contain, so that the absence of a risk is not shown as its
-   absence.
+5. **An "unmodelled" allowance.** Done: see gap 8 above.
 6. **More harm classes**, or let the risk function define them.
 
 The first two are also what the longer-horizon company risks would need:

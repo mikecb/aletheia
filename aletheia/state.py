@@ -39,6 +39,10 @@ class RegisterState(Model):
     # When the last entry was recorded: the moment the register describes.
     as_of: datetime | None = None
     settings: Settings = Settings()
+    # The allowance each scope carries for what the register does not contain,
+    # as a share added to its measures. A scope without one uses the nearest
+    # one above it.
+    unmodelled: dict[str, float] = {}
     scopes: dict[str, Scope] = {}
     drivers: dict[str, Driver] = {}
     risks: dict[str, Risk] = {}
@@ -82,6 +86,13 @@ class RegisterState(Model):
                     out.add(s.id)
                     frontier.append(s.id)
         return out
+
+    def allowance(self, scope_id: str) -> float:
+        """The share added to a scope's measures for what is not modelled."""
+        for current in (scope_id, *self.ancestors(scope_id)):
+            if current in self.unmodelled:
+                return self.unmodelled[current]
+        return 0.0
 
     def ancestors(self, scope_id: str) -> list[str]:
         """Parent, grandparent, ... up to the root."""
@@ -165,6 +176,14 @@ def apply(state: RegisterState, entry: Entry) -> None:
         case "risk_proposed":
             proposal = Proposal(**p["proposal"])
             state.proposals[proposal.id] = proposal
+        case "unmodelled_set":
+            if p["share"] is None:
+                state.unmodelled.pop(p["scope_id"], None)
+            else:
+                state.unmodelled[p["scope_id"]] = p["share"]
+        case "proposal_endorsed":
+            proposal = state.proposals[p["proposal_id"]]
+            proposal.accepted_for = sorted({*proposal.accepted_for, *p["scopes"]})
         case "proposal_decided":
             proposal = state.proposals[p["proposal_id"]]
             proposal.status = p["status"]

@@ -847,7 +847,25 @@ def test_a_control_can_make_another_risk_more_likely(company):
     assert seen["title"] == "Data leak"
     assert int(seen["eal"]["after"]) > int(seen["eal"]["before"]) == data_before
     assert int(out["effect"]["eal"]["after"]) < int(out["effect"]["eal"]["before"])
-    s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "ok:rep")
+    # It raises Dee's risk, so Pat's acceptance alone does not put it in place.
+    assert out["also_awaiting"] == [{"scope": "Data", "owner": "dee"}]
+    part = s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "ok:rep")
+    assert part["status"] == "pending" and part["accepted_for"] == ["Platform"]
+    assert part["still_needs"] == [{"scope": "Data", "owner": "dee"}]
+    assert s.get_risk(agent("dee"), leak)["events_per_year"] == leak_before["events_per_year"]
+    # Pat has answered; it now waits on Dee, who is shown what it is.
+    assert out["proposal_id"] not in [
+        a.get("proposal_id") for a in s.list_my_actions(agent("pat"))["actions"]
+    ]
+    (asked,) = [
+        a
+        for a in s.list_my_actions(agent("dee"))["actions"]
+        if a.get("proposal_id") == out["proposal_id"]
+    ]
+    assert asked["type"] == "decide_proposal" and asked["accepted_for"] == ["Platform"]
+    assert asked["control"]["also_affects"][0]["risk_id"] == leak
+    done = s.decide_proposal(agent("dee"), out["proposal_id"], "accept", "worth it", "ok:dee")
+    assert done["status"] == "accepted"
     leak_after = s.get_risk(agent("dee"), leak)
     assert leak_after["events_per_year"] == pytest.approx(
         1.5 * leak_before["events_per_year"], rel=0.15
@@ -887,6 +905,7 @@ def test_a_planned_control_carries_its_side_effect_with_it(company):
         },
     )
     s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "ok:rep")
+    s.decide_proposal(agent("dee"), out["proposal_id"], "accept", "ok", "ok:rep:dee")
     after = s.get_horizon(agent("dee"), company.data)["money"]
     # Half done: half the side effect today (twice as often); all of it later (three times).
     now = int(after["expected_loss_in_year"]["1"]) / int(before["expected_loss_in_year"]["1"])
@@ -914,3 +933,108 @@ def test_a_side_effect_names_another_real_risk(company):
                 control=base | {"also_affects": effects},
             )
         assert "also_affects" in e.value.message
+
+
+def side_effect(company, key, multiplier=1.5, who="pat"):
+    return company.service.record_control(
+        agent(who),
+        company.risks["outage"],
+        "replicate everything",
+        key,
+        control={
+            "name": f"Second region {key}",
+            "factor": "frequency",
+            "reduction": {"low": 0.5, "high": 0.7},
+            "also_affects": [
+                {"risk_id": company.risks["leak"], "frequency_multiplier": multiplier}
+            ],
+        },
+    )
+
+
+def test_the_owner_whose_risk_it_raises_can_refuse(company):
+    s = company.service
+    before = s.get_risk(agent("pat"), company.risks["outage"])["events_per_year"]
+    out = side_effect(company, "a")
+    # Either owner can answer first, and one refusal ends it.
+    assert s.decide_proposal(agent("dee"), out["proposal_id"], "reject", "no", "no")["status"] == (
+        "rejected"
+    )
+    with pytest.raises(AletheiaError) as e:
+        s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "late")
+    assert e.value.code == "conflict"
+    assert s.get_risk(agent("pat"), company.risks["outage"])["events_per_year"] == before
+    # Someone with no part in it cannot answer.
+    out = side_effect(company, "b")
+    with pytest.raises(AletheiaError) as e:
+        s.decide_proposal(agent("rita"), out["proposal_id"], "accept", "ok", "rita")
+    assert e.value.code == "not_permitted_for_tier"
+    # It is taken or left as it stands.
+    with pytest.raises(AletheiaError) as e:
+        s.decide_proposal(
+            agent("dee"), out["proposal_id"], "amend", "ok", "am", amendments={"name": "x"}
+        )
+    assert "as it stands" in e.value.message
+
+
+def test_the_owner_above_both_can_settle_it(company):
+    s = company.service
+    out = side_effect(company, "a")
+    (asked,) = [
+        a for a in s.list_my_actions(agent("ceo"))["actions"] if a["type"] == "decide_proposal"
+    ]
+    assert {n["owner"] for n in asked["still_needs"]} == {"pat", "dee"}
+    done = s.decide_proposal(agent("ceo"), out["proposal_id"], "accept", "decided", "ceo")
+    assert done["status"] == "accepted"
+    assert s.get_risk(agent("dee"), company.risks["leak"])["affected_by_controls"]
+    assert s.verify()["consistent"]
+
+
+def test_lowering_someone_elses_risk_needs_only_your_own_owner(company):
+    s = company.service
+    out = side_effect(company, "a", multiplier=0.5)
+    assert out["also_awaiting"] == []
+    assert (
+        s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "ok")["status"]
+        == "accepted"
+    )
+
+
+# --- exposure that was not created evenly ----------------------------------------
+
+
+def test_coverage_follows_when_the_exposure_was_created(company):
+    """The clock reads December 2026. Exposure lasts six years, and the control
+    has been in place since the start of 2025: two of the six years."""
+    s = company.service
+
+    def covers(by_year, key):
+        risk_id = add_risk(
+            s,
+            "pat",
+            company.platform,
+            f"Recorded traffic {key}",
+            origin="exogenous",
+            arises_from=None,
+            frequency={"low": 0.01, "high": 0.04},
+            magnitude={"low": 1_000_000, "high": 50_000_000},
+            drivers=[{"driver_id": "drv_recession", "frequency_multiplier": 2}],
+            exposure_lasts_years=6,
+            exposure_by_year=by_year,
+        )
+        out = record(company, risk_id, key, from_now_on=True, in_place_since="2025-01-01")
+        return out["control"]["covers_share_of_exposure_now"], risk_id
+
+    even, _ = covers(None, "even")
+    assert even == pytest.approx(1.94 / 6, abs=0.02)
+    # Most of what matters was recorded in 2022, before the control: it covers less.
+    early, risk_id = covers({2022: 5}, "early")
+    assert early == pytest.approx(1.94 / 10, abs=0.02)
+    # Most of it was recorded in 2026, after the control: it covers more.
+    late, _ = covers({"2026": 5}, "late")
+    assert late == pytest.approx((1 + 0.94 * 5) / (4.06 + 1 + 0.94 * 5), abs=0.03)
+    assert early < even < late
+    assert s.get_risk(agent("pat"), risk_id)["exposure_by_year"] == {2022: 5.0}
+    assert s.verify()["consistent"]
+    with pytest.raises(AletheiaError):
+        covers({2022: -1}, "bad")

@@ -40,6 +40,7 @@ def _shifted(limits: Limits, amount: dict[str, float], sign: int) -> Limits:
         eal=max(0.0, limits.eal + sign * amount["eal"]),
         tail=max(0.0, limits.tail + sign * amount["tail"]),
         intangible={c: v for c, v in intangible.items() if v > 0},
+        irreversible=limits.irreversible,
     )
 
 

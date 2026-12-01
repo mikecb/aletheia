@@ -236,9 +236,15 @@ def build_server(
         {scope_id: share} summing to 1, optional starts_on (a date, for a
         risk that cannot happen before it, such as a rule taking effect),
         optional exposure_lasts_years (for a risk whose exposure is banked:
-        how long what is exposed stays worth having, such as recorded data),
+        how long what is exposed stays worth having, such as recorded data;
+        with optional exposure_by_year {calendar year: amount relative to an
+        ordinary year} where it was not created evenly),
         optional irreversible (true for something that happens once and cannot
-        be undone). An
+        be undone), optional precursor {description, frequency} (something
+        observable expected before the risk happens, and how often; record each
+        one as a near miss on the risk, and estimates are scored on them),
+        optional loss_to_others (a range: what one event costs people outside
+        the company; shown beside the company's own loss, never added to it). An
         intangible risk sets harm_class and has no magnitude. Each estimate is a calibrated range:
         {low, high, most_likely?, confidence (default 0.9)}."""
         return call(service.propose_risk, risk, rationale, idempotency_key)
@@ -655,7 +661,9 @@ def build_server(
     ) -> dict:
         """Prepare a budget change for the owner of `scope_id` to commit in
         person. `allocations` gives each child scope its limits
-        {eal, tail, intangible?: {harm_class: probability}, single_risk_limit?};
+        {eal, tail, intangible?: {harm_class: probability}, irreversible?:
+        {harm_class: the highest acceptable chance over ten years of something
+        that cannot be undone}, single_risk_limit?};
         `reserve` is what the owner holds back. Children plus reserve may not
         exceed what the scope holds. `limits` sets the scope's own limits and
         is allowed only for the company scope."""

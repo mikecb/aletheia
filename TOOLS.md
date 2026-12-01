@@ -1,6 +1,6 @@
 # Aletheia — Tool Interface
 
-Status: draft v0.17 · 2026-12-01 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.23 · 2026-12-01 · companion to [DESIGN.md](DESIGN.md) and
 [STACK.md](STACK.md)
 
 The tool interface is how every agent, a person's or the platform's, works with
@@ -97,7 +97,7 @@ most material item comes first.
 
 | Tool | Tier | Purpose |
 |---|---|---|
-| `get_scope` | Read | One scope: owner, budget limits, current measures, state against each limit, reserve, children with their states, the top contributors to the tail, and the split between losses arising inside and outside the company. |
+| `get_scope` | Read | One scope: owner, budget limits, current measures, state against each limit, reserve, children with their states, the top contributors to the tail, the split between losses arising inside and outside the company, what the same risks would cost people outside the company (beside the company's own loss, never added to it), and the allowance included for what the register does not contain, with what the scope's own loss record suggests it should be. |
 | `list_risks` | Read | Risks in a scope and, optionally, its descendants. Filters: origin, harm class, driver, staleness, response status. Ordered by contribution to the scope's tail. |
 | `get_risk` | Read | One risk in full: description, origin, owner, apportionment, factors with current estimates, drivers, controls, responses, linked decisions and loss events. |
 | `get_estimate_history` | Read | The chain for one factor of one risk: starting prior, each piece of evidence with its source and likelihood, and each resulting posterior. |
@@ -110,11 +110,11 @@ most material item comes first.
 
 | Tool | Tier | Purpose |
 |---|---|---|
-| `propose_risk` | Write | A new risk: description, owning scope, origin, harm class if intangible, a prior for each factor with its reference class, drivers (each making the risk more or less frequent, or required for it to happen at all), links, and optionally `starts_on` for a risk that cannot happen before a date `exposure_lasts_years` for one whose exposure is banked, and `irreversible` for something that happens once and cannot be undone. Always a proposal. |
+| `propose_risk` | Write | A new risk: description, owning scope, origin, harm class if intangible, a prior for each factor with its reference class, drivers (each making the risk more or less frequent, or required for it to happen at all), links, and optionally `starts_on` for a risk that cannot happen before a date `exposure_lasts_years` for one whose exposure is banked (with `exposure_by_year` where it was not created evenly), `irreversible` for something that happens once and cannot be undone, and `precursor` for an observable event expected before it (recorded as near misses, and what its estimate is scored on). Always a proposal. |
 | `propose_risk_change` | Write | A change to a risk that is not to its estimate: title, description, reference class, what it arises from, drivers, apportionment, or retirement. Always a proposal. |
 | `submit_evidence` | Write | Evidence bearing on one or more factors of a risk. Observed evidence is applied; judged evidence follows the autonomy tiers. See 3.1. |
 | `report_loss_event` | Write | A loss or near miss, with date, cost if known, and the risk it belongs to (or none). Held as `pending_confirmation` until a person confirms it, unless a person reported it. |
-| `record_control` | Write | Record a control on a risk (the factor it acts on, the share it removes when working, how reliably it works), change or remove one, or record tests of one. A control with `planned_for` is a plan: the longer horizon counts it from its date, and until it is changed to `planned_for: null` it lowers the risk today only by its recorded `progress` (the share done). A control with `from_now_on` protects only what is created after it is in place, so it covers nothing at first and more as older exposure ages out. `also_affects` names other risks the control makes more or less frequent while it is in place; the result says whose they are. Test results apply at once; anything else goes to the risk's owner. |
+| `record_control` | Write | Record a control on a risk (the factor it acts on, the share it removes when working, how reliably it works), change or remove one, or record tests of one. A control with `planned_for` is a plan: the longer horizon counts it from its date, and until it is changed to `planned_for: null` it lowers the risk today only by its recorded `progress` (the share done). A control with `from_now_on` protects only what is created after it is in place, so it covers nothing at first and more as older exposure ages out. `also_affects` names other risks the control makes more or less frequent while it is in place; the result says whose they are, and a control that raises a risk in another scope takes effect only when that scope's owner has accepted it too. Test results apply at once; anything else goes to the risk's owner. |
 | `challenge_estimate` | Write | A reasoned objection to a risk's starting ranges (with better ones) or to a judgement on it (by evidence id). Opens a proposal for the owner. The evidence recorded since still counts on restated ranges. Cannot be used against observed evidence. |
 
 ### 2.4 Owner decisions
@@ -134,7 +134,7 @@ view after signing in.
 
 | Tool | Tier | Purpose |
 |---|---|---|
-| `draft_budget_allocation` | Draft | Set or change the allocation of a scope's budget across its children and reserve, or move budget between siblings. Checked against the allocation invariant before a link is issued. |
+| `draft_budget_allocation` | Draft | Set or change the allocation of a scope's budget across its children and reserve, or move budget between siblings. Limits are money (expected and tail loss), a yearly chance for each intangible harm class, and optionally `irreversible`: for a harm class, the highest acceptable chance over ten years of something that cannot be undone, which breaches like the others. Checked against the allocation invariant before a link is issued. |
 | `draft_acceptance` | Draft | A parent owner's acceptance of a child's excess: the amount or probability, the term, the conditions. Intangible limits route to the CEO. |
 | `draft_scope_change` | Draft | Add, move, or merge scopes, change an owner, or move a risk to another scope (which is how a scope is split). Shows the budgets as they would be and the breaches that would pass to a new owner. Committed by the owner of the lowest scope containing everything affected. |
 | `get_approval` | Read | The status of a draft or requested approval: waiting, committed, declined, or expired. |

@@ -658,3 +658,146 @@ def test_a_risk_shows_how_far_its_estimate_can_be_trusted(company):
     assert now["scored_as_of"] is not None
     quiet = s.get_risk(agent("pat"), company.risks["supplier"])["calibration"]
     assert quiet["estimated_by"] == "pat" and quiet["flags"] == []
+
+
+# --- risks that can happen at most once -----------------------------------------
+
+
+def one_off(company, **overrides):
+    return add_risk(
+        company.service,
+        "pat",
+        company.platform,
+        overrides.pop("title", "Loss of control of an autonomous system"),
+        harm_class="life_and_safety",
+        frequency={"low": 0.001, "high": 0.01},
+        irreversible=True,
+        **overrides,
+    )
+
+
+WATCHED = {
+    "description": "A system is caught acting against its instructions in testing",
+    "frequency": {"low": 0.5, "high": 2.0},
+}
+
+
+def precursors(company, risk_id, n):
+    s = company.service
+    for i in range(n):
+        out = report(company, agent("pat"), f"pre{i}", kind="near_miss", risk_id=risk_id)
+        s.decide_loss(person("pat"), out["event_id"], "confirm")
+
+
+def test_a_one_off_risk_is_scored_on_its_precursors(company):
+    s = company.service
+    risk_id = one_off(company, precursor=WATCHED)
+    assert s.get_risk(agent("pat"), risk_id)["precursor"]["frequency"]["low"] == 0.5
+    later(company, days=365)
+    precursors(company, risk_id, 1)
+    s.calibrate()
+    record = s.store.read().calibration["sources"]["pat"]
+    # About one a year was said, and one was seen: inside the range.
+    assert record["precursors_observed"] == 1
+    assert record["precursors_expected"] == pytest.approx(1.1, abs=0.3)
+    hits = (record["ranges_tested"], record["ranges_hit"])
+    assert not [f for f in s.store.read().calibration["flags"] if f["risk_id"] == risk_id]
+    # Nine more in the same year is far outside it, and the estimate is flagged.
+    precursors_more(company, risk_id, 9)
+    s.calibrate()
+    record = s.store.read().calibration["sources"]["pat"]
+    assert record["precursors_observed"] == 10
+    assert record["ranges_tested"] == hits[0] and record["ranges_hit"] == hits[1] - 1
+    (flag,) = [f for f in s.store.read().calibration["flags"] if f["risk_id"] == risk_id]
+    assert "10 precursor(s)" in flag["reason"]
+    # Precursors are not counted as the event itself.
+    assert record["events_observed"] == 0
+
+
+def precursors_more(company, risk_id, n):
+    s = company.service
+    for i in range(n):
+        out = report(company, agent("pat"), f"more{i}", kind="near_miss", risk_id=risk_id)
+        s.decide_loss(person("pat"), out["event_id"], "confirm")
+
+
+def test_what_is_observed_of_a_driver_is_scored_against_its_range(company):
+    s = company.service
+    s.set_driver(
+        person("rita"),
+        {"id": "drv_law", "name": "The law passes", "range": {"low": 0.02, "high": 0.1}},
+        "our reading",
+        "law",
+    )
+    driver = s.store.read().drivers["drv_law"]
+    assert driver.estimated_by == "rita" and driver.estimated_at is not None
+
+    def observe(key, years, occurred):
+        s.submit_driver_evidence(
+            agent("rita"),
+            "drv_law",
+            "observed",
+            "what happened",
+            "the record",
+            key,
+            observations={"years": years, "occurred": occurred},
+            source={"ref": key},
+        )
+        s.calibrate()
+        return s.store.read().calibration["sources"]["rita"]
+
+    quiet = observe("first", 5, 0)
+    assert quiet["driver_years_observed"] == 5 and quiet["driver_occurrences_observed"] == 0
+    assert quiet["driver_occurrences_expected"] == pytest.approx(0.27, abs=0.1)
+    assert quiet["ranges_tested"] == quiet["ranges_hit"] == 1 and quiet["range_factor"] == 1
+    # Present in four of the next five years: far more often than the range allowed.
+    wrong = observe("second", 5, 4)
+    assert wrong["driver_occurrences_observed"] == 4
+    assert wrong["ranges_tested"] == 1 and wrong["ranges_hit"] == 0 and wrong["range_factor"] < 1
+    # A fixed number is not a belief and is not scored.
+    assert "ceo" not in s.store.read().calibration["sources"]
+
+
+def test_an_irreversible_estimate_moved_far_by_judgement_alone_is_flagged(company):
+    s = company.service
+    risk_id = one_off(company)
+
+    def judge(key, ratio):
+        median = s.get_risk(agent("pat"), risk_id)["estimate"]["frequency"]["p50"]
+        out = s.submit_evidence(
+            agent("pat"),
+            risk_id,
+            "judged",
+            "a reading of the news",
+            [
+                {
+                    "factor": "frequency",
+                    "reasoning": "r",
+                    "likelihood_ratio": ratio,
+                    "threshold": median,
+                }
+            ],
+            "r",
+            key,
+            source={"ref": key},
+            confidence=0.9,
+        )
+        if out.get("proposal_id"):
+            s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", f"ok:{key}")
+        s.calibrate()
+        return [f for f in s.store.read().calibration["flags"] if f["risk_id"] == risk_id]
+
+    start = s.get_risk(agent("pat"), risk_id)["estimate"]["frequency"]["mean"]
+    assert judge("small", 1.3) == []
+    for i in range(14):
+        flags = judge(f"big{i}", 20)
+    assert s.get_risk(agent("pat"), risk_id)["estimate"]["frequency"]["mean"] > 3 * start, (
+        s.get_risk(agent("pat"), risk_id)["estimate"]["frequency"],
+        start,
+    )
+    (flag,) = flags
+    assert "on judgement alone" in flag["reason"] and "cannot be undone" in flag["reason"]
+    # The same move on a risk that can recur is left to outcomes to judge.
+    assert not [
+        f for f in s.store.read().calibration["flags"] if f["risk_id"] == company.risks["outage"]
+    ]

@@ -29,13 +29,31 @@ def exceeds(measure: float, limit: float) -> bool:
 YEAR = timedelta(days=365.25)
 
 
+def created(by_year: dict[int, float] | None, start: datetime, end: datetime) -> float:
+    """How much exposure is created between two moments, in ordinary years'
+    worth: the time between them, with each calendar year weighted by what
+    the risk says was created in it."""
+    if end <= start:
+        return 0.0
+    if not by_year:
+        return (end - start) / YEAR
+    total = 0.0
+    for year in range(start.year, end.year + 1):
+        opens = max(start, datetime(year, 1, 1, tzinfo=start.tzinfo))
+        closes = min(end, datetime(year + 1, 1, 1, tzinfo=start.tzinfo))
+        if closes > opens:
+            total += by_year.get(year, 1.0) * ((closes - opens) / YEAR)
+    return total
+
+
 def covered(control, risk, at: datetime | None, complete: bool = False):
     """The control as it stands at a moment: the share of the risk's exposure
     it covers then.
 
     A control that protects only what is created after it covers the share of
-    the still-live exposure created since, taking exposure to be created
-    evenly and to stay live for as long as the risk says it lasts. A planned
+    the still-live exposure created since, where exposure stays live for as
+    long as the risk says it lasts and is created evenly unless the risk says
+    how much was created in each year. A planned
     control covers the part recorded as done, and the rest once the plan is
     `complete`."""
     lasts = risk.spec.exposure_lasts_years
@@ -43,7 +61,11 @@ def covered(control, risk, at: datetime | None, complete: bool = False):
     def banked(since: datetime | None) -> float:
         if not control.from_now_on or lasts is None or at is None or since is None:
             return 1.0
-        return min(1.0, max(0.0, (at - since) / (YEAR * lasts)))
+        oldest = at - YEAR * lasts
+        live = created(risk.spec.exposure_by_year, oldest, at)
+        if live <= 0:
+            return 1.0
+        return created(risk.spec.exposure_by_year, max(since, oldest), at) / live
 
     if control.planned_for is None:
         share = banked(control.in_place_since)
@@ -144,6 +166,12 @@ class Exposure:
     intangible: dict[str, float]
     # harm class -> risk id -> probability of that risk's event
     intangible_risks: dict[str, dict[str, float]] = field(default_factory=dict)
+    # The share of these measures that is allowance for what is not modelled.
+    unmodelled: float = 0.0
+    # Loss to people outside the company: expected, tail, and by risk. Beside
+    # the company's own loss, never part of it. None where no risk states any.
+    others: tuple[float, float] | None = None
+    others_by_risk: dict[str, float] = field(default_factory=dict)
 
 
 def scope_exposure(state: RegisterState, trials: Trials, scope_id: str) -> Exposure:
@@ -155,7 +183,22 @@ def scope_exposure(state: RegisterState, trials: Trials, scope_id: str) -> Expos
     any_event = {c: np.zeros(settings.trials, dtype=bool) for c in HARM_CLASSES}
     by_class: dict[str, dict[str, float]] = {c: {} for c in HARM_CLASSES}
 
+    outside = np.zeros(settings.trials)
+    outside_parts: dict[str, float] = {}
     for risk in state.live_risks():
+        if risk.spec.loss_to_others is not None:
+            # An intangible risk belongs wholly to its scope; a priced one may be shared.
+            part_of = (
+                float(risk.scope_id in inside)
+                if risk.spec.harm_class is not None
+                else sum(s for target, s in risk.apportionment.items() if target in inside)
+            )
+            if part_of > 0:
+                theirs = part_of * simulation.simulate_others(
+                    risk.id, trials.risk(risk.id).events, risk.spec.loss_to_others, settings
+                )
+                outside += theirs
+                outside_parts[risk.id] = float(theirs.mean())
         if risk.spec.harm_class is not None:
             if risk.scope_id in inside:
                 happened = trials.risk(risk.id).events > 0
@@ -170,16 +213,30 @@ def scope_exposure(state: RegisterState, trials: Trials, scope_id: str) -> Expos
         total += part
 
     worst = simulation.worst_trials(total, settings)
+    # The allowance for what the register does not contain is added to the
+    # scope's measures and to no risk: the contributions below are what is
+    # modelled, and fall short of the whole by exactly the allowance.
+    more = 1 + state.allowance(scope_id)
     return Exposure(
         scope_id=scope_id,
-        loss=total,
-        eal=simulation.expected_loss(total),
-        tail=float(total[worst].mean()),
+        loss=total * more,
+        eal=simulation.expected_loss(total) * more,
+        tail=float(total[worst].mean()) * more,
         contributions={
             rid: (float(part.mean()), float(part[worst].mean())) for rid, part in parts.items()
         },
-        intangible={c: float(v.mean()) for c, v in any_event.items()},
+        intangible={c: min(1.0, float(v.mean()) * more) for c, v in any_event.items()},
         intangible_risks=by_class,
+        unmodelled=more - 1,
+        others=(
+            (
+                simulation.expected_loss(outside) * more,
+                simulation.tail_loss(outside, settings) * more,
+            )
+            if outside_parts
+            else None
+        ),
+        others_by_risk=outside_parts,
     )
 
 
@@ -229,6 +286,7 @@ def scope_horizon(
     years: tuple[int, ...] = HORIZONS,
     cache=None,
     now: datetime | None = None,
+    money: bool = True,
 ) -> Horizon:
     """Carry the simulation forward a year at a time. What is believed about
     each rate and each probability is drawn once per trial and holds for all
@@ -243,12 +301,13 @@ def scope_horizon(
     control being recorded as in place is not counted."""
     settings = state.settings
     inside = state.subtree(scope_id)
+    more = 1 + state.allowance(scope_id)  # for what the register does not contain
     harms, priced = [], []
     for r in state.active_risks():
         if r.spec.harm_class is not None:
             if r.scope_id in inside:
                 harms.append(r)
-        else:
+        elif money:
             share = sum(s for target, s in r.apportionment.items() if target in inside)
             if share > 0:
                 priced.append((r, share))
@@ -376,15 +435,15 @@ def scope_horizon(
                 for r in harms:
                     if r.spec.harm_class == harm_class:
                         any_event |= happened[r.id]
-                out.intangible[harm_class][year] = float(any_event.mean())
+                out.intangible[harm_class][year] = min(1.0, float(any_event.mean()) * more)
                 final = [
                     happened[r.id]
                     for r in harms
                     if r.spec.harm_class == harm_class and r.spec.irreversible
                 ]
                 if final:
-                    out.irreversible.setdefault(harm_class, {})[year] = float(
-                        np.logical_or.reduce(final).mean()
+                    out.irreversible.setdefault(harm_class, {})[year] = min(
+                        1.0, float(np.logical_or.reduce(final).mean()) * more
                     )
             for r in harms:
                 out.risks[r.id][year] = float(happened[r.id].mean())
@@ -392,12 +451,12 @@ def scope_horizon(
                 out.drivers[driver_id][year] = float(present[driver_id].mean())
             if priced:
                 out.in_year[year] = (
-                    simulation.expected_loss(total),
-                    simulation.tail_loss(total, settings),
+                    simulation.expected_loss(total) * more,
+                    simulation.tail_loss(total, settings) * more,
                 )
                 out.cumulative[year] = (
-                    simulation.expected_loss(running),
-                    simulation.tail_loss(running, settings),
+                    simulation.expected_loss(running) * more,
+                    simulation.tail_loss(running, settings) * more,
                 )
                 for r, _ in priced:
                     out.priced[r.id][year] = (float(lost[r.id].mean()), this_year[r.id])
@@ -408,6 +467,23 @@ def risk_tail(state: RegisterState, trials: Trials, risk_id: str) -> float:
     """A single risk's own tail loss, for the single-risk limit."""
     loss = trials.risk(risk_id).loss
     return 0.0 if loss is None else simulation.tail_loss(loss, state.settings)
+
+
+IRREVERSIBLE_YEARS = 10
+
+
+def irreversible_measures(state: RegisterState, scope_id: str) -> dict[str, float]:
+    """For each harm class a scope's budget limits it on: the chance, over ten
+    years, that something which cannot be undone happens. Dates are taken
+    from the moment the register describes, so a replay gives the same answer."""
+    budget = state.budgets.get(scope_id)
+    if budget is None or not budget.limits.irreversible:
+        return {}
+    h = scope_horizon(state, scope_id, (IRREVERSIBLE_YEARS,), now=state.as_of, money=False)
+    return {
+        harm_class: h.irreversible.get(harm_class, {}).get(IRREVERSIBLE_YEARS, 0.0)
+        for harm_class in budget.limits.irreversible
+    }
 
 
 # --- budget states -----------------------------------------------------------
@@ -447,6 +523,8 @@ def budget_status(state: RegisterState, exposure: Exposure) -> dict:
         limit = budget.limits.intangible_limit(harm_class)
         if probability > 0 or limit > 0:
             add(f"intangible:{harm_class}", probability, limit)
+    for harm_class, chance in irreversible_measures(state, exposure.scope_id).items():
+        add(f"irreversible:{harm_class}", chance, budget.limits.irreversible[harm_class])
     worst = max((lim["state"] for lim in limits.values()), key=_ORDER.__getitem__)
     return {"state": worst, "limits": limits}
 

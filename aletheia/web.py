@@ -123,6 +123,14 @@ agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
 <td class="state {{ l.state }}">{{ l.state }}</td></tr>{% else %}
 <tr><td colspan="5" class="muted">No budget set. Expected annual loss {{ s.eal|money }}, tail loss {{ s.tail|money }}.</td></tr>
 {% endfor %}</table></div>
+{% if s.loss_to_others %}<p>To people outside the company, the same risks carry an expected loss of
+ {{ s.loss_to_others.eal|money }} a year and a tail loss of {{ s.loss_to_others.tail|money }}.
+ <span class="muted">This is not the company's loss and is not counted against any limit.
+ Most of it: {% for r in s.loss_to_others.by_risk[:3] %}{{ r.title }} ({{ r.eal|money }}){% if not loop.last %}, {% endif %}{% endfor %}.</span></p>{% endif %}
+{% if s.unmodelled.share %}<p class="muted">These figures include an allowance of
+ {{ "%.0f"|format(s.unmodelled.share * 100) }}% for what the register does not contain
+ ({{ s.unmodelled.eal|money }} of the expected loss and {{ s.unmodelled.tail|money }} of the tail),
+ set for {{ s.unmodelled.set_on }}. It belongs to no risk.</p>{% endif %}
 {% if s.breaches %}<h2>Open breaches</h2><div class="wrap"><table>
 <tr><th>Limit</th><th>Status</th><th>Held by</th><th>Due</th></tr>
 {% for b in s.breaches %}<tr><td>{{ b.limit|limit }}</td><td>{{ b.status }}</td><td>{{ b.holder }}</td>
@@ -244,6 +252,9 @@ def _limit(name: str) -> str:
     """A limit's name as a person would say it."""
     if name.startswith("intangible:"):
         return f"{_words(name.split(':', 1)[1]).capitalize()} (chance in a year)"
+    if name.startswith("irreversible:"):
+        what = _words(name.split(":", 1)[1]).capitalize()
+        return f"{what} that cannot be undone (chance in ten years)"
     return LIMITS.get(name, _words(name).capitalize())
 
 
@@ -253,7 +264,8 @@ def _percent(value) -> str:
 
 def _amount(row: dict, name: str, field: str) -> str:
     """One side of a limit: money, or a chance for an intangible limit."""
-    return _percent(row[field]) if name.startswith("intangible:") else _money(row[field])
+    chance = name.startswith(("intangible:", "irreversible:"))
+    return _percent(row[field]) if chance else _money(row[field])
 
 
 def _action(a: dict) -> str:
@@ -301,6 +313,14 @@ def _budget_rows(budgets: list[dict]) -> list[dict]:
                     lead + _limit(f"intangible:{harm}"),
                     old["intangible"].get(harm, 0),
                     new["intangible"].get(harm, 0),
+                    _percent,
+                )
+            was = old.get("irreversible") or {}
+            for harm in sorted(set(new.get("irreversible") or {}) | set(was)):
+                add(
+                    lead + _limit(f"irreversible:{harm}"),
+                    was.get(harm),
+                    new["irreversible"].get(harm),
                     _percent,
                 )
         if b["single_risk_limit"] is not None or now.get("single_risk_limit") is not None:

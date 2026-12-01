@@ -680,3 +680,115 @@ def test_the_whole_breach_history_replays_from_the_ledger(company):
         "limit_warning",
         "notification_queued",
     }
+
+
+# --- the ten-year limit on what cannot be undone ---------------------------------
+
+
+def final_risk(company):
+    return add_risk(
+        company.service,
+        "pat",
+        company.platform,
+        "Permanent loss of the operating licence",
+        harm_class="licence_to_operate",
+        frequency={"low": 0.004, "high": 0.012},
+        irreversible=True,
+    )
+
+
+def with_limits(company, key, **platform):
+    s = company.service
+    d = s.draft_budget_allocation(
+        agent("ceo"),
+        company.root,
+        "plan",
+        key,
+        limits={
+            "eal": 100e6,
+            "tail": 400e6,
+            "intangible": {"licence_to_operate": 0.05},
+            "irreversible": {"licence_to_operate": 0.5},
+        },
+        allocations={
+            company.platform: {
+                "eal": 50e6,
+                "tail": 200e6,
+                "intangible": {"licence_to_operate": 0.05},
+            }
+            | platform
+        },
+    )
+    return s.commit_draft(person("ceo"), d["draft_id"])
+
+
+def test_inside_the_yearly_limit_and_over_the_ten_year_one_is_a_breach(company):
+    s = company.service
+    final_risk(company)
+    with_limits(company, "a")
+    # About 0.8% a year against a yearly limit of 5%: well inside, and no
+    # ten-year limit on Platform yet.
+    view = s.get_scope(agent("pat"), company.platform)
+    assert (
+        view["budget_state"] == "within" and "irreversible:licence_to_operate" not in view["limits"]
+    )
+    assert s.list_breaches(agent("pat"))["breaches"] == []
+
+    # No more than 2% over ten years. Ten years of 0.8% is about 8%.
+    with_limits(company, "b", irreversible={"licence_to_operate": 0.02})
+    view = s.get_scope(agent("pat"), company.platform)
+    limit = view["limits"]["irreversible:licence_to_operate"]
+    assert limit["state"] == "breached" and limit["limit"] == 0.02
+    assert 0.04 < limit["measure"] < 0.12
+    assert view["limits"]["intangible:licence_to_operate"]["state"] == "within"
+    assert view["budget"]["limits"]["irreversible"] == {"licence_to_operate": 0.02}
+    # Like any intangible breach it opens at once and the owner above is told.
+    (breach,) = s.list_breaches(agent("pat"))["breaches"]
+    assert breach["limit"] == "irreversible:licence_to_operate" and breach["status"] == "open"
+    assert ("respond_to_breach", "irreversible:licence_to_operate") in actions(company, "pat")
+    (row,) = s.get_horizon(agent("pat"), company.platform)["harm_classes"]
+    assert row["ten_year_limit_on_what_cannot_be_undone"] == 0.02
+    assert row["of_which_cannot_be_undone"]["10"] == limit["measure"]
+    # The company's own, looser ten-year limit is not breached.
+    root = s.get_scope(agent("ceo"), company.root)
+    assert root["limits"]["irreversible:licence_to_operate"]["state"] == "within"
+    assert s.verify()["consistent"]
+
+
+def test_a_defence_brings_it_back_inside_and_the_breach_closes(company):
+    s = company.service
+    risk_id = final_risk(company)
+    with_limits(company, "b", irreversible={"licence_to_operate": 0.02})
+    (breach,) = s.list_breaches(agent("pat"))["breaches"]
+    out = s.record_control(
+        agent("pat"),
+        risk_id,
+        "independent sign-off before every release",
+        "ctl",
+        control={
+            "name": "Independent sign-off",
+            "factor": "frequency",
+            "reduction": {"low": 0.95, "high": 0.99},
+            "reliability": {"low": 0.97, "high": 0.999},
+        },
+    )
+    s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "ok")
+    limit = s.get_scope(agent("pat"), company.platform)["limits"]["irreversible:licence_to_operate"]
+    assert limit["state"] == "within" and limit["measure"] < 0.02
+    later(company, days=40)
+    assert s.get_breach(agent("pat"), breach["breach_id"])["status"] == "closed"
+
+
+def test_only_what_cannot_be_undone_counts_toward_it(company):
+    s = company.service
+    add_risk(
+        s,
+        "pat",
+        company.platform,
+        "A suspension that can be lifted",
+        harm_class="licence_to_operate",
+        frequency={"low": 0.004, "high": 0.012},
+    )
+    with_limits(company, "b", irreversible={"licence_to_operate": 0.02})
+    limit = s.get_scope(agent("pat"), company.platform)["limits"]["irreversible:licence_to_operate"]
+    assert limit["measure"] == 0 and limit["state"] == "within"
