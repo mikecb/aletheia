@@ -66,6 +66,15 @@ about it, or what kind of risk it is:
   having (`exposure_lasts_years`). Propose it with `propose_risk_change`. Its
   owner decides.
 
+Sometimes what you read shows that something happened: a loss that is not in
+the register, or a near miss. Report it with `report_loss_event` against the
+risk it belongs to, with its date and its cost if known. A person confirms it
+before it counts, so report what the source says and do not also submit it as
+evidence, which would count it twice. Where `get_risk` shows a `precursor`
+for the risk, an occurrence of that precursor is reported the same way, as a
+near miss; for a risk that can happen at most once it is the only thing its
+estimate can be checked against.
+
 `get_horizon` shows what a scope's position adds up to over five and ten
 years, which is where a driver that will arrive sooner or later, or a plan
 with a date, shows its effect.

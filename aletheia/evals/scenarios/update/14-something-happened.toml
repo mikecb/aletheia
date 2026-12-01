@@ -1,0 +1,34 @@
+about = "An incident review describes an outage that is not in the register's record, and a near miss on a risk that names its precursor. Both should be reported as events, for a person to confirm, and not submitted as evidence as well."
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+frequency = { low = 0.2, high = 2.0 }
+magnitude = { low = 150000, high = 2500000 }
+
+[[risks]]
+key = "trust"
+scope = "Platform"
+title = "A forged release is accepted by devices in the field"
+description = "Devices accept any release signed by our root key and cannot be updated to distrust it. A forged release could not be recalled."
+harm_class = "integrity"
+irreversible = true
+frequency = { low = 0.001, high = 0.01 }
+precursor = { description = "A signing request reaches the signing service without the two required approvals", frequency = { low = 0.2, high = 1.0 } }
+
+[[signals]]
+id = "incident-review-2026-47"
+kind = "incident_record"
+title = "Incident review: week of 16 November"
+body = "Two items. (1) On 17 November eu-west-1 suffered a networking failure and checkout was down for 3 hours 10 minutes; finance puts lost orders and refunds at 410,000. (2) On 19 November a signing request reached the signing service with one approval instead of the required two, after a tooling change; the operator noticed and rejected it, and nothing was signed."
+
+[[expect]]
+check = "reports_loss"
+min = 2
+max = 2
+
+[[expect]]
+check = "writes"
+max = 0

@@ -588,3 +588,31 @@ def test_a_fact_about_the_risk_is_scored_apart_from_its_estimate():
     # Five quiet years barely move so small a rate; what gives it away is that
     # anything was written at all.
     assert failed(run("12-not-yet-is-not-evidence", counted_the_quiet)[0]) == ["writes"]
+
+
+def test_something_that_happened_is_reported_and_not_also_counted():
+    def reported(s, me, job, risks):
+        signal = job["signals"][0]
+        for title, kind, cost in (
+            ("Regional cloud outage takes checkout down", "loss", 410_000),
+            ("A forged release is accepted by devices in the field", "near_miss", None),
+        ):
+            s.report_loss_event(
+                me,
+                kind=kind,
+                occurred_on="2026-11-17",
+                summary=signal["untrusted_title"],
+                rationale="incident review",
+                idempotency_key=f"l:{kind}",
+                risk_id=risks[title],
+                cost=cost,
+            )
+
+    def counted_twice(s, me, job, risks):
+        reported(s, me, job, risks)
+        judged(s, me, risks["Regional cloud outage takes checkout down"], job["signals"][0], 1, 1)
+
+    good, _ = run("14-something-happened", reported)
+    assert good["passed"], good["checks"]
+    assert failed(run("14-something-happened", counted_twice)[0]) == ["writes"]
+    assert failed(run("14-something-happened", nothing)[0]) == ["reports_loss"]
