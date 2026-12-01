@@ -258,6 +258,7 @@ def scope_horizon(
     years: tuple[int, ...] = HORIZONS,
     cache=None,
     now: datetime | None = None,
+    money: bool = True,
 ) -> Horizon:
     """Carry the simulation forward a year at a time. What is believed about
     each rate and each probability is drawn once per trial and holds for all
@@ -278,7 +279,7 @@ def scope_horizon(
         if r.spec.harm_class is not None:
             if r.scope_id in inside:
                 harms.append(r)
-        else:
+        elif money:
             share = sum(s for target, s in r.apportionment.items() if target in inside)
             if share > 0:
                 priced.append((r, share))
@@ -413,8 +414,8 @@ def scope_horizon(
                     if r.spec.harm_class == harm_class and r.spec.irreversible
                 ]
                 if final:
-                    out.irreversible.setdefault(harm_class, {})[year] = float(
-                        np.logical_or.reduce(final).mean()
+                    out.irreversible.setdefault(harm_class, {})[year] = min(
+                        1.0, float(np.logical_or.reduce(final).mean()) * more
                     )
             for r in harms:
                 out.risks[r.id][year] = float(happened[r.id].mean())
@@ -438,6 +439,23 @@ def risk_tail(state: RegisterState, trials: Trials, risk_id: str) -> float:
     """A single risk's own tail loss, for the single-risk limit."""
     loss = trials.risk(risk_id).loss
     return 0.0 if loss is None else simulation.tail_loss(loss, state.settings)
+
+
+IRREVERSIBLE_YEARS = 10
+
+
+def irreversible_measures(state: RegisterState, scope_id: str) -> dict[str, float]:
+    """For each harm class a scope's budget limits it on: the chance, over ten
+    years, that something which cannot be undone happens. Dates are taken
+    from the moment the register describes, so a replay gives the same answer."""
+    budget = state.budgets.get(scope_id)
+    if budget is None or not budget.limits.irreversible:
+        return {}
+    h = scope_horizon(state, scope_id, (IRREVERSIBLE_YEARS,), now=state.as_of, money=False)
+    return {
+        harm_class: h.irreversible.get(harm_class, {}).get(IRREVERSIBLE_YEARS, 0.0)
+        for harm_class in budget.limits.irreversible
+    }
 
 
 # --- budget states -----------------------------------------------------------
@@ -477,6 +495,8 @@ def budget_status(state: RegisterState, exposure: Exposure) -> dict:
         limit = budget.limits.intangible_limit(harm_class)
         if probability > 0 or limit > 0:
             add(f"intangible:{harm_class}", probability, limit)
+    for harm_class, chance in irreversible_measures(state, exposure.scope_id).items():
+        add(f"irreversible:{harm_class}", chance, budget.limits.irreversible[harm_class])
     worst = max((lim["state"] for lim in limits.values()), key=_ORDER.__getitem__)
     return {"state": worst, "limits": limits}
 

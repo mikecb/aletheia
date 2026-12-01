@@ -248,6 +248,9 @@ def _limit(name: str) -> str:
     """A limit's name as a person would say it."""
     if name.startswith("intangible:"):
         return f"{_words(name.split(':', 1)[1]).capitalize()} (chance in a year)"
+    if name.startswith("irreversible:"):
+        what = _words(name.split(":", 1)[1]).capitalize()
+        return f"{what} that cannot be undone (chance in ten years)"
     return LIMITS.get(name, _words(name).capitalize())
 
 
@@ -257,7 +260,8 @@ def _percent(value) -> str:
 
 def _amount(row: dict, name: str, field: str) -> str:
     """One side of a limit: money, or a chance for an intangible limit."""
-    return _percent(row[field]) if name.startswith("intangible:") else _money(row[field])
+    chance = name.startswith(("intangible:", "irreversible:"))
+    return _percent(row[field]) if chance else _money(row[field])
 
 
 def _action(a: dict) -> str:
@@ -305,6 +309,14 @@ def _budget_rows(budgets: list[dict]) -> list[dict]:
                     lead + _limit(f"intangible:{harm}"),
                     old["intangible"].get(harm, 0),
                     new["intangible"].get(harm, 0),
+                    _percent,
+                )
+            was = old.get("irreversible") or {}
+            for harm in sorted(set(new.get("irreversible") or {}) | set(was)):
+                add(
+                    lead + _limit(f"irreversible:{harm}"),
+                    was.get(harm),
+                    new["irreversible"].get(harm),
                     _percent,
                 )
         if b["single_risk_limit"] is not None or now.get("single_risk_limit") is not None:

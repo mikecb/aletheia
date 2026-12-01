@@ -357,6 +357,8 @@ def main():
             "eal": 5e12,
             "tail": 2e13,
             "intangible": {"life_and_safety": 0.001, "integrity": 0.005},
+            # No more than 1% over ten years of what cannot be undone. MINE.
+            "irreversible": {"life_and_safety": 0.01, "integrity": 0.01},
         },
         allocations={
             scopes["Frontier AI developers"]: {

@@ -170,9 +170,10 @@ of a democracy turning AI on its own people, from about 0.9% to 1.6%. Both
 multipliers are ours. Whoever proposes such a control is shown whose risk it
 raises, and the owner of that risk sees the control named on it.
 
-What these do not do. Irreversibility has no weight of its own: a limit on
-probability treats a recoverable harm and a permanent one alike, and it is for
-whoever sets the limit to set it lower. A side effect is a fixed multiplier,
+What these do not do. Irreversibility has no weight the engine chooses, but a
+budget can now hold a separate ten-year limit on what cannot be undone, and
+going over it opens a breach; the example sets 1% over ten years and is
+breached on both counts. A side effect is a fixed multiplier,
 not a belief that evidence updates. (The owner of a risk that a control
 worsens was at first only told; they now have to accept it too.)
 

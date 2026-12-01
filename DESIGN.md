@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.25 · 2026-12-01
+Status: draft v0.26 · 2026-12-01
 
 ## 1. Summary
 
@@ -360,15 +360,23 @@ then; for money, the loss in each of those years and in total.
   horizon it does not recur in a trial after it has happened; and time
   without it is not counted as evidence, because had it happened nobody
   would be counting. The horizon reports, for each kind of harm, how much of
-  the chance is of something irreversible. The engine gives irreversibility
-  no extra weight of its own: that is for whoever sets the limit.
+  the chance is of something irreversible. A budget can hold a second limit
+  for it: the highest acceptable chance, over ten years, of something in that
+  harm class that cannot be undone. Whoever sets budgets decides the figure;
+  the engine adds no weight of its own.
 - **Beside the limit.** A yearly limit kept every year still allows more as
   the years add up (a limit of p allows 1 - (1 - p)^n over n years). The view
   shows the chance beside what the limit allows, and marks where the chance is
   past it. A scope can be inside its limit this year and well past what that
   limit allows over ten.
-- **It informs; it does not breach.** Breaches stay on the 12-month measure.
-  The horizon is for the owner and whoever sets the limit.
+- **It informs; with one exception it does not breach.** Breaches stay on the
+  12-month measures, and the horizon is for the owner and whoever sets the
+  limit. The exception is the ten-year limit on what cannot be undone: for a
+  harm that leaves no later year in which to put things right, a yearly
+  measure is the wrong test. It opens at once and escalates like any
+  intangible breach. It is set scope by scope and is not part of the rule
+  that children's limits must fit within the parent's, since each scope's
+  measure already includes everything beneath it.
 - **It assumes today, and the plan.** Estimates are held as they are now, and
   defences as they are now or are planned to be. It is what the current
   position and its plans add up to, not a forecast of what else will change.

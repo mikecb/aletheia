@@ -659,7 +659,9 @@ def build_server(
     ) -> dict:
         """Prepare a budget change for the owner of `scope_id` to commit in
         person. `allocations` gives each child scope its limits
-        {eal, tail, intangible?: {harm_class: probability}, single_risk_limit?};
+        {eal, tail, intangible?: {harm_class: probability}, irreversible?:
+        {harm_class: the highest acceptable chance over ten years of something
+        that cannot be undone}, single_risk_limit?};
         `reserve` is what the owner holds back. Children plus reserve may not
         exceed what the scope holds. `limits` sets the scope's own limits and
         is allowed only for the company scope."""

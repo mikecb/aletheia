@@ -819,7 +819,7 @@ class Service:
     def _status_view(status: dict) -> dict:
         limits = {}
         for name, lim in status["limits"].items():
-            money = not name.startswith("intangible")
+            money = not name.startswith(("intangible", "irreversible"))
             limits[name] = {
                 "measure": _money(lim["measure"]) if money else _p(lim["measure"]),
                 "limit": _money(lim["limit"]) if money else _p(lim["limit"]),
@@ -834,6 +834,7 @@ class Service:
             "eal": _money(limits.eal),
             "tail": _money(limits.tail),
             "intangible": {c: _p(v) for c, v in limits.intangible.items()},
+            "irreversible": {c: _p(v) for c, v in limits.irreversible.items()},
         }
 
     def get_scope(
@@ -1023,6 +1024,10 @@ class Service:
             row: dict[str, Any] = {"harm_class": harm_class, "chance_within": by_year(chance)}
             if harm_class in h.irreversible:
                 row["of_which_cannot_be_undone"] = by_year(h.irreversible[harm_class])
+                held = budget.limits.irreversible.get(harm_class) if budget else None
+                if held is not None:
+                    # The one limit held over the horizon: it can breach.
+                    row["ten_year_limit_on_what_cannot_be_undone"] = _p(held)
             if budget:
                 # The yearly limit, held every year, allows this much in all.
                 allowed = {y: 1 - (1 - limit) ** y for y in h.years}

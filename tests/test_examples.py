@@ -24,6 +24,8 @@ def test_the_ai_risk_stress_test_shows_what_its_write_up_claims():
     assert {(b["scope"], b["limit"]) for b in out["6_breaches"]} >= {
         ("Civilisation", "intangible:life_and_safety"),
         ("Civilisation", "intangible:integrity"),
+        ("Civilisation", "irreversible:life_and_safety"),
+        ("Civilisation", "irreversible:integrity"),
     }
     # They are absent from the money view.
     assert {title for title, _ in out["7_money_view"]["top"]} == {

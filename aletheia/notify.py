@@ -26,6 +26,12 @@ def _limit(name: str) -> str:
         return "tail loss"
     if name.startswith("intangible:"):
         return name.split(":", 1)[1].replace("_", " ") + " limit"
+    if name.startswith("irreversible:"):
+        return (
+            "ten-year limit on "
+            + name.split(":", 1)[1].replace("_", " ")
+            + " that cannot be undone"
+        )
     return "single-risk limit"
 
 

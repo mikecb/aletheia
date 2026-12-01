@@ -1,6 +1,6 @@
 # Aletheia — Tool Interface
 
-Status: draft v0.21 · 2026-12-01 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.22 · 2026-12-01 · companion to [DESIGN.md](DESIGN.md) and
 [STACK.md](STACK.md)
 
 The tool interface is how every agent, a person's or the platform's, works with
@@ -134,7 +134,7 @@ view after signing in.
 
 | Tool | Tier | Purpose |
 |---|---|---|
-| `draft_budget_allocation` | Draft | Set or change the allocation of a scope's budget across its children and reserve, or move budget between siblings. Checked against the allocation invariant before a link is issued. |
+| `draft_budget_allocation` | Draft | Set or change the allocation of a scope's budget across its children and reserve, or move budget between siblings. Limits are money (expected and tail loss), a yearly chance for each intangible harm class, and optionally `irreversible`: for a harm class, the highest acceptable chance over ten years of something that cannot be undone, which breaches like the others. Checked against the allocation invariant before a link is issued. |
 | `draft_acceptance` | Draft | A parent owner's acceptance of a child's excess: the amount or probability, the term, the conditions. Intangible limits route to the CEO. |
 | `draft_scope_change` | Draft | Add, move, or merge scopes, change an owner, or move a risk to another scope (which is how a scope is split). Shows the budgets as they would be and the breaches that would pass to a new owner. Committed by the owner of the lowest scope containing everything affected. |
 | `get_approval` | Read | The status of a draft or requested approval: waiting, committed, declined, or expired. |

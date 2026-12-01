@@ -404,6 +404,10 @@ class Limits(Model):
     eal: float = Field(ge=0)
     tail: float = Field(ge=0)
     intangible: dict[HarmClass, float] = {}
+    # For each harm class, the highest acceptable chance over ten years of
+    # something that cannot be undone. A class that is not listed has none.
+    # This is the one limit held over a horizon and not over a year.
+    irreversible: dict[HarmClass, float] = {}
 
     def intangible_limit(self, harm_class: str) -> float:
         return self.intangible.get(harm_class, 0.0)  # type: ignore[arg-type]
