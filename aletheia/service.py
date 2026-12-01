@@ -1049,8 +1049,11 @@ class Service:
             "as_of": when.isoformat() if when else None,
             "created_at": risk.created_at.isoformat(),
             "calibration": self._risk_calibration(state, risk),
+            "exposure_lasts_years": risk.spec.exposure_lasts_years,
             "controls": [
-                self._control_view(c)
+                self._control_view(
+                    exp.covered(c, risk, state.as_of) if c.planned_for is None else c
+                )
                 for c in (*state.controls_on(risk.id), *state.controls_on(risk.id, planned=True))
             ],
         }
@@ -4032,7 +4035,7 @@ class Service:
             scale = 1.0
             for control in state.controls_on(risk.id):
                 if control.factor in on:
-                    scale *= inference.control_multiplier(control)
+                    scale *= inference.control_multiplier(exp.covered(control, risk, state.as_of))
             ev.scale = scale
 
     def _build_control(
@@ -4055,6 +4058,8 @@ class Service:
             "reliability",
             "included_in_estimate",
             "planned_for",
+            "from_now_on",
+            "in_place_since",
         }
         if set(raw) - allowed:
             raise AletheiaError(
@@ -4069,6 +4074,7 @@ class Service:
                 "reliability": existing.reliability_range.model_dump(),
                 "included_in_estimate": existing.included_in_estimate,
                 "planned_for": existing.planned_for,
+                "from_now_on": existing.from_now_on,
             }
             if existing
             else {"reliability": self.DEFAULT_RELIABILITY, "included_in_estimate": False}
@@ -4106,10 +4112,43 @@ class Service:
                     f"{what}: a planned control is not in place, so it cannot already "
                     "be in the estimate",
                 )
+        now = self.store.clock()
+        from_now_on = bool(raw.get("from_now_on"))
+        if from_now_on and risk.spec.exposure_lasts_years is None:
+            raise AletheiaError(
+                "invalid_input",
+                f"{what}: from_now_on is for a risk that says how long its exposure lasts "
+                "(exposure_lasts_years)",
+            )
+        if from_now_on and raw["included_in_estimate"]:
+            raise AletheiaError(
+                "invalid_input",
+                f"{what}: a control that protects only what comes after it is measured "
+                "from when it was put in place, not against the estimate",
+            )
+        since = None
+        if planned_for is None:
+            # In place: from the date given, or since it was first in place, or now.
+            try:
+                since = _parse_date(raw["in_place_since"]) if raw.get("in_place_since") else None
+            except ValueError:
+                raise AletheiaError(
+                    "invalid_input", f"{what}: in_place_since is a date, such as 2025-06-30"
+                ) from None
+            if since is not None and since > now:
+                raise AletheiaError(
+                    "invalid_input",
+                    f"{what}: in_place_since is in the future; use planned_for for a plan",
+                )
+            since = since or (existing.in_place_since if existing else None) or now
+        elif raw.get("in_place_since"):
+            raise AletheiaError("invalid_input", f"{what}: a planned control is not in place yet")
         control = Control(
             id=control_id,
             risk_id=risk.id,
             planned_for=planned_for,
+            from_now_on=from_now_on,
+            in_place_since=since,
             name=str(raw["name"]).strip(),
             description=str(raw.get("description") or ""),
             factor=raw["factor"],
@@ -4130,7 +4169,15 @@ class Service:
     @staticmethod
     def _control_view(c: Control) -> dict:
         w = inference.control_reliability(c)
-        return {
+        extra = {}
+        if c.from_now_on:
+            # Protects only what is created after it is in place.
+            extra = {
+                "from_now_on": True,
+                "in_place_since": c.in_place_since.date().isoformat() if c.in_place_since else None,
+                "covers_share_of_exposure_now": round(c.covers, 3),
+            }
+        return extra | {
             "control_id": c.id,
             "risk_id": c.risk_id,
             "name": c.name,
@@ -4210,7 +4257,9 @@ class Service:
                 result = {
                     "outcome": "applied",
                     "reason": "Test results are observations and apply at any size.",
-                    "control": self._control_view(after.controls[existing.id]),
+                    "control": self._control_view(
+                        exp.covered(after.controls[existing.id], risk, self.store.clock())
+                    ),
                     "effect": self._effect_on(state, after, risk.scope_id),
                 }
                 record(
@@ -4254,7 +4303,11 @@ class Service:
                 "reason": "A control changes what the risk is believed to be; its owner decides.",
                 "proposal_id": proposal.id,
                 "awaiting": state.scopes[risk.scope_id].owner,
-                "control": self._control_view(proposed),
+                "control": self._control_view(
+                    proposed
+                    if proposed.planned_for
+                    else exp.covered(proposed, risk, self.store.clock())
+                ),
                 "effect": self._effect_on(state, after, risk.scope_id)
                 | {"note": "what it would do if the owner accepts"},
             }
@@ -4270,6 +4323,7 @@ class Service:
         "arises_from",
         "drivers",
         "apportionment",
+        "exposure_lasts_years",
     )
 
     def propose_risk_change(

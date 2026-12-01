@@ -208,7 +208,7 @@ def _control_multiplier(control: Control, settings: Settings, year: int = 1) -> 
     reduction = stats.beta.ppf(_uniform(settings, "control", control.id, "reduction"), r.a, r.b)
     reliability = stats.beta.ppf(_uniform(settings, "control", control.id, "reliability"), w.a, w.b)
     works = _uniform(settings, "control", control.id, "works", *_year(year)) < reliability
-    multiplier = 1 - reduction * works
+    multiplier = 1 - reduction * works * control.covers
     if control.included_in_estimate:
         # Already in the risk's estimate: only departures from its baseline count.
         multiplier = multiplier / (1 - control.baseline)
@@ -242,6 +242,7 @@ def cache_key(
                 inference.control_reliability(c).model_dump(),
                 c.included_in_estimate,
                 c.baseline,
+                round(c.covers, 3),
             ]
             for c in controls
         ]

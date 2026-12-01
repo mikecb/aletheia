@@ -325,7 +325,7 @@ def control_effect(control: Control) -> float:
     """The share of its factor a control is expected to remove: its expected
     reduction when working, times the probability it works."""
     r, w = control.reduction, control_reliability(control)
-    return (r.a / (r.a + r.b)) * (w.a / (w.a + w.b))
+    return (r.a / (r.a + r.b)) * (w.a / (w.a + w.b)) * control.covers
 
 
 def control_multiplier(control: Control) -> float:

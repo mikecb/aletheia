@@ -220,8 +220,17 @@ class Control(Model):
     # the first full year after its date, and stops counting it once that
     # date has passed without the control being recorded as in place.
     planned_for: datetime | None = None
+    # For a control that protects only what is created after it is in place:
+    # encrypting new traffic does nothing for traffic already recorded. Its
+    # effect then grows as the older, unprotected exposure ages out, over the
+    # time the risk says its exposure lasts.
+    from_now_on: bool = False
+    in_place_since: datetime | None = None
+    # The share of the risk's exposure the control covers at the moment being
+    # simulated. Worked out for each simulation; never stored as anything else.
+    covers: float = 1.0
 
-    _planned_utc = field_validator("planned_for")(_in_utc)
+    _planned_utc = field_validator("planned_for", "in_place_since")(_in_utc)
 
 
 class DriverLink(Model):
@@ -248,6 +257,11 @@ class RiskSpec(Model):
     # into force, a deadline. Until then it is in the register and in the
     # longer horizon, and not in the 12-month measures.
     starts_on: datetime | None = None
+    # For a risk whose exposure is banked: how many years what is exposed
+    # stays worth having. Traffic recorded today can be read by whoever
+    # breaks its encryption while its contents still matter. A control marked
+    # `from_now_on` protects only what is created after it.
+    exposure_lasts_years: float | None = Field(default=None, gt=0, le=100)
 
     _starts_utc = field_validator("starts_on")(_in_utc)
 

@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.17 · 2026-12-01
+Status: draft v0.18 · 2026-12-01
 
 ## 1. Summary
 
@@ -323,6 +323,14 @@ then; for money, the loss in each of those years and in total.
   is. A plan whose date has passed without that is overdue: the horizon stops
   counting it and says so. Both are placed so as not to flatter, the risk at
   the earlier edge of its year and the control at the later.
+- **Banked exposure.** For some risks the thing at risk is created before the
+  event and stays exposed for years: traffic recorded now and read later. Such
+  a risk says how long its exposure lasts. A control marked as protecting only
+  what comes after it then covers nothing on the day it is in place, and more
+  as older exposure ages out, taking exposure to be created evenly: a control
+  two years old on exposure that lasts six covers a third. This holds in the
+  12-month measures as well as the horizon. Its effect is that the date such a
+  control goes in matters more than its strength.
 - **Beside the limit.** A yearly limit kept every year still allows more as
   the years add up (a limit of p allows 1 - (1 - p)^n over n years). The view
   shows the chance beside what the limit allows, and marks where the chance is
