@@ -6,7 +6,7 @@ happens until a machine exists that can break today's public-key cryptography
 (a "CRQC"), the data it would expose is being collected now, and the defence
 is a migration that takes years and has regulatory dates attached.
 
-Figures marked SURVEY, NIST or GOOGLE come from published sources as reported
+Figures marked SURVEY or GOOGLE, and the NIST and 2029 dates, come from published sources as reported
 by secondary coverage (see docs/quantum-risk-test.md); they were not checked
 against the primary documents. Everything marked MINE is this file's.
 
@@ -85,21 +85,23 @@ def build():
             frequency={"low": 0.0001, "high": 0.0005},
             drivers=only_with,
         ),
-        # NIST: quantum-vulnerable public-key algorithms deprecated after 2030
-        # and disallowed after 2035. A date, not a chance: it starts on 1 January
-        # 2036. MINE: the rate.
+        # NIST disallows quantum-vulnerable public-key algorithms after 2035,
+        # but the dates organisations now hold themselves and their suppliers
+        # to are earlier: Google and Cloudflare have both set 2029. So the
+        # deadline that bites is the end of 2029. A date, not a chance.
+        # MINE: the rate.
         "deadline": risk(
             "deadline",
             "Platform",
             "pat",
-            title="Still on disallowed cryptography when the standards deadline passes",
+            title="Still on old cryptography after the 2029 deadline",
             origin="endogenous",
             arises_from="the pace of our own migration",
             harm_class="licence_to_operate",
             # If we are still on them then, trouble most years. It cannot
             # happen before the date.
             frequency={"low": 0.3, "high": 0.9},
-            starts_on="2036-01-01",
+            starts_on="2030-01-01",
         ),
         # The ordinary one: the migration breaks something.
         "migration": risk(
@@ -180,10 +182,11 @@ def main():
         )
 
     migration = plan(
-        "pat", "forgery", "pq-signatures", "Post-quantum signatures everywhere", "2029-12-31"
+        "pat", "forgery", "pq-signatures", "Post-quantum signatures everywhere", "2029-06-30"
     )
     plan("dee", "harvest", "pq-kex", "Post-quantum key exchange on customer traffic", "2027-12-31")
-    plan("pat", "deadline", "retire", "Old algorithms retired", "2030-12-31")
+    # Planned with a quarter in hand before the deadline.
+    plan("pat", "deadline", "retire", "Old algorithms retired", "2029-09-30")
     out["4_twelve_months_with_the_plan"] = s.get_scope(agent("ceo"), root)["intangible"]
     horizon("4_horizon_with_migration_as_planned")
 

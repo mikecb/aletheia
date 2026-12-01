@@ -29,6 +29,10 @@ reported by secondary coverage; the primary documents were not opened.
   public-key algorithms after 2030 and disallows them after 2035
   ([CSA note](https://labs.cloudsecurityalliance.org/research/csa-research-note-nist-ir8547-pqc-transition-20261030-csa-st/),
   [Help Net Security](https://www.helpnetsecurity.com/2026/10/28/nist-post-quantum-cryptography-migration-roadmap/)).
+  The dates organisations now set for themselves are earlier: Google and
+  Cloudflare are both reported to have moved their targets to 2029
+  ([SecurityWeek](https://www.securityweek.com/google-slashes-quantum-resource-requirements-for-breaking-cryptocurrency-encryption/amp/)).
+  The register takes the end of 2029 as the deadline that bites.
 - **Progress so far.** Most human web traffic through Cloudflare used
   post-quantum key exchange by late 2025, while F5 reports whole sectors at
   about a third
@@ -46,9 +50,9 @@ ten. The company, its risks, their rates and the inventory scan are invented.
 | A CRQC exists | A persistent driver with an arrival curve |
 | Recorded traffic is decrypted later | A priced risk that happens only with the driver |
 | Signatures can be forged | An intangible risk (integrity), only with the driver |
-| Still on disallowed algorithms at the deadline | An intangible risk (licence to operate) that starts on 1 January 2036 |
+| Still on old algorithms after the 2029 deadline | An intangible risk (licence to operate) that starts on 1 January 2030 |
 | The migration breaks something | An ordinary priced risk |
-| Migrating to post-quantum algorithms | Planned controls with dates: key exchange by end 2027, signatures by end 2029, old algorithms retired by end 2030 |
+| Migrating to post-quantum algorithms | Planned controls with dates: key exchange by end 2027, signatures by mid 2029, old algorithms retired by September 2029 |
 | The Google estimate | Judged evidence on the driver |
 | An inventory scan: 14 of 40 signing keys migrated | Tests of the control |
 
@@ -59,38 +63,44 @@ prompted (below). The register's clock is 1 December 2026, so year 5 begins in
 December 2030 and year 10 in December 2035. Figures move a little between
 runs.
 
+| Past the 2029 deadline on old algorithms (licence to operate) | 12 months | 5 years | 10 years |
+|---|---|---|---|
+| No migration | 0 | 65% | 96% |
+| Old algorithms retired by September 2029, as planned | 0 | 17% | 45% |
+
 | Forged signatures (integrity) | 12 months | 5 years | 10 years |
 |---|---|---|---|
 | No migration | 0.2% | 6% | 28% |
-| After the Google estimate | 0.2% | 6% | 31% |
-| Migration as planned | 0.2% | 5% | 13% |
-| After the inventory scan | 0.2% | 5% | 23% |
-
-| Past the deadline on old algorithms (licence to operate) | 12 months | 5 years | 10 years |
-|---|---|---|---|
-| No migration | 0 | 0 | 42% |
-| Old algorithms retired by end 2030, as planned | 0 | 0 | 9% |
+| After the Google estimate | 0.3% | 6% | 31% |
+| Migration as planned | 0.3% | 4% | 12% |
+| After the inventory scan | 0.3% | 5% | 22% |
 
 | Money | This year | Year 5 | Year 10 |
 |---|---|---|---|
-| Expected loss in that year, no migration | $0.9M | $2.9M | $12M |
-| Tail loss in that year, no migration | $8M | $47M | $206M |
-| Tail loss in that year, migration as planned | $8M | $15M | $43M |
-| Chance recorded traffic has been read, no migration | 0.2% | 4% | 25% |
+| Expected loss in that year, no migration | $1.0M | $3.0M | $11M |
+| Tail loss in that year, no migration | $10M | $48M | $191M |
+| Tail loss in that year, migration as planned | $10M | $15M | $58M |
+| Chance recorded traffic has been read, no migration | 0.2% | 5% | 24% |
 | The same, key exchange migrated by end 2027 | 0.2% | 2% | 8% |
 
 A CRQC exists in 0.5% of simulated first years, 9% of fifth years and about
 40% of tenth years.
 
-- **The horizon view earns its place.** At 12 months this is invisible: a
-  fraction of a percent, and under $1M of expected loss, most of it the
-  migration's own outages. In year ten, unmigrated, the tail is twenty-five
-  times larger and forged signatures are better than one in four.
+- **The deadline arrives before the machine probably does.** With 2029 as the
+  date, the largest risk inside five years is being found on old algorithms,
+  at 65% if nothing is done, against 6% for a forged signature. For this
+  company the next three years are a delivery problem with a date on it, and
+  the quantum computer is what the date is for.
+- **The plan leaves a real residue.** Even on plan, the deadline risk is 17%
+  by year five and 45% by year ten, because the plan is entered as 70% to 95%
+  reliable and that doubt recurs every year. That is the number to argue
+  about: how sure anyone is that the old algorithms will be gone everywhere.
 - **A plan is shown as a plan.** The migration lowers nothing in the next 12
-  months, and the engine says so. It lowers year five a little, because
-  signatures are not due until the end of 2029, and year ten a great deal.
-- **The deadline has the right shape.** Nothing until the year the rule takes
-  effect, then 42% if the old algorithms are still in use.
+  months, and the engine says so.
+- **The horizon view earns its place.** At 12 months this is invisible: a
+  fraction of a percent, and about $1M of expected loss, more than half of it
+  the migration's own outages. In year ten, unmigrated, the tail is about
+  twenty times larger and forged signatures are better than one in four.
 - **A scan moved the long-run number more than the headline news did.** A
   twenty-fold cut in the cost of the attack moved the ten-year figure by about
   three points. Finding the signing migration a third done moved it by ten.
@@ -119,9 +129,9 @@ A CRQC exists in 0.5% of simulated first years, 9% of fifth years and about
    recorded, as if it protected the past. The real question is Mosca's: how
    long the data must stay secret, plus how long the migration takes, against
    when the machine arrives. The engine has no place for the first two.
-4. **A date is not a chance** (since addressed). The standards deadline is
-   known: nothing before it, then a step. Entered as a rate, it showed 2% this
-   year and 19% over ten, the wrong shape at both ends.
+4. **A date is not a chance** (since addressed). The deadline is known:
+   nothing before it, then a step. Entered as a rate, it showed 2% this year
+   and 19% over ten, the wrong shape at both ends.
 5. **A defence that completes over time** (since addressed). A control had
    one state, in place or not, so a migration plan could not be entered.
 6. **Only-if.** A risk that cannot happen without its driver has to be written

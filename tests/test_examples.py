@@ -75,16 +75,19 @@ def test_the_quantum_stress_test_shows_what_its_write_up_claims():
     def licence(step):
         return out[step]["by_harm"]["licence_to_operate"]
 
-    assert licence("2_horizon_no_migration")["5"] == 0
-    assert licence("2_horizon_no_migration")["10"] > 0.25
+    # Nothing before the end of 2029; after it, near certain if nothing is done.
+    assert licence("2_horizon_no_migration")["1"] == 0
+    assert licence("2_horizon_no_migration")["5"] > 0.4
     assert (
         licence("4_horizon_with_migration_as_planned")["10"]
-        < 0.5 * licence("2_horizon_no_migration")["10"]
+        < 0.6 * licence("2_horizon_no_migration")["10"]
     )
+    # The deadline comes before the machine probably does.
+    assert licence("2_horizon_no_migration")["5"] > 5 * bare[5]
     # A plan lowers nothing today.
     assert out["4_twelve_months_with_the_plan"]["integrity"] == news[1]
     assert planned[1] == news[1] and planned[10] < news[10]
-    assert [year for _, _, year in out["dated_changes"]] == [3, 5, 6, 10]
+    assert [year for _, _, year in out["dated_changes"]] == [3, 4, 4, 4]
     # Inside one limit this year is not the whole story for the other.
     assert out["6_against_limits"]["state_this_year"]["intangible:licence_to_operate"] == "within"
     assert out["6_against_limits"]["over_what_the_limit_allows"]["integrity"]["10"] is True
