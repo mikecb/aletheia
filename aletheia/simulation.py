@@ -129,6 +129,8 @@ def simulate_events(
     settings: Settings,
     controls: tuple[Control, ...] = (),
     year: int = 1,
+    rate_factor: float = 1.0,
+    once: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Loss events in each trial for one year, and what its controls multiply
     each loss by. Parameters are drawn from current belief once per trial and
@@ -157,8 +159,14 @@ def simulate_events(
             # Losses happen at rate x vulnerability, so a control on either
             # scales the same product.
             rate = rate * multiplier
+    # What controls on other risks do to this one while they are in place.
+    rate = rate * rate_factor
     events = stats.poisson.ppf(_uniform(settings, "risk", risk_id, "count", *_year(year)), rate)
-    return np.nan_to_num(events, nan=0.0).astype(np.int32), cost_factor
+    events = np.nan_to_num(events, nan=0.0).astype(np.int32)
+    if once:
+        # Something that cannot be undone happens at most once.
+        events = np.minimum(events, 1)
+    return events, cost_factor
 
 
 def simulate_risk(
@@ -169,6 +177,8 @@ def simulate_risk(
     settings: Settings,
     controls: tuple[Control, ...] = (),
     year: int = 1,
+    rate_factor: float = 1.0,
+    once: bool = False,
 ) -> RiskTrials:
     """Simulate one risk over one year: the next 12 months unless `year` says
     a later one. Parameters are drawn from current belief in every trial, so
@@ -177,7 +187,7 @@ def simulate_risk(
     afresh."""
     n = settings.trials
     events, cost_factor = simulate_events(
-        risk_id, beliefs, links, driver_on, settings, controls, year
+        risk_id, beliefs, links, driver_on, settings, controls, year, rate_factor, once
     )
 
     if beliefs.magnitude is None:
@@ -224,6 +234,8 @@ def cache_key(
     drivers: dict[str, Driver],
     settings: Settings,
     controls: tuple[Control, ...] = (),
+    rate_factor: float = 1.0,
+    once: bool = False,
 ) -> str:
     """Identifies a risk's trial vector by everything that determines it."""
     doc = {
@@ -249,6 +261,10 @@ def cache_key(
             ]
             for c in controls
         ]
+    if rate_factor != 1.0:
+        doc["rate_factor"] = round(rate_factor, 6)
+    if once:
+        doc["once"] = True
     return hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()
 
 

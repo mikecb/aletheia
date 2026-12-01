@@ -39,6 +39,7 @@ from .model import (
     RiskSpec,
     Scope,
     Settings,
+    SideEffect,
     Signal,
 )
 from .state import RegisterState, apply, fold
@@ -294,6 +295,10 @@ class Service:
             # A risk that needs a driver is quiet whenever the driver is absent,
             # which says nothing about its rate when the driver is present.
             if any(link.requires for link in risk.spec.drivers):
+                continue
+            # That something irreversible has not happened yet is not evidence
+            # about how likely it is: had it happened, nobody would be counting.
+            if risk.spec.irreversible:
                 continue
             since = risk.clock_at or risk.created_at
             if now - since < step:
@@ -895,6 +900,8 @@ class Service:
                 continue
             limit = budget.limits.intangible_limit(harm_class) if budget else None
             row: dict[str, Any] = {"harm_class": harm_class, "chance_within": by_year(chance)}
+            if harm_class in h.irreversible:
+                row["of_which_cannot_be_undone"] = by_year(h.irreversible[harm_class])
             if budget:
                 # The yearly limit, held every year, allows this much in all.
                 allowed = {y: 1 - (1 - limit) ** y for y in h.years}
@@ -958,6 +965,7 @@ class Service:
                     "risk_id": rid,
                     "title": state.risks[rid].spec.title,
                     "harm_class": state.risks[rid].spec.harm_class,
+                    "irreversible": state.risks[rid].spec.irreversible,
                     "chance_within": by_year(chance),
                 }
                 for rid, chance in sorted(h.risks.items(), key=lambda kv: -kv[1][h.years[-1]])
@@ -984,6 +992,7 @@ class Service:
             "status": risk.status,
             "starts_on": risk.spec.starts_on.date().isoformat() if risk.spec.starts_on else None,
             "live": risk.live,
+            "irreversible": risk.spec.irreversible,
             "evidence_count": len(risk.evidence),
         }
 
@@ -1055,6 +1064,20 @@ class Service:
             "created_at": risk.created_at.isoformat(),
             "calibration": self._risk_calibration(state, risk),
             "exposure_lasts_years": risk.spec.exposure_lasts_years,
+            # Controls on other risks that change how often this one happens.
+            "affected_by_controls": [
+                {
+                    "control": c.name,
+                    "on_risk": state.risks[c.risk_id].spec.title,
+                    "owner": state.scopes[state.risks[c.risk_id].scope_id].owner,
+                    "frequency_multiplier": e.frequency_multiplier,
+                    "planned_for": c.planned_for.date().isoformat() if c.planned_for else None,
+                }
+                for c in sorted(state.controls.values(), key=lambda c: c.id)
+                if c.status == "active" and c.risk_id in state.risks
+                for e in c.also_affects
+                if e.risk_id == risk.id
+            ],
             "controls": [
                 self._control_view(exp.covered(c, risk, state.as_of))
                 for c in (*state.controls_on(risk.id), *state.controls_on(risk.id, planned=True))
@@ -4065,6 +4088,7 @@ class Service:
             "from_now_on",
             "in_place_since",
             "progress",
+            "also_affects",
         }
         if set(raw) - allowed:
             raise AletheiaError(
@@ -4081,6 +4105,7 @@ class Service:
                 "planned_for": existing.planned_for,
                 "from_now_on": existing.from_now_on,
                 "progress": existing.progress,
+                "also_affects": [x.model_dump() for x in existing.also_affects],
             }
             if existing
             else {"reliability": self.DEFAULT_RELIABILITY, "included_in_estimate": False}
@@ -4150,6 +4175,22 @@ class Service:
             since = since or (existing.in_place_since if existing else None) or now
         elif raw.get("in_place_since"):
             raise AletheiaError("invalid_input", f"{what}: a planned control is not in place yet")
+        effects = raw.get("also_affects") or []
+        if not isinstance(effects, list):
+            raise AletheiaError("invalid_input", f"{what}: also_affects is a list")
+        also = []
+        for item in effects:
+            effect = _parse(SideEffect, item, f"{what}: also_affects")
+            other = state.risks.get(effect.risk_id)
+            if other is None or other.status != "active" or other.id == risk.id:
+                raise AletheiaError(
+                    "invalid_input",
+                    f"{what}: also_affects names another active risk; "
+                    f"{effect.risk_id!r} is not one",
+                )
+            also.append(effect)
+        if len({e.risk_id for e in also}) != len(also):
+            raise AletheiaError("invalid_input", f"{what}: also_affects names a risk twice")
         progress = raw.get("progress") or 0.0
         if isinstance(progress, bool) or not isinstance(progress, (int, float)):
             progress = -1
@@ -4169,6 +4210,7 @@ class Service:
             id=control_id,
             risk_id=risk.id,
             planned_for=planned_for,
+            also_affects=also,
             progress=progress,
             progress_at=(existing.progress_at if unchanged else now) if progress else None,
             from_now_on=from_now_on,
@@ -4222,6 +4264,8 @@ class Service:
             "planned_for": c.planned_for.date().isoformat() if c.planned_for else None,
             # The share of a planned control recorded as done, which counts today.
             "progress": c.progress if c.planned_for else None,
+            # Other risks it makes more (or less) frequent while it is in place.
+            "also_affects": [x.model_dump() for x in c.also_affects],
         }
 
     def record_control(
@@ -4332,6 +4376,22 @@ class Service:
                 "control": self._control_view(exp.covered(proposed, risk, self.store.clock())),
                 "effect": self._effect_on(state, after, risk.scope_id)
                 | {"note": "what it would do if the owner accepts"},
+                # What it would do to the risks it also affects, whoever owns them.
+                "effect_elsewhere": [
+                    {
+                        "risk_id": e.risk_id,
+                        "owner": state.scopes[state.risks[e.risk_id].scope_id].owner,
+                        "frequency_multiplier": e.frequency_multiplier,
+                    }
+                    | (
+                        {"title": state.risks[e.risk_id].spec.title}
+                        | self._effect_on(state, after, state.risks[e.risk_id].scope_id)
+                        # Figures only for scopes the proposer may see.
+                        if self._can_see(state, principal, state.risks[e.risk_id].scope_id)
+                        else {"note": "in a scope you cannot see; its owner sees the effect"}
+                    )
+                    for e in proposed.also_affects
+                ],
             }
             record("risk_proposed", {"proposal": proposal.model_dump(mode="json")}, result)
             return result
@@ -4346,6 +4406,7 @@ class Service:
         "drivers",
         "apportionment",
         "exposure_lasts_years",
+        "irreversible",
     )
 
     def propose_risk_change(

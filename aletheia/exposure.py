@@ -65,6 +65,21 @@ def working_controls(state: RegisterState, risk) -> tuple:
     )
 
 
+def spillover(state: RegisterState, risk_id: str, controls_on) -> float:
+    """What controls on other risks multiply this risk's rate by. Each counts
+    as far as it is in effect: `controls_on(risk_id)` gives the controls
+    working on a risk at the moment in question, with what each covers."""
+    factor = 1.0
+    for source in sorted({c.risk_id for c in state.controls.values() if c.also_affects}):
+        if source == risk_id or source not in state.risks:
+            continue
+        for control in controls_on(source):
+            for effect in control.also_affects:
+                if effect.risk_id == risk_id:
+                    factor *= 1 + (effect.frequency_multiplier - 1) * control.covers
+    return factor
+
+
 class Trials:
     """Trial vectors for every active risk in a register, computed on demand
     and cached by content, so only risks that changed are re-simulated."""
@@ -92,8 +107,12 @@ class Trials:
         beliefs = inference.current_beliefs(risk)
         links = risk.spec.drivers
         controls = working_controls(self.state, risk)
+        pushed = spillover(
+            self.state, risk_id, lambda rid: working_controls(self.state, self.state.risks[rid])
+        )
+        once = risk.spec.irreversible
         key = simulation.cache_key(
-            risk_id, beliefs, links, self.state.drivers, self.state.settings, controls
+            risk_id, beliefs, links, self.state.drivers, self.state.settings, controls, pushed, once
         )
         trials = self._cache.get_trials(key) if self._cache else None
         if trials is None:
@@ -104,6 +123,8 @@ class Trials:
                 {link.driver_id: self.driver(link.driver_id) for link in links},
                 self.state.settings,
                 controls,
+                rate_factor=pushed,
+                once=once,
             )
             if self._cache:
                 self._cache.put_trials(key, trials)
@@ -177,6 +198,9 @@ class Horizon:
     risks: dict[str, dict[int, float]]
     # driver id -> years -> probability it is present in that year
     drivers: dict[str, dict[int, float]]
+    # harm class -> years -> probability that something which cannot be undone
+    # has happened by then
+    irreversible: dict[str, dict[int, float]] = field(default_factory=dict)
     # years -> (expected loss, tail loss) in that year alone
     in_year: dict[int, tuple[float, float]] = field(default_factory=dict)
     # years -> (expected loss, tail loss) summed over all the years to then
@@ -253,7 +277,7 @@ def scope_horizon(
             (first_full_year(c.planned_for, now) if now else None, c)
             for c in state.controls_on(r.id, planned=True)
         ]
-        for r in everything
+        for r in state.active_risks()
     }
 
     def controls(risk_id: str, year: int) -> tuple:
@@ -281,8 +305,10 @@ def scope_horizon(
         """One priced risk's loss in each trial of one year, cached by
         everything that determines it."""
         links, in_place = risk.spec.drivers, controls(risk.id, year)
+        pushed = spillover(state, risk.id, lambda rid: controls(rid, year))
+        once = risk.spec.irreversible
         key = simulation.cache_key(
-            risk.id, beliefs[risk.id], links, state.drivers, settings, in_place
+            risk.id, beliefs[risk.id], links, state.drivers, settings, in_place, pushed, once
         )
         if year > 1:
             later = [simulation.horizon_signature(state.drivers, x.driver_id) for x in links]
@@ -297,6 +323,8 @@ def scope_horizon(
                 settings,
                 in_place,
                 year,
+                pushed,
+                once,
             )
             if cache:
                 cache.put_trials(key, trials)
@@ -325,6 +353,7 @@ def scope_horizon(
                 settings,
                 controls(r.id, year),
                 year,
+                spillover(state, r.id, lambda rid, year=year: controls(rid, year)),
             )
             happened[r.id] |= events > 0
         total = np.zeros(settings.trials)
@@ -334,6 +363,9 @@ def scope_horizon(
                 this_year[r.id] = 0.0
                 continue
             loss = losses(r, year) * share
+            if r.spec.irreversible:
+                # Once it has happened in a trial it does not happen again.
+                loss = np.where(lost[r.id], 0.0, loss)
             lost[r.id] |= loss > 0
             this_year[r.id] = float(loss.mean())
             total += loss
@@ -345,6 +377,15 @@ def scope_horizon(
                     if r.spec.harm_class == harm_class:
                         any_event |= happened[r.id]
                 out.intangible[harm_class][year] = float(any_event.mean())
+                final = [
+                    happened[r.id]
+                    for r in harms
+                    if r.spec.harm_class == harm_class and r.spec.irreversible
+                ]
+                if final:
+                    out.irreversible.setdefault(harm_class, {})[year] = float(
+                        np.logical_or.reduce(final).mean()
+                    )
             for r in harms:
                 out.risks[r.id][year] = float(happened[r.id].mean())
             for driver_id in needed:

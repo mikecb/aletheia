@@ -234,8 +234,18 @@ class Control(Model):
     # The share of the risk's exposure the control covers at the moment being
     # simulated. Worked out for each simulation; never stored as anything else.
     covers: float = 1.0
+    # Other risks it makes more or less frequent while it is in place.
+    also_affects: list[SideEffect] = []
 
     _planned_utc = field_validator("planned_for", "in_place_since", "progress_at")(_in_utc)
+
+
+class SideEffect(Model):
+    """What a control does to another risk while it is in place: a defence
+    against one thing can make another more likely (or less)."""
+
+    risk_id: str
+    frequency_multiplier: float = Field(gt=0)
 
 
 class DriverLink(Model):
@@ -281,6 +291,10 @@ class RiskSpec(Model):
     # breaks its encryption while its contents still matter. A control marked
     # `from_now_on` protects only what is created after it.
     exposure_lasts_years: float | None = Field(default=None, gt=0, le=100)
+    # For something that happens once and cannot be undone. It is counted at
+    # most once; over a horizon it does not recur after it has happened; and
+    # its not having happened yet is never read as evidence that it will not.
+    irreversible: bool = False
 
     _starts_utc = field_validator("starts_on")(_in_utc)
 

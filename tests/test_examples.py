@@ -5,6 +5,10 @@ import pytest
 from examples import ai_risk
 
 
+def stays_all(out):
+    return out["8_horizon"]["arrival_is_permanent"]["by_harm"]["life_and_safety"]
+
+
 def test_the_ai_risk_stress_test_shows_what_its_write_up_claims():
     out = ai_risk.main()
     bare = out["1_before_defences"]["life_and_safety"]
@@ -26,6 +30,14 @@ def test_the_ai_risk_stress_test_shows_what_its_write_up_claims():
         "Labour displacement faster than people can adapt",
         "AI-led cyber attacks",
     }
+    # A defence against one risk raises another, and the register shows both.
+    armed = out["2b_arming_democracies"]
+    assert armed["power"]["after"] < armed["power"]["before"]
+    assert armed["domestic"]["after"] > 1.5 * armed["domestic"]["before"]
+    # What cannot be undone is reported on its own, and is most of it.
+    final = out["8_horizon"]["arrival_is_permanent"]["cannot_be_undone"]
+    assert 0 < final["life_and_safety"]["10"] < stays_all(out)["10"]
+    assert final["integrity"]["10"] > 0.2
     # A condition that stays makes the years add up to more, and the first
     # year is the same either way.
     fresh = out["8_horizon"]["each_year_a_fresh_draw"]["by_harm"]["life_and_safety"]
