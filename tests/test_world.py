@@ -1,5 +1,7 @@
 """The world model: drivers held as beliefs, and drivers that move together."""
 
+from datetime import timedelta
+
 import numpy as np
 import pytest
 from scipy import stats
@@ -489,3 +491,69 @@ def test_restating_a_range_keeps_what_has_been_observed(company):
     )
     assert s.get_driver(agent("rita"), "drv_recession")["held_as"] == "a fixed number"
     assert s.verify()["consistent"]
+
+
+# --- a risk that needs its driver ------------------------------------------------
+
+
+def test_a_risk_that_requires_its_driver_cannot_happen_without_it(company):
+    s = company.service
+    s.set_driver(
+        person("rita"), {"id": "drv_machine", "name": "It exists", "probability": 0.25}, "t", "m"
+    )
+    spec = {
+        "origin": "exogenous",
+        "arises_from": None,
+        "frequency": {"low": 0.8, "high": 1.2},  # about once a year, when it exists
+        "drivers": [{"driver_id": "drv_machine", "requires": True}],
+    }
+    needs = add_risk(s, "pat", company.platform, "Needs the machine", **spec)
+    view = s.get_risk(agent("pat"), needs)
+    assert view["drivers"] == [
+        {"driver_id": "drv_machine", "frequency_multiplier": 1.0, "requires": True}
+    ]
+    # A quarter of years have the driver, and only those have events.
+    assert view["events_per_year"] == pytest.approx(0.25, abs=0.04)
+    always = add_risk(
+        s,
+        "pat",
+        company.platform,
+        "Happens anyway",
+        **spec | {"drivers": [{"driver_id": "drv_machine", "frequency_multiplier": 1.0}]},
+    )
+    assert s.get_risk(agent("pat"), always)["events_per_year"] == pytest.approx(1.0, abs=0.08)
+    (driver,) = [d for d in s.list_drivers(agent("pat"))["drivers"] if d["name"] == "It exists"]
+    assert {r["title"]: r["requires"] for r in driver["risks"]} == {
+        "Needs the machine": True,
+        "Happens anyway": False,
+    }
+    # A link says how the risk depends on the driver, one way or the other.
+    with pytest.raises(AletheiaError) as e:
+        add_risk(
+            s, "pat", company.platform, "x", **spec | {"drivers": [{"driver_id": "drv_machine"}]}
+        )
+    assert "frequency_multiplier, or requires" in e.value.message
+
+
+def test_quiet_time_says_nothing_about_a_risk_whose_driver_may_be_absent(company):
+    s = company.service
+    s.set_driver(
+        person("rita"), {"id": "drv_machine", "name": "It exists", "probability": 0.05}, "t", "m"
+    )
+    needs = add_risk(
+        s,
+        "pat",
+        company.platform,
+        "Needs the machine",
+        origin="exogenous",
+        arises_from=None,
+        frequency={"low": 0.5, "high": 2},
+        drivers=[{"driver_id": "drv_machine", "requires": True}],
+    )
+    before = s.get_risk(agent("pat"), needs)["estimate"]["frequency"]["mean"]
+    company.store.clock.now += timedelta(days=400)
+    s.tick()
+    after = s.get_risk(agent("pat"), needs)
+    assert after["estimate"]["frequency"]["mean"] == before and after["evidence_count"] == 0
+    # An ordinary risk does learn from the same quiet year.
+    assert s.get_risk(agent("pat"), company.risks["outage"])["evidence_count"] >= 1

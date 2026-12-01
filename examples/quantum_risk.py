@@ -59,9 +59,10 @@ def build():
             "risk_id"
         ]
 
-    # A risk that cannot happen without the driver has to be written as a tiny
-    # rate with a huge multiplier. MINE: all the rates below.
-    only_with = [{"driver_id": CRQC, "frequency_multiplier": 2000}]
+    # These cannot happen without the machine, so each is linked as requiring
+    # it and its frequency is its rate in a year when the machine exists.
+    # MINE: all the rates below.
+    only_with = [{"driver_id": CRQC, "requires": True}]
     risks = {
         # Traffic recorded today is read once the machine exists.
         "harvest": risk(
@@ -70,7 +71,7 @@ def build():
             "dee",
             title="Recorded traffic is decrypted: long-lived customer data exposed",
             origin="exogenous",
-            frequency={"low": 0.00005, "high": 0.0003},
+            frequency={"low": 0.1, "high": 0.6},
             magnitude={"low": 5e6, "high": 300e6},
             drivers=only_with,
             # MINE: what is in the traffic stays worth reading for seven years.
@@ -84,7 +85,7 @@ def build():
             title="Forged signatures: code signing and certificates can no longer be trusted",
             origin="exogenous",
             harm_class="integrity",
-            frequency={"low": 0.0001, "high": 0.0005},
+            frequency={"low": 0.2, "high": 1.0},
             drivers=only_with,
         ),
         # NIST disallows quantum-vulnerable public-key algorithms after 2035,

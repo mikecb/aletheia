@@ -234,8 +234,22 @@ class Control(Model):
 
 
 class DriverLink(Model):
+    """How a risk depends on a driver. Usually the driver makes the risk more
+    (or less) frequent when it is present. With `requires`, the risk cannot
+    happen at all without it, and the risk's frequency is then its rate in a
+    year when the driver is present."""
+
     driver_id: str
-    frequency_multiplier: float = Field(gt=0)
+    frequency_multiplier: float | None = Field(default=None, gt=0)
+    requires: bool = False
+
+    @model_validator(mode="after")
+    def _one_or_the_other(self) -> DriverLink:
+        if self.frequency_multiplier is None:
+            if not self.requires:
+                raise ValueError("a driver link needs a frequency_multiplier, or requires")
+            self.frequency_multiplier = 1.0
+        return self
 
 
 class RiskSpec(Model):

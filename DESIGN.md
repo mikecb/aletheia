@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.18 · 2026-12-01
+Status: draft v0.19 · 2026-12-01
 
 ## 1. Summary
 
@@ -742,6 +742,12 @@ those conditions.
   in that same year. This is how dependence that runs through several steps
   reaches the tail, at every level of the roll-up. Influence may not run in a
   circle.
+- **A risk may need its driver.** Usually a driver makes a risk more or less
+  frequent. Some risks cannot happen at all without one: nobody forges a
+  signature with a machine that does not exist. Such a link is marked as
+  required, and the risk's frequency is then its rate in a year when the
+  driver is present. Quiet time is not counted as evidence for such a risk,
+  because it is quiet whenever the driver is absent.
 - **One update reaches everything.** Evidence about a driver moves every risk
   linked to it, directly or through another driver, without anyone repeating
   the judgement risk by risk.

@@ -110,7 +110,7 @@ most material item comes first.
 
 | Tool | Tier | Purpose |
 |---|---|---|
-| `propose_risk` | Write | A new risk: description, owning scope, origin, harm class if intangible, a prior for each factor with its reference class, drivers, links, and optionally `starts_on` for a risk that cannot happen before a date and `exposure_lasts_years` for one whose exposure is banked. Always a proposal. |
+| `propose_risk` | Write | A new risk: description, owning scope, origin, harm class if intangible, a prior for each factor with its reference class, drivers (each making the risk more or less frequent, or required for it to happen at all), links, and optionally `starts_on` for a risk that cannot happen before a date and `exposure_lasts_years` for one whose exposure is banked. Always a proposal. |
 | `propose_risk_change` | Write | A change to a risk that is not to its estimate: title, description, reference class, what it arises from, drivers, apportionment, or retirement. Always a proposal. |
 | `submit_evidence` | Write | Evidence bearing on one or more factors of a risk. Observed evidence is applied; judged evidence follows the autonomy tiers. See 3.1. |
 | `report_loss_event` | Write | A loss or near miss, with date, cost if known, and the risk it belongs to (or none). Held as `pending_confirmation` until a person confirms it, unless a person reported it. |

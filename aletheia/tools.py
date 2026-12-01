@@ -230,7 +230,9 @@ def build_server(
         arises_from, or "exogenous" with at least one driver), reference_class,
         frequency (events per year), optional vulnerability (probability an
         attempt becomes a loss), magnitude (loss per event), drivers
-        [{driver_id, frequency_multiplier}], optional apportionment
+        [{driver_id, frequency_multiplier}, or {driver_id, requires: true} for
+        a risk that cannot happen without that driver, whose frequency is then
+        its rate in a year when the driver is present], optional apportionment
         {scope_id: share} summing to 1, optional starts_on (a date, for a
         risk that cannot happen before it, such as a rule taking effect),
         optional exposure_lasts_years (for a risk whose exposure is banked:

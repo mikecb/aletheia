@@ -145,7 +145,9 @@ def simulate_events(
         v = beliefs.vulnerability
         rate = rate * stats.beta.ppf(_uniform(settings, "risk", risk_id, "vuln"), v.a, v.b)
     for link in links:
-        rate = rate * np.where(driver_on[link.driver_id], link.frequency_multiplier, 1.0)
+        # Without a driver it requires, the risk cannot happen.
+        absent = 0.0 if link.requires else 1.0
+        rate = rate * np.where(driver_on[link.driver_id], link.frequency_multiplier, absent)
     cost_factor = np.ones(n)
     for control in controls:
         multiplier = _control_multiplier(control, settings, year)
@@ -228,7 +230,8 @@ def cache_key(
         "risk": risk_id,
         "beliefs": beliefs.model_dump(),
         "links": [
-            [link.frequency_multiplier, driver_signature(drivers, link.driver_id)] for link in links
+            [link.frequency_multiplier, driver_signature(drivers, link.driver_id), link.requires]
+            for link in links
         ],
         "seed": settings.master_seed,
         "trials": settings.trials,

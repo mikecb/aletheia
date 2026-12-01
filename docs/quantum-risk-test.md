@@ -48,8 +48,8 @@ ten. The company, its risks, their rates and the inventory scan are invented.
 | The risk | In the register |
 |---|---|
 | A CRQC exists | A persistent driver with an arrival curve |
-| Recorded traffic is decrypted later | A priced risk that happens only with the driver, whose exposure lasts seven years |
-| Signatures can be forged | An intangible risk (integrity), only with the driver |
+| Recorded traffic is decrypted later | A priced risk that requires the driver, whose exposure lasts seven years |
+| Signatures can be forged | An intangible risk (integrity) that requires the driver |
 | Still on old algorithms after the 2029 deadline | An intangible risk (licence to operate) that starts on 1 January 2030 |
 | The migration breaks something | An ordinary priced risk |
 | Migrating to post-quantum algorithms | Planned controls with dates: key exchange by end 2027 (protecting new traffic only), signatures by mid 2029, old algorithms retired by September 2029 |
@@ -140,9 +140,9 @@ A CRQC exists in 0.5% of simulated first years, 9% of fifth years and about
    and 19% over ten, the wrong shape at both ends.
 5. **A defence that completes over time** (since addressed). A control had
    one state, in place or not, so a migration plan could not be entered.
-6. **Only-if.** A risk that cannot happen without its driver has to be written
-   as a tiny rate with a multiplier of 2,000. It works, and it is not how
-   anyone would state it.
+6. **Only-if** (since addressed). A risk that cannot happen without its driver
+   had to be written as a tiny rate with a multiplier of 2,000. It worked, and
+   it is not how anyone would state it.
 
 ## What was built in response
 
@@ -171,6 +171,12 @@ A CRQC exists in 0.5% of simulated first years, 9% of fifth years and about
    long the migration takes, against when the machine arrives) carried by the
    simulation rather than stated as an inequality.
 
+5. **Risks that require a driver.** A link can say that the risk cannot
+   happen without its driver. The risk's frequency is then stated as its rate
+   in a year when the driver is present ("if the machine exists, traffic is
+   read in 10% to 60% of years"). Quiet time is not counted as evidence for
+   such a risk, since it is quiet whenever the driver is absent.
+
 Entering the curve also exposed a fault: fitting a belief to a very small
 probability range (0.1% to 1%) silently produced a belief centred near zero.
 The fit now works on the log-odds scale and is tested down to ranges of a few
@@ -178,9 +184,8 @@ in a hundred thousand.
 
 ## What is still open
 
-1. **"Only if" links** (gap 6): a risk that needs its driver.
-2. **A plan is all or nothing.** A migration that is 35% done today and
+1. **A plan is all or nothing.** A migration that is 35% done today and
    finishes in 2029 is entered as one planned control, or as two. Progress
    along the way is not a number the register holds.
-3. **Exposure is taken to build evenly.** Banked exposure assumes the same
+2. **Exposure is taken to build evenly.** Banked exposure assumes the same
    amount is created each year and that all of it matters for the same time.

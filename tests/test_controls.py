@@ -496,7 +496,9 @@ def test_a_risk_can_be_changed_or_retired_by_proposal(company):
     s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "fair", "d1")
     risk = s.get_risk(agent("pat"), rid)
     assert risk["untrusted_description"] == "Loss of the primary region."
-    assert risk["drivers"] == [{"driver_id": "drv_recession", "frequency_multiplier": 2.0}]
+    assert risk["drivers"] == [
+        {"driver_id": "drv_recession", "frequency_multiplier": 2.0, "requires": False}
+    ]
     assert s.get_scope(agent("pat"))["eal"] == out["effect"]["eal"]["after"]
 
     retire = s.propose_risk_change(agent("pat"), rid, "We left that region.", "c2", retire=True)

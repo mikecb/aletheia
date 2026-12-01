@@ -291,6 +291,10 @@ class Service:
         step = timedelta(days=tx.state.settings.quiet_period_days)
         count = 0
         for risk in tx.state.live_risks():
+            # A risk that needs a driver is quiet whenever the driver is absent,
+            # which says nothing about its rate when the driver is present.
+            if any(link.requires for link in risk.spec.drivers):
+                continue
             since = risk.clock_at or risk.created_at
             if now - since < step:
                 continue
@@ -1189,6 +1193,7 @@ class Service:
                     "risk_id": r.id,
                     "title": r.spec.title,
                     "frequency_multiplier": link.frequency_multiplier,
+                    "requires": link.requires,
                 }
                 for r in state.active_risks()
                 for link in r.spec.drivers
