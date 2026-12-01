@@ -113,6 +113,13 @@ def main(argv: list[str] | None = None) -> None:
         p.add_argument("draft_id")
         p.add_argument("--as", dest="who", required=True)
 
+    p = sub.add_parser(
+        "set-unmodelled", help="set a scope's allowance for what the register does not contain"
+    )
+    p.add_argument("--as", dest="who", required=True)
+    p.add_argument("--scope", required=True)
+    p.add_argument("--share", type=float, help="0.2 adds a fifth; omit to clear it")
+    p.add_argument("--why", required=True)
     sub.add_parser("verify", help="check the register against a replay of the ledger")
     p = sub.add_parser("ingest", help="record signals from a connector")
     kinds = p.add_subparsers(dest="connector", required=True)
@@ -218,6 +225,8 @@ def _run(args, service: Service, store: PostgresStore):
                 args.owner,
                 {"currency": args.currency},
             )
+        case "set-unmodelled":
+            return service.set_unmodelled(person(), args.scope, args.share, args.why)
         case "grant-role":
             return service.grant_role(person(), args.to, args.role)
         case "set-driver":

@@ -374,6 +374,73 @@ class Service:
 
         return self._write(principal, f"bootstrap:{company}:{owner}", "Initial setup.", run)
 
+    def set_unmodelled(
+        self, principal: Principal, scope_id: str, share: float | None, rationale: str
+    ) -> dict:
+        """Set the allowance a scope carries for what the register does not
+        contain, as a share added to its measures (0.2 adds a fifth), or
+        clear it with None so the scope uses the one above. For the risk
+        function, in person."""
+        self._require_human(principal, "set the allowance for what is not modelled")
+        if share is not None and (
+            isinstance(share, bool) or not isinstance(share, (int, float)) or not 0 <= share <= 5
+        ):
+            raise AletheiaError("invalid_input", "share is between 0 and 5, or none to clear it")
+
+        def run(tx, record):
+            state = tx.state
+            if "risk_function" not in self._roles(state, principal):
+                raise AletheiaError(
+                    "not_permitted_for_tier",
+                    "only the risk function sets the allowance for what is not modelled",
+                )
+            if scope_id not in state.scopes:
+                raise _not_found("scope")
+            after = state.model_copy(deep=True)
+            if share is None:
+                after.unmodelled.pop(scope_id, None)
+            else:
+                after.unmodelled[scope_id] = float(share)
+            result = {
+                "scope_id": scope_id,
+                "share": share,
+                "effect": self._effect_on(state, after, scope_id),
+                "the_record_suggests": self._unmodelled_record(state, scope_id),
+            }
+            record("unmodelled_set", {"scope_id": scope_id, "share": share}, result)
+            return result
+
+        return self._write(principal, f"unmodelled:{scope_id}:{share}:{rationale}", rationale, run)
+
+    @staticmethod
+    def _unmodelled_record(state: RegisterState, scope_id: str) -> dict:
+        """What the scope's own losses say about how much it fails to model:
+        confirmed losses that matched no risk, against those that matched one."""
+        inside = state.subtree(scope_id)
+        matched = unmatched = 0
+        matched_cost = unmatched_cost = 0.0
+        for event in state.losses.values():
+            if event.status != "confirmed" or event.kind != "loss" or event.scope_id not in inside:
+                continue
+            if event.risk_id is None:
+                unmatched, unmatched_cost = unmatched + 1, unmatched_cost + (event.cost or 0)
+            else:
+                matched, matched_cost = matched + 1, matched_cost + (event.cost or 0)
+        share = None
+        if matched_cost > 0:
+            share = round(unmatched_cost / matched_cost, 3)
+        elif matched > 0:
+            share = round(unmatched / matched, 3)
+        return {
+            "losses_matching_a_risk": matched,
+            "losses_matching_none": unmatched,
+            # Unmatched loss per unit of matched loss, by cost where costs are
+            # known. None until there is a matched loss to compare with.
+            "share": share,
+            "caution": "This counts surprises of kinds already met. It cannot size "
+            "what has never happened.",
+        }
+
     def grant_role(self, principal: Principal, to: str, role: str) -> dict:
         self._require_human(principal, "grant roles")
         if role not in ROLES:
@@ -831,6 +898,22 @@ class Service:
             "eal": _money(e.eal),
             "tail": _money(e.tail),
             "intangible": {c: _p(p) for c, p in e.intangible.items() if p > 0},
+            # Part of every measure here is an allowance for what the register
+            # does not contain. It belongs to no risk.
+            "unmodelled": {
+                "share": round(e.unmodelled, 4),
+                "set_on": next(
+                    (
+                        state.scopes[x].name
+                        for x in (scope.id, *state.ancestors(scope.id))
+                        if x in state.unmodelled
+                    ),
+                    None,
+                ),
+                "eal": _money(e.eal - e.eal / (1 + e.unmodelled)),
+                "tail": _money(e.tail - e.tail / (1 + e.unmodelled)),
+                "the_record_suggests": self._unmodelled_record(state, scope.id),
+            },
             **self._status_view(exp.budget_status(state, e)),
             "budget": (
                 {

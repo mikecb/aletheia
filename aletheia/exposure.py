@@ -166,6 +166,8 @@ class Exposure:
     intangible: dict[str, float]
     # harm class -> risk id -> probability of that risk's event
     intangible_risks: dict[str, dict[str, float]] = field(default_factory=dict)
+    # The share of these measures that is allowance for what is not modelled.
+    unmodelled: float = 0.0
 
 
 def scope_exposure(state: RegisterState, trials: Trials, scope_id: str) -> Exposure:
@@ -192,16 +194,21 @@ def scope_exposure(state: RegisterState, trials: Trials, scope_id: str) -> Expos
         total += part
 
     worst = simulation.worst_trials(total, settings)
+    # The allowance for what the register does not contain is added to the
+    # scope's measures and to no risk: the contributions below are what is
+    # modelled, and fall short of the whole by exactly the allowance.
+    more = 1 + state.allowance(scope_id)
     return Exposure(
         scope_id=scope_id,
-        loss=total,
-        eal=simulation.expected_loss(total),
-        tail=float(total[worst].mean()),
+        loss=total * more,
+        eal=simulation.expected_loss(total) * more,
+        tail=float(total[worst].mean()) * more,
         contributions={
             rid: (float(part.mean()), float(part[worst].mean())) for rid, part in parts.items()
         },
-        intangible={c: float(v.mean()) for c, v in any_event.items()},
+        intangible={c: min(1.0, float(v.mean()) * more) for c, v in any_event.items()},
         intangible_risks=by_class,
+        unmodelled=more - 1,
     )
 
 
@@ -265,6 +272,7 @@ def scope_horizon(
     control being recorded as in place is not counted."""
     settings = state.settings
     inside = state.subtree(scope_id)
+    more = 1 + state.allowance(scope_id)  # for what the register does not contain
     harms, priced = [], []
     for r in state.active_risks():
         if r.spec.harm_class is not None:
@@ -398,7 +406,7 @@ def scope_horizon(
                 for r in harms:
                     if r.spec.harm_class == harm_class:
                         any_event |= happened[r.id]
-                out.intangible[harm_class][year] = float(any_event.mean())
+                out.intangible[harm_class][year] = min(1.0, float(any_event.mean()) * more)
                 final = [
                     happened[r.id]
                     for r in harms
@@ -414,12 +422,12 @@ def scope_horizon(
                 out.drivers[driver_id][year] = float(present[driver_id].mean())
             if priced:
                 out.in_year[year] = (
-                    simulation.expected_loss(total),
-                    simulation.tail_loss(total, settings),
+                    simulation.expected_loss(total) * more,
+                    simulation.tail_loss(total, settings) * more,
                 )
                 out.cumulative[year] = (
-                    simulation.expected_loss(running),
-                    simulation.tail_loss(running, settings),
+                    simulation.expected_loss(running) * more,
+                    simulation.tail_loss(running, settings) * more,
                 )
                 for r, _ in priced:
                     out.priced[r.id][year] = (float(lost[r.id].mean()), this_year[r.id])

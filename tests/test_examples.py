@@ -42,7 +42,10 @@ def test_the_ai_risk_stress_test_shows_what_its_write_up_claims():
     # year is the same either way.
     fresh = out["8_horizon"]["each_year_a_fresh_draw"]["by_harm"]["life_and_safety"]
     stays = out["8_horizon"]["arrival_is_permanent"]["by_harm"]["life_and_safety"]
-    assert fresh["1"] == stays["1"] == evidenced
+    # What nobody has thought of is allowed for, on top of what is modelled.
+    allowed = out["5b_with_an_allowance_for_the_unforeseen"]["life_and_safety"]
+    assert allowed == pytest.approx(1.25 * evidenced, rel=0.001)
+    assert fresh["1"] == stays["1"] == allowed
     assert stays["10"] > 1.5 * fresh["10"]
 
 

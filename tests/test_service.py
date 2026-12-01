@@ -737,3 +737,111 @@ def test_apportioned_loss_counts_where_it_lands(company):
     listed = s.list_risks(agent("dee"), company.data)["risks"]
     assert "Shared platform failure" in [r["title"] for r in listed]
     assert s.get_risk(agent("pat"), rid)["owner"] == "pat"
+
+
+# --- what the register does not contain -----------------------------------------
+
+
+def test_an_allowance_for_what_is_not_modelled_is_added_and_shown_apart(company):
+    s = company.service
+    root_before = s.get_scope(agent("ceo"), company.root)
+    platform_before = s.get_scope(agent("pat"), company.platform)
+    assert root_before["unmodelled"]["share"] == 0 and root_before["unmodelled"]["set_on"] is None
+    out = s.set_unmodelled(person("rita"), company.root, 0.25, "surprises happen")
+    assert int(out["effect"]["eal"]["after"]) == pytest.approx(
+        1.25 * int(out["effect"]["eal"]["before"]), rel=0.001
+    )
+    root = s.get_scope(agent("ceo"), company.root)
+    assert int(root["eal"]) == pytest.approx(1.25 * int(root_before["eal"]), rel=0.001)
+    assert int(root["tail"]) == pytest.approx(1.25 * int(root_before["tail"]), rel=0.001)
+    assert root["unmodelled"]["share"] == 0.25 and root["unmodelled"]["set_on"] == "Acme"
+    assert int(root["unmodelled"]["eal"]) == pytest.approx(0.25 * int(root_before["eal"]), rel=0.01)
+    # It belongs to no risk: what the risks contribute falls short by the allowance.
+    assert sum(r["tail_share"] for r in root["top_contributors"]) == pytest.approx(0.8, abs=0.01)
+    # Scopes beneath use it too, unless they are given their own.
+    platform = s.get_scope(agent("pat"), company.platform)
+    assert int(platform["eal"]) == pytest.approx(1.25 * int(platform_before["eal"]), rel=0.001)
+    assert platform["unmodelled"]["set_on"] == "Acme"
+    s.set_unmodelled(person("rita"), company.platform, 0.5, "new and poorly understood")
+    platform = s.get_scope(agent("pat"), company.platform)
+    assert int(platform["eal"]) == pytest.approx(1.5 * int(platform_before["eal"]), rel=0.001)
+    # The horizon and the loss curve agree with it.
+    assert (
+        s.get_horizon(agent("pat"), company.platform)["money"]["expected_loss_in_year"]["1"]
+        == platform["eal"]
+    )
+    assert s.get_loss_distribution(agent("pat"), company.platform)["eal"] == platform["eal"]
+    s.set_unmodelled(person("rita"), company.platform, None, "back to the company's")
+    assert s.get_scope(agent("pat"), company.platform)["unmodelled"]["set_on"] == "Acme"
+    assert s.verify()["consistent"]
+
+
+def test_an_allowance_counts_against_the_budget_and_intangible_limits(company):
+    s = company.service
+    eal = int(s.get_scope(agent("pat"), company.platform)["eal"])
+    d = s.draft_budget_allocation(
+        agent("ceo"),
+        company.root,
+        "plan",
+        "b",
+        limits={"eal": 1e9, "tail": 1e10},
+        allocations={company.platform: {"eal": eal * 1.2, "tail": 1e9}},
+    )
+    s.commit_draft(person("ceo"), d["draft_id"])
+    assert s.get_scope(agent("pat"), company.platform)["limits"]["eal"]["state"] != "breached"
+    s.set_unmodelled(person("rita"), company.root, 0.3, "x")
+    assert s.get_scope(agent("pat"), company.platform)["limits"]["eal"]["state"] == "breached"
+    add_risk(
+        s,
+        "pat",
+        company.platform,
+        "Unsafe rollout",
+        harm_class="life_and_safety",
+        frequency={"low": 0.01, "high": 0.05},
+    )
+    with_allowance = s.get_scope(agent("pat"), company.platform)["intangible"]["life_and_safety"]
+    s.set_unmodelled(person("rita"), company.root, None, "x2")
+    without = s.get_scope(agent("pat"), company.platform)["intangible"]["life_and_safety"]
+    assert with_allowance == pytest.approx(1.3 * without, rel=0.001)
+
+
+def test_the_record_suggests_an_allowance_and_only_the_risk_function_sets_it(company):
+    s = company.service
+    for who, code in (
+        (person("ceo"), "not_permitted_for_tier"),
+        (agent("rita"), "not_permitted_for_tier"),
+    ):
+        with pytest.raises(AletheiaError) as e:
+            s.set_unmodelled(who, company.root, 0.2, "x")
+        assert e.value.code == code
+    with pytest.raises(AletheiaError):
+        s.set_unmodelled(person("rita"), company.root, -0.1, "x")
+    assert (
+        s.get_scope(agent("ceo"), company.root)["unmodelled"]["the_record_suggests"]["share"]
+        is None
+    )
+
+    def loss(key, cost, risk_id=None):
+        out = s.report_loss_event(
+            agent("pat"),
+            kind="loss",
+            occurred_on="2026-12-01",
+            summary=key,
+            rationale="seen",
+            idempotency_key=key,
+            cost=cost,
+            **({"risk_id": risk_id} if risk_id else {"scope_id": company.platform}),
+        )
+        s.decide_loss(person("pat"), out["event_id"], "confirm")
+
+    loss("a", 300_000, company.risks["outage"])
+    loss("b", 100_000, company.risks["outage"])
+    loss("c", 100_000)  # nothing in the register described this one
+    record = s.get_scope(agent("ceo"), company.root)["unmodelled"]["the_record_suggests"]
+    assert record["losses_matching_a_risk"] == 2 and record["losses_matching_none"] == 1
+    assert record["share"] == 0.25 and "never happened" in record["caution"]
+    # Data has had no losses, so its own record says nothing.
+    assert (
+        s.get_scope(agent("dee"), company.data)["unmodelled"]["the_record_suggests"]["share"]
+        is None
+    )

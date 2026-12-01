@@ -123,6 +123,10 @@ agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
 <td class="state {{ l.state }}">{{ l.state }}</td></tr>{% else %}
 <tr><td colspan="5" class="muted">No budget set. Expected annual loss {{ s.eal|money }}, tail loss {{ s.tail|money }}.</td></tr>
 {% endfor %}</table></div>
+{% if s.unmodelled.share %}<p class="muted">These figures include an allowance of
+ {{ "%.0f"|format(s.unmodelled.share * 100) }}% for what the register does not contain
+ ({{ s.unmodelled.eal|money }} of the expected loss and {{ s.unmodelled.tail|money }} of the tail),
+ set for {{ s.unmodelled.set_on }}. It belongs to no risk.</p>{% endif %}
 {% if s.breaches %}<h2>Open breaches</h2><div class="wrap"><table>
 <tr><th>Limit</th><th>Status</th><th>Held by</th><th>Due</th></tr>
 {% for b in s.breaches %}<tr><td>{{ b.limit|limit }}</td><td>{{ b.status }}</td><td>{{ b.holder }}</td>

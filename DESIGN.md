@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.23 · 2026-12-01
+Status: draft v0.24 · 2026-12-01
 
 ## 1. Summary
 
@@ -262,6 +262,17 @@ it across children.
 For any scope the engine also reports each risk's *contribution* to the tail
 (its average loss in the scope's worst years). Contributions sum to the scope's
 tail loss, so an owner can see exactly which risks are consuming the budget.
+
+**What the register does not contain.** A register describes the risks
+someone thought of. So that the absence of a risk is not read as its absence,
+a scope carries an allowance: a share added to its money measures and to its
+intangible probabilities, set by the risk function for the company or for a
+scope, and inherited downward. It counts against budgets like the rest. It is
+shown apart and belongs to no risk, so what the risks contribute falls short
+of the whole by exactly the allowance. The scope's own record suggests a
+figure, the loss that matched no risk against the loss that matched one, and
+says of itself that it counts surprises of kinds already met and cannot size
+what has never happened.
 
 ### 5.5 Intangible risk
 

@@ -342,6 +342,11 @@ def main():
     harm, view = p_harm(s, "nobody", root)
     out["5_after_his_evidence"] = harm
 
+    # --- his fifth category: what nobody has thought of ---------------------------
+    # HIS: "unknown unknowns", given no likelihood. MINE: a quarter on top.
+    s.set_unmodelled(person("analyst"), root, 0.25, "Indirect effects and what is not foreseen")
+    out["5b_with_an_allowance_for_the_unforeseen"] = p_harm(s, "nobody", root)[0]
+
     # --- a budget, and who has to answer for it --------------------------------
     d = s.draft_budget_allocation(
         agent("nobody"),

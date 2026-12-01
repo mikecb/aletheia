@@ -110,8 +110,13 @@ those choices. The register is `examples/ai_risk.py`; run it with
 7. **Harm classes.** There is no class for loss of freedom or for
    concentration of power; integrity was the nearest fit and is not the same
    thing.
-8. **Unknown unknowns.** His fifth category cannot be entered. The register
-   is silent about it, and silence reads as zero.
+8. **Unknown unknowns** (since addressed). His fifth category could not be
+   entered. The register was silent about it, and silence read as zero. A
+   scope now carries a stated allowance for what the register does not
+   contain, added to its measures and shown apart. The example adds a quarter
+   (our number), which takes the 12-month chance of a life-and-safety
+   catastrophe from about 1.6% to about 2%. The tables in this document are
+   before that allowance.
 9. **Calibration has nothing to work with.** Sources are scored against
    losses that happen. For an event that happens at most once, no score ever
    arrives, so judgements about these risks are never checked.
@@ -177,9 +182,7 @@ In rough order of value for the effort:
 4. **Reliability that changes with a driver.** Let a control's reliability
    depend on whether a driver is present, so a defence can fail exactly when
    it is needed.
-5. **An "unmodelled" allowance.** A stated reserve against what the register
-   does not contain, so that the absence of a risk is not shown as its
-   absence.
+5. **An "unmodelled" allowance.** Done: see gap 8 above.
 6. **More harm classes**, or let the risk function define them.
 
 The first two are also what the longer-horizon company risks would need:
