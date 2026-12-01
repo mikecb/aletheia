@@ -170,6 +170,10 @@ class Driver(Model):
     # from that year on, as believed when it was stated. Evidence on the
     # driver moves the later years with the first.
     later: list[DriverYear] = []
+    # Whose range the belief rests on, and since when, so that what is then
+    # observed of the driver can be scored against it.
+    estimated_by: str = ""
+    estimated_at: datetime | None = None
 
     @model_validator(mode="after")
     def _later_in_order(self) -> Driver:
@@ -267,6 +271,16 @@ class DriverLink(Model):
         return self
 
 
+class Precursor(Model):
+    """Something observable that would be expected before a risk happens, and
+    how often: a model caught deceiving its evaluators, a factoring record.
+    A risk that can happen at most once never gives an outcome to score an
+    estimate against; its precursors do. Each is recorded as a near miss."""
+
+    description: str
+    frequency: Range
+
+
 class RiskSpec(Model):
     """What a proposer supplies for a new risk."""
 
@@ -311,6 +325,7 @@ class RiskSpec(Model):
     # most once; over a horizon it does not recur after it has happened; and
     # its not having happened yet is never read as evidence that it will not.
     irreversible: bool = False
+    precursor: Precursor | None = None
 
     _starts_utc = field_validator("starts_on")(_in_utc)
 

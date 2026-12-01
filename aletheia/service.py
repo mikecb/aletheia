@@ -530,8 +530,11 @@ class Service:
                         seen.add(current)
                         frontier.extend(x.driver_id for x in state.drivers[current].influenced_by)
             existing = state.drivers.get(d.id)
+            restated = existing is None or existing.range != d.range
             new = d.model_copy(
                 update={
+                    "estimated_by": principal.id if restated else existing.estimated_by,
+                    "estimated_at": self.store.clock() if restated else existing.estimated_at,
                     "prior": inference.fit_beta(d.range) if d.range is not None else None,
                     # Restating the range starts the belief over; what has been
                     # observed since still counts on top of it.
@@ -1183,6 +1186,7 @@ class Service:
             "calibration": self._risk_calibration(state, risk),
             "exposure_lasts_years": risk.spec.exposure_lasts_years,
             "exposure_by_year": risk.spec.exposure_by_year,
+            "precursor": risk.spec.precursor.model_dump() if risk.spec.precursor else None,
             # Controls on other risks that change how often this one happens.
             "affected_by_controls": [
                 {
@@ -4562,6 +4566,7 @@ class Service:
         "exposure_lasts_years",
         "exposure_by_year",
         "irreversible",
+        "precursor",
     )
 
     def propose_risk_change(

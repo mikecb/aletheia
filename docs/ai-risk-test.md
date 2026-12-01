@@ -117,9 +117,13 @@ those choices. The register is `examples/ai_risk.py`; run it with
    (our number), which takes the 12-month chance of a life-and-safety
    catastrophe from about 1.6% to about 2%. The tables in this document are
    before that allowance.
-9. **Calibration has nothing to work with.** Sources are scored against
-   losses that happen. For an event that happens at most once, no score ever
-   arrives, so judgements about these risks are never checked.
+9. **Calibration has nothing to work with** (since addressed in part).
+   Sources are scored against losses that happen. For an event that happens
+   at most once, no score ever arrives. A one-off risk can now name a
+   precursor and be scored on those; what is observed of a driver is scored
+   against its range; and an irreversible estimate that judgement alone has
+   moved a long way is flagged. None of these scores the estimate of the
+   event itself.
 
 ## The horizon view, built in response
 

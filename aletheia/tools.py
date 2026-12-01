@@ -240,7 +240,9 @@ def build_server(
         with optional exposure_by_year {calendar year: amount relative to an
         ordinary year} where it was not created evenly),
         optional irreversible (true for something that happens once and cannot
-        be undone). An
+        be undone), optional precursor {description, frequency} (something
+        observable expected before the risk happens, and how often; record each
+        one as a near miss on the risk, and estimates are scored on them). An
         intangible risk sets harm_class and has no magnitude. Each estimate is a calibrated range:
         {low, high, most_likely?, confidence (default 0.9)}."""
         return call(service.propose_risk, risk, rationale, idempotency_key)

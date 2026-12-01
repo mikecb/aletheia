@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.24 · 2026-12-01
+Status: draft v0.25 · 2026-12-01
 
 ## 1. Summary
 
@@ -661,6 +661,26 @@ As built:
   decides, and the evidence recorded since still counts on the new ranges.
 - **The scope check** compares the last 12 months of confirmed losses with the
   distribution the engine predicted for that scope a year earlier.
+
+### Risks that can happen at most once
+
+Scoring needs outcomes, and a risk that happens once or never gives none
+until it is too late to learn from. Three things stand in.
+
+- **Precursors.** Such a risk can name something observable that would be
+  expected before it, and how often. Each is recorded as a near miss on the
+  risk. The source is scored on the precursors as it would be on events:
+  whether the count fell in the stated range, and a flag when there were far
+  more than the estimate allowed.
+- **Drivers.** What is observed of a driver, in how many years it was present,
+  is scored against the range it was given and counts toward the range record
+  of whoever gave it.
+- **Unconfirmed moves.** An irreversible risk whose estimate judgement alone
+  has moved by a factor of three or more, either way, is flagged for a second
+  look. This checks consistency, not accuracy, and says so.
+
+None of this scores the estimate of the event itself. It scores the things
+near it that can be seen.
 
 ## 10. Record and architecture
 

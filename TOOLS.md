@@ -1,6 +1,6 @@
 # Aletheia — Tool Interface
 
-Status: draft v0.20 · 2026-12-01 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.21 · 2026-12-01 · companion to [DESIGN.md](DESIGN.md) and
 [STACK.md](STACK.md)
 
 The tool interface is how every agent, a person's or the platform's, works with
@@ -110,7 +110,7 @@ most material item comes first.
 
 | Tool | Tier | Purpose |
 |---|---|---|
-| `propose_risk` | Write | A new risk: description, owning scope, origin, harm class if intangible, a prior for each factor with its reference class, drivers (each making the risk more or less frequent, or required for it to happen at all), links, and optionally `starts_on` for a risk that cannot happen before a date `exposure_lasts_years` for one whose exposure is banked (with `exposure_by_year` where it was not created evenly), and `irreversible` for something that happens once and cannot be undone. Always a proposal. |
+| `propose_risk` | Write | A new risk: description, owning scope, origin, harm class if intangible, a prior for each factor with its reference class, drivers (each making the risk more or less frequent, or required for it to happen at all), links, and optionally `starts_on` for a risk that cannot happen before a date `exposure_lasts_years` for one whose exposure is banked (with `exposure_by_year` where it was not created evenly), `irreversible` for something that happens once and cannot be undone, and `precursor` for an observable event expected before it (recorded as near misses, and what its estimate is scored on). Always a proposal. |
 | `propose_risk_change` | Write | A change to a risk that is not to its estimate: title, description, reference class, what it arises from, drivers, apportionment, or retirement. Always a proposal. |
 | `submit_evidence` | Write | Evidence bearing on one or more factors of a risk. Observed evidence is applied; judged evidence follows the autonomy tiers. See 3.1. |
 | `report_loss_event` | Write | A loss or near miss, with date, cost if known, and the risk it belongs to (or none). Held as `pending_confirmation` until a person confirms it, unless a person reported it. |
