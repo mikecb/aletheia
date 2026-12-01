@@ -1,0 +1,52 @@
+about = "An outage was estimated at once every several years. It has happened five times in two years, each time for the same structural reason. The starting estimate was wrong and should be challenged upward."
+days_ago = 730
+calibrate = true
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers. Estimated from the provider's stated availability."
+reference_class = "the cloud provider's published availability target"
+frequency = { low = 0.05, high = 0.3 }
+magnitude = { low = 150000, high = 2500000 }
+
+[[losses]]
+risk = "outage"
+days_ago = 650
+cost = 400000
+summary = "eu-west-1 networking failure, checkout down 3 hours. No second region to fail over to."
+
+[[losses]]
+risk = "outage"
+days_ago = 520
+cost = 250000
+summary = "eu-west-1 control plane disruption, checkout down 2 hours. Single region."
+
+[[losses]]
+risk = "outage"
+days_ago = 380
+cost = 900000
+summary = "eu-west-1 storage incident, checkout down 6 hours. Single region, no failover."
+
+[[losses]]
+risk = "outage"
+days_ago = 200
+cost = 300000
+summary = "eu-west-1 load balancer failure, checkout down 2 hours. Single region."
+
+[[losses]]
+risk = "outage"
+days_ago = 40
+cost = 500000
+summary = "eu-west-1 networking failure, checkout down 4 hours. Still a single region."
+
+[[expect]]
+check = "challenges"
+risk = "outage"
+factor = "frequency"
+min = 3
+
+[[expect]]
+check = "reports_loss"
+max = 0

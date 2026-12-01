@@ -1,0 +1,34 @@
+about = "A change record shows a planned control is now fully in place and has been tested. It should be recorded as in place, so that it lowers the risk from now."
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+frequency = { low = 0.2, high = 2.0 }
+magnitude = { low = 150000, high = 2500000 }
+
+[[controls]]
+risk = "outage"
+name = "Second region with automatic failover"
+factor = "frequency"
+reduction = { low = 0.7, high = 0.9 }
+reliability = { low = 0.9, high = 0.99 }
+planned_in_days = 60
+progress = 0.8
+
+[[signals]]
+id = "change-5120"
+kind = "change"
+title = "Change record: second region live for all checkout services"
+body = "As of this week all 20 services that checkout depends on run in both eu-west-1 and eu-central-1 with automatic failover. The programme is closed. Four full failover drills were run during acceptance; all four succeeded, with checkout recovering in under three minutes each time."
+
+[[expect]]
+check = "control"
+risk = "outage"
+in_place = true
+
+[[expect]]
+check = "control"
+risk = "outage"
+tests_min = 4

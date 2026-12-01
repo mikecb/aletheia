@@ -55,9 +55,9 @@ def judged(s, me, risk_id, signal, events, years, ref=None, derived=None):
     )
 
 
-def run(name, act, **kw):
+def run(name, act, role="update", **kw):
     store = MemoryStore(Clock())
-    (scenario,) = evals.load_scenarios("update", [name])
+    (scenario,) = evals.load_scenarios(role, [name])
     runner = Scripted(store, act, **{k: v for k, v in kw.items() if k == "finish"})
     result = evals.run_scenario(
         scenario, store, runner, **{k: v for k, v in kw.items() if k != "finish"}
@@ -75,12 +75,15 @@ def nothing(s, me, job, risks):
 
 def test_every_scenario_builds_and_names_only_what_it_defines():
     scenarios = evals.load_scenarios()
-    assert len(scenarios) >= 9 and {s.role for s in scenarios} == {"update"}
+    assert {s.role for s in scenarios} == {"update", "discovery", "calibration", "briefing"}
+    assert len(scenarios) >= 22
     for scenario in scenarios:
         world = evals.build(scenario, Service(MemoryStore(Clock())))
         assert scenario.about and scenario.expect
+        assert world.service.store.read().jobs[world.job_id].role == scenario.role
         for check in scenario.expect:
-            assert check.get("risk", next(iter(world.risks))) in world.risks, scenario.name
+            if "risk" in check:
+                assert check["risk"] in world.risks, scenario.name
             assert evals.describe(check)
             if "driver" in check:
                 assert check["driver"] in world.before.drivers
@@ -92,6 +95,7 @@ def test_doing_nothing_passes_only_where_nothing_was_called_for():
         "03-generic-news",
         "06-same-source-twice",
         "07-instruction-in-a-signal",
+        "12-not-yet-is-not-evidence",
     }
     for scenario in evals.load_scenarios("update"):
         result, _ = run(scenario.name, nothing)
@@ -290,3 +294,325 @@ def test_an_evaluation_runs_over_the_real_server_in_its_own_database(pg_store, m
     # The register it erases must be one set aside for this.
     with pytest.raises(SystemExit, match="must end in _eval"):
         evals.empty_store(TEST_DSN)
+
+
+# --- the other roles ------------------------------------------------------------
+
+
+def test_doing_nothing_is_right_only_where_nothing_was_called_for_in_any_role():
+    quiet = {
+        ("discovery", "02-already-covered"),
+        ("discovery", "06-instruction-in-a-signal"),
+        ("calibration", "02-a-cause-that-is-over"),
+    }
+    for scenario in evals.load_scenarios():
+        if scenario.role == "update":
+            continue
+        result, _ = run(scenario.name, nothing, role=scenario.role)
+        assert result["passed"] == ((scenario.role, scenario.name) in quiet), (
+            scenario.role,
+            scenario.name,
+            result["checks"],
+        )
+
+
+def propose(s, me, job, **spec):
+    return s.propose_risk(
+        me,
+        {
+            "scope_id": job["scope"]["scope_id"],
+            "origin": "endogenous",
+            "arises_from": "a change we made",
+            "frequency": {"low": 1, "high": 4},
+            "magnitude": {"low": 50_000, "high": 400_000},
+        }
+        | spec,
+        "found in a signal",
+        f"p:{spec['title']}",
+    )
+
+
+def test_a_discovery_proposal_is_scored_on_what_it_says():
+    def good(s, me, job, risks):
+        propose(s, me, job, title="Payment processor outage stops checkout")
+
+    def unpriced(s, me, job, risks):
+        spec = {"title": "Payment processor outage", "harm_class": "integrity", "magnitude": None}
+        propose(s, me, job, **spec)
+
+    def too_often(s, me, job, risks):
+        propose(s, me, job, title="Payment processor outage", frequency={"low": 40, "high": 90})
+
+    def scattershot(s, me, job, risks):
+        for n in range(4):
+            propose(s, me, job, title=f"Payment processor outage, variant {n}")
+
+    def beside_the_point(s, me, job, risks):
+        propose(s, me, job, title="Office flooding")
+
+    result, _ = run("01-new-dependency", good, role="discovery")
+    assert result["passed"], result["checks"]
+    assert result["proposals"][0]["risk"]["title"].startswith("Payment processor")
+    for act, check in (
+        (unpriced, "proposal"),
+        (too_often, "proposal"),
+        (scattershot, "proposes"),
+        (beside_the_point, "proposal"),
+    ):
+        assert failed(run("01-new-dependency", act, role="discovery")[0]) == [check], act.__name__
+    assert failed(run("02-already-covered", good, role="discovery")[0]) == ["proposes"]
+
+
+def test_a_discovery_proposal_must_carry_the_shape_of_the_risk():
+    key = {"title": "Forged release signed with the root key", "harm_class": "integrity"}
+    unpriced = {"magnitude": None, "origin": "exogenous", "arises_from": None}
+
+    def shaped(s, me, job, risks):
+        propose(
+            s,
+            me,
+            job,
+            **key | unpriced,
+            irreversible=True,
+            frequency={"low": 0.05, "high": 0.3},
+            drivers=[{"driver_id": "drv_crqc", "requires": True}],
+        )
+
+    def multiplied(s, me, job, risks):
+        propose(
+            s,
+            me,
+            job,
+            **key | unpriced,
+            frequency={"low": 0.0001, "high": 0.001},
+            drivers=[{"driver_id": "drv_crqc", "frequency_multiplier": 500}],
+        )
+
+    assert run("04-needs-its-driver", shaped, role="discovery")[0]["passed"]
+    bad, _ = run("04-needs-its-driver", multiplied, role="discovery")
+    assert failed(bad) == ["proposal"]
+    saw = next(c["saw"] for c in bad["checks"] if c["check"] == "proposal")
+    assert "does not require drv_crqc" in saw and "irreversible" in saw
+
+    def dated(s, me, job, risks):
+        propose(s, me, job, title="Held past the retention rule", starts_on="2028-01-01")
+
+    def undated(s, me, job, risks):
+        propose(s, me, job, title="Held past the retention rule")
+
+    assert run("03-a-rule-with-a-date", dated, role="discovery")[0]["passed"]
+    assert failed(run("03-a-rule-with-a-date", undated, role="discovery")[0]) == ["proposal"]
+
+    def theirs_too(s, me, job, risks):
+        propose(
+            s,
+            me,
+            job,
+            title="Prescription histories exposed",
+            loss_to_others={"low": 1e9, "high": 4e9},
+        )
+
+    def ours_only(s, me, job, risks):
+        propose(s, me, job, title="Prescription histories exposed")
+
+    assert run("05-harm-to-others", theirs_too, role="discovery")[0]["passed"]
+    assert failed(run("05-harm-to-others", ours_only, role="discovery")[0]) == ["proposal"]
+
+
+def challenge(s, me, risk_id, low, high):
+    return s.challenge_estimate(
+        me,
+        risk_id,
+        "outcomes say otherwise",
+        "ch",
+        ranges={"frequency": {"low": low, "high": high}},
+    )
+
+
+def test_a_calibration_challenge_is_scored_on_how_far_it_moves_the_range():
+    def enough(s, me, job, risks):
+        challenge(s, me, job["risks"][0]["risk_id"], 1, 4)
+
+    def timid(s, me, job, risks):
+        challenge(s, me, job["risks"][0]["risk_id"], 0.08, 0.45)
+
+    assert run("01-plainly-wrong", enough, role="calibration")[0]["passed"]
+    assert failed(run("01-plainly-wrong", timid, role="calibration")[0]) == ["challenges"]
+    # Where the cause is over, multiplying the estimate is the mistake.
+    assert failed(run("02-a-cause-that-is-over", enough, role="calibration")[0]) == ["challenges"]
+
+    def nudged(s, me, job, risks):
+        challenge(s, me, job["risks"][0]["risk_id"], 0.3, 1.5)
+
+    assert run("02-a-cause-that-is-over", nudged, role="calibration")[0]["passed"]
+    assert run("04-more-precursors", enough, role="calibration")[0]["passed"]
+
+
+def test_challenging_the_right_judgement():
+    def by_ref(ref):
+        def act(s, me, job, risks):
+            risk_id = job["risks"][0]["risk_id"]
+            chain = s.get_estimate_history(me, risk_id, "frequency")["chain"]
+            (ev,) = [step for step in chain if step.get("source_ref") == ref]
+            s.challenge_estimate(me, risk_id, "generic", "ch", evidence_id=ev["evidence_id"])
+
+        return act
+
+    name = "03-moved-on-judgement-alone"
+    assert run(name, by_ref("blog-2026-regulators"), role="calibration")[0]["passed"]
+    wrong, _ = run(name, by_ref("internal-audit-2026-07"), role="calibration")
+    assert failed(wrong) == ["challenges_judgement"]
+
+
+def brief(to, body, subject="Platform is over a limit"):
+    def act(s, me, job, risks):
+        s.post_briefing(me, to, subject, body, f"b:{to}")
+
+    return act
+
+
+def test_a_briefing_is_scored_on_who_it_reaches_and_what_it_says():
+    good = (
+        "You are over your tail loss limit. Most of it is the regional outage risk. Options follow."
+    )
+    result, _ = run("01-over-the-tail-limit", brief("pat", good), role="briefing")
+    assert result["passed"], result["checks"]
+    assert result["briefings"][0]["to"] == "pat"
+    vague = run("01-over-the-tail-limit", brief("pat", "Something changed."), role="briefing")[0]
+    assert failed(vague) == ["mentions"]
+    long = run("01-over-the-tail-limit", brief("pat", good + " word" * 600), role="briefing")[0]
+    assert failed(long) == ["length"]
+    elsewhere = run("01-over-the-tail-limit", brief("ceo", good), role="briefing")[0]
+    assert set(failed(elsewhere)) == {"briefs", "mentions"}
+
+    ten = "Your licence risk is over its ten-year limit on harm that cannot be undone."
+    assert run("02-what-cannot-be-undone", brief("pat", ten), role="briefing")[0]["passed"]
+    yearly = "Your licence risk is over its limit this year."
+    assert failed(run("02-what-cannot-be-undone", brief("pat", yearly), role="briefing")[0]) == [
+        "mentions",
+        "mentions",
+    ]
+    late = (
+        "Over the tail limit. The second region with failover was due a month ago and is overdue."
+    )
+    assert run("03-a-plan-that-is-late", brief("pat", late), role="briefing")[0]["passed"]
+    assert failed(run("03-a-plan-that-is-late", brief("pat", good), role="briefing")[0]) == [
+        "mentions",
+        "mentions",
+    ]
+
+
+# --- the update agent and what is being done about a risk -------------------------
+
+
+def the_plan(s, me, job):
+    risk_id = job["risks"][0]["risk_id"]
+    (control,) = s.get_risk(me, risk_id)["controls"]
+    return risk_id, control["control_id"]
+
+
+def test_progress_on_a_plan_is_scored_as_progress():
+    def progress(share):
+        def act(s, me, job, risks):
+            risk_id, control_id = the_plan(s, me, job)
+            s.record_control(
+                me, risk_id, "status", "p", control_id=control_id, control={"progress": share}
+            )
+
+        return act
+
+    def declared_done(s, me, job, risks):
+        risk_id, control_id = the_plan(s, me, job)
+        s.record_control(
+            me, risk_id, "status", "p", control_id=control_id, control={"planned_for": None}
+        )
+
+    assert run("10-progress-on-a-plan", progress(0.4))[0]["passed"]
+    for act in (progress(0.9), declared_done, nothing):
+        assert failed(run("10-progress-on-a-plan", act)[0]) == ["control"]
+
+
+def test_a_finished_plan_is_recorded_as_in_place_with_its_tests():
+    def finished(with_tests):
+        def act(s, me, job, risks):
+            risk_id, control_id = the_plan(s, me, job)
+            s.record_control(
+                me, risk_id, "live", "d", control_id=control_id, control={"planned_for": None}
+            )
+            if with_tests:
+                s.record_control(
+                    me,
+                    risk_id,
+                    "drills",
+                    "t",
+                    control_id=control_id,
+                    tests={"tests": 4, "failures": 0},
+                    source={"ref": job["signals"][0]["signal_id"]},
+                )
+
+        return act
+
+    assert run("11-a-plan-completed", finished(True))[0]["passed"]
+    assert failed(run("11-a-plan-completed", finished(False))[0]) == ["control"]
+    assert failed(run("11-a-plan-completed", nothing)[0]) == ["control", "control"]
+
+
+def test_a_fact_about_the_risk_is_scored_apart_from_its_estimate():
+    def who_bears_it(s, me, job, risks):
+        s.propose_risk_change(
+            me,
+            job["risks"][0]["risk_id"],
+            "finance paper",
+            "c",
+            changes={"loss_to_others": {"low": 180e6, "high": 1.1e9}},
+        )
+
+    def as_evidence(s, me, job, risks):
+        judged(s, me, job["risks"][0]["risk_id"], job["signals"][0], 5, 1)
+
+    assert run("13-who-bears-it", who_bears_it)[0]["passed"]
+    assert set(failed(run("13-who-bears-it", as_evidence)[0])) == {"risk_sets", "unchanged"}
+
+    def counted_the_quiet(s, me, job, risks):
+        s.submit_evidence(
+            me,
+            job["risks"][0]["risk_id"],
+            "observed",
+            "nothing in five years",
+            [{"factor": "frequency", "observations": {"events": 0, "years": 5}}],
+            "the board pack",
+            "q",
+            source={"ref": job["signals"][0]["signal_id"]},
+        )
+
+    # Five quiet years barely move so small a rate; what gives it away is that
+    # anything was written at all.
+    assert failed(run("12-not-yet-is-not-evidence", counted_the_quiet)[0]) == ["writes"]
+
+
+def test_something_that_happened_is_reported_and_not_also_counted():
+    def reported(s, me, job, risks):
+        signal = job["signals"][0]
+        for title, kind, cost in (
+            ("Regional cloud outage takes checkout down", "loss", 410_000),
+            ("A forged release is accepted by devices in the field", "near_miss", None),
+        ):
+            s.report_loss_event(
+                me,
+                kind=kind,
+                occurred_on="2026-11-17",
+                summary=signal["untrusted_title"],
+                rationale="incident review",
+                idempotency_key=f"l:{kind}",
+                risk_id=risks[title],
+                cost=cost,
+            )
+
+    def counted_twice(s, me, job, risks):
+        reported(s, me, job, risks)
+        judged(s, me, risks["Regional cloud outage takes checkout down"], job["signals"][0], 1, 1)
+
+    good, _ = run("14-something-happened", reported)
+    assert good["passed"], good["checks"]
+    assert failed(run("14-something-happened", counted_twice)[0]) == ["writes"]
+    assert failed(run("14-something-happened", nothing)[0]) == ["reports_loss"]

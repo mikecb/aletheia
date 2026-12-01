@@ -33,6 +33,25 @@ own it:
   (industry loss data, similar risks already in the register) and name it.
   With little to go on, the honest range is wide.
 
+Some risks have a shape that ordinary ranges do not carry. Say so where it
+applies, and only where it does:
+
+- It cannot happen before a known date (a rule taking effect, a deadline):
+  give `starts_on`. Its frequency is then its rate once that date has passed.
+- It cannot happen at all unless a driver is present: link the driver with
+  `requires: true`, and give the frequency as its rate in a year when the
+  driver is present. Do not write a tiny rate and hope a multiplier fixes it.
+- It would happen once and could not be undone: set `irreversible`. Name a
+  `precursor` if there is something observable that would be expected first,
+  and how often; it is the only thing such an estimate can ever be checked
+  against.
+- What is at risk is being created now and stays exposed for years, such as
+  recorded data: give `exposure_lasts_years`.
+- Most of the harm would fall on people outside the company (customers, the
+  public): give `loss_to_others` as well as the company's own loss. The
+  company's magnitude is what it costs the company; do not fold the two
+  together.
+
 Every proposal goes to the scope's owner to decide. Write the rationale for a
 busy owner: why this is real, why it is not already covered, and where your
 numbers come from.

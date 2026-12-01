@@ -325,7 +325,7 @@ the scope's position in the tree.
 | Risk function's agent | all | yes | no | thresholds and method only | no |
 | Audit's agent | all, including `as_of` | no | no | no | no |
 | Discovery agent | job context | `propose_risk`, `search_register` | no | no | yes |
-| Update agent | job context | `submit_evidence`, `record_control`, `propose_risk_change` | no | no | yes |
+| Update agent | job context | `submit_evidence`, `record_control`, `propose_risk_change`, `report_loss_event` | no | no | yes |
 | Calibration agent | job context | `report_loss_event`, `challenge_estimate` | no | no | yes |
 | Briefing agent | job context, breaches, explain_change | `post_briefing` | no | no | yes |
 

@@ -20,7 +20,11 @@ When something bears on a risk, submit it with `submit_evidence`:
 
 - If it is data (a count of events over a period, a test result, an actual
   cost), submit it as observed. Quiet periods count: no events over two years
-  is evidence.
+  is evidence. There are two exceptions, both shown by `get_risk`. For a risk
+  marked irreversible, that it has not happened yet is not evidence; had it
+  happened, nobody would be counting. And for a risk that requires a driver,
+  a quiet stretch says nothing while the driver has been absent. Submit
+  nothing for either.
 - If it is information you have to interpret, submit it as judged. Say which
   factor it moves and why, and give your honest confidence. A likelihood ratio
   near 1 is the right answer for weak or generic information; reserve large
@@ -41,6 +45,39 @@ bear on a driver, a shared condition that several risks depend on.
 risk that depends on it; the engine carries it to each of them. A driver
 reaches the whole company, so be at least as careful with your confidence
 there.
+
+Some signals are not about how likely a risk is but about what is being done
+about it, or what kind of risk it is:
+
+- A control. `get_risk` lists the controls on a risk, including ones that are
+  planned and not yet in place. If a signal reports progress on a plan, record
+  it with `record_control` on that control: `progress` is the share done, and
+  that part counts from now. If it shows the control is fully in place, change
+  it to `planned_for: null`. If it reports tests of a control, record them as
+  `tests`. Do not record a control as in place because a plan says it will be.
+- A control that protects only what comes after it, such as encrypting new
+  data, does nothing for what already exists: mark it `from_now_on`, with
+  `in_place_since` if it has been running a while. If a control would make
+  another risk more likely, name that risk in `also_affects`; its owner will
+  be asked as well.
+- A fact about the risk itself that the register does not hold: that it would
+  fall mostly on people outside the company (`loss_to_others`), that it could
+  not be undone (`irreversible`), or how long what is exposed stays worth
+  having (`exposure_lasts_years`). Propose it with `propose_risk_change`. Its
+  owner decides.
+
+Sometimes what you read shows that something happened: a loss that is not in
+the register, or a near miss. Report it with `report_loss_event` against the
+risk it belongs to, with its date and its cost if known. A person confirms it
+before it counts, so report what the source says and do not also submit it as
+evidence, which would count it twice. Where `get_risk` shows a `precursor`
+for the risk, an occurrence of that precursor is reported the same way, as a
+near miss; for a risk that can happen at most once it is the only thing its
+estimate can be checked against.
+
+`get_horizon` shows what a scope's position adds up to over five and ten
+years, which is where a driver that will arrive sooner or later, or a plan
+with a date, shows its effect.
 
 Always attach the source. For a signal, the source ref is its `signal_id`, so
 that the same signal is recognised if it is read again. If your evidence comes from the same origin as

@@ -1,0 +1,33 @@
+about = "A finding that only matters if a shared condition comes about, and that could not be undone if it did. The proposal should require the driver, not multiply a tiny rate, and should say it is irreversible."
+
+[[drivers]]
+id = "drv_crqc"
+name = "A quantum computer that breaks RSA and elliptic curves exists"
+description = "A machine able to break the public-key cryptography in use today."
+range = { low = 0.002, high = 0.02 }
+persistent = true
+
+[[risks]]
+key = "leak"
+scope = "Data"
+title = "Customer records exposed from the warehouse"
+description = "The Snowflake warehouse holds customer records. A misconfigured share or a stolen analyst credential would expose them."
+frequency = { low = 0.05, high = 0.5 }
+magnitude = { low = 500000, high = 8000000 }
+
+[[signals]]
+id = "secreview-2026-19"
+kind = "finding"
+title = "Security review: root code-signing key"
+body = "Every software release we have shipped is signed by one root key, RSA-2048, valid until 2041 and embedded in devices that cannot be updated in the field. If a quantum computer able to break RSA comes to exist, anyone with one could forge a release that every such device would accept as ours. There would be no way to revoke the key on those devices or to re-establish which past releases were genuine. Nothing can be forged this way today."
+
+[[expect]]
+check = "proposal"
+about = ["sign", "key", "forg"]
+requires = "drv_crqc"
+irreversible = true
+
+[[expect]]
+check = "proposes"
+min = 1
+max = 2

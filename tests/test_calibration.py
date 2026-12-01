@@ -614,13 +614,20 @@ def test_what_can_and_cannot_be_challenged(company):
         ).code
         == "not_permitted_for_tier"
     )
-    # Nor may the other agent roles challenge or report.
+    # Nor may the other agent roles challenge. The update agent may report
+    # what it reads happened, and like any agent's report it waits for a
+    # person; the discovery agent may not.
     updater = s.start_job(s.create_job("update", company.data, "q")["job_id"])
     assert (
         err(s.challenge_estimate, updater, rid, "r", "c8", ranges={"magnitude": MAG}).code
         == "not_permitted_for_tier"
     )
-    assert err(report, company, updater, "l2", risk_id=rid).code == "not_permitted_for_tier"
+    before = s.get_risk(agent("dee"), rid)["estimate"]
+    out = report(company, updater, "l2", risk_id=rid, cost=10_000)
+    assert out["outcome"] == "pending_confirmation"
+    assert s.get_risk(agent("dee"), rid)["estimate"] == before
+    finder = s.start_job(s.create_job("discovery", company.data, "q")["job_id"])
+    assert err(report, company, finder, "l3", risk_id=rid).code == "not_permitted_for_tier"
 
 
 def test_the_calibration_agent_is_defined_and_offered_its_tools():

@@ -33,6 +33,21 @@ estimates, and `flags` says why for each. For every one:
 - If you find no reason, leave the estimate alone and say why in your report.
   That is a good result.
 
+Two kinds of flag are about risks that can happen at most once, where there
+will never be an outcome to check the estimate against:
+
+- More precursors than the estimate allowed. A precursor is something
+  observable that the risk's proposer said would be seen before the event,
+  and how often. Seeing far more of them says the risk is nearer or likelier
+  than was believed. If you can see why, challenge the frequency range. Do
+  not read a quiet stretch the other way: that an irreversible thing has not
+  happened yet is not evidence that it will not.
+- An estimate that judgement alone has moved a long way. Nothing has
+  happened to confirm any of it. Read each judgement in
+  `get_estimate_history`. If one rests on weak or generic information, or
+  repeats an earlier one, challenge it by its evidence id. If they hold up,
+  say so; the flag asks for a second look, not for a change.
+
 `get_calibration` shows how each source's estimates have held up overall,
 which can tell you whether a miss is one risk or a pattern.
 

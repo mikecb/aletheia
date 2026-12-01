@@ -56,6 +56,9 @@ AGENT_WRITES = {
         "submit_driver_evidence",
         "record_control",
         "propose_risk_change",
+        # What it reads may show that something happened. A person confirms
+        # it before it counts.
+        "report_loss_event",
     },
     "calibration": {"challenge_estimate", "report_loss_event"},
     "briefing": {"post_briefing"},

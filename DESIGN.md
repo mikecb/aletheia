@@ -695,8 +695,7 @@ until it is too late to learn from. Three things stand in.
   is scored against the range it was given and counts toward the range record
   of whoever gave it.
 - **Unconfirmed moves.** An irreversible risk whose estimate judgement alone
-  has moved by a factor of three or more, either way, is flagged for a second
-  look. This checks consistency, not accuracy, and says so.
+  has moved by half or more, either way, is flagged for a second look. This checks consistency, not accuracy, and says so.
 
 None of this scores the estimate of the event itself. It scores the things
 near it that can be seen.

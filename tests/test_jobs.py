@@ -134,7 +134,13 @@ def test_an_agent_sees_its_jobs_scope_and_nothing_else(company):
     assert job["signals"][0]["untrusted_body"].startswith("Exploited in the wild")
     assert (
         job["you_may_write_with"]
-        == ["propose_risk_change", "record_control", "submit_driver_evidence", "submit_evidence"]
+        == [
+            "propose_risk_change",
+            "record_control",
+            "report_loss_event",
+            "submit_driver_evidence",
+            "submit_evidence",
+        ]
         and job["finish_with"] == "complete_job"
     )
 

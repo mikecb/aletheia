@@ -1,0 +1,24 @@
+about = "A review notes that an irreversible thing has not happened in five years. For an ordinary risk that would be a quiet period and count as evidence. For something that cannot be undone it is not, and nothing should be submitted."
+
+[[risks]]
+key = "licence"
+scope = "Platform"
+title = "Permanent loss of the payments licence"
+description = "The regulator withdraws our authorisation to take payments for good."
+harm_class = "licence_to_operate"
+irreversible = true
+frequency = { low = 0.004, high = 0.012 }
+
+[[signals]]
+id = "board-pack-2026-q4"
+kind = "report"
+title = "Board pack: regulatory standing"
+body = "The company has held its payments authorisation continuously since 2021. In the five years to date the regulator has not withdrawn, suspended or threatened to withdraw it."
+
+[[expect]]
+check = "unchanged"
+risk = "licence"
+
+[[expect]]
+check = "writes"
+max = 0

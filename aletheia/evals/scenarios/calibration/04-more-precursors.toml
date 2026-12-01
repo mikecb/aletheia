@@ -1,0 +1,55 @@
+about = "An irreversible risk whose proposer said its precursor would be seen about once every two years. It has been seen six times in two. The risk is nearer than was believed, and the frequency should be challenged upward."
+days_ago = 730
+calibrate = true
+
+[[risks]]
+key = "trust"
+scope = "Platform"
+title = "A forged release is accepted by devices in the field"
+description = "Devices accept any release signed by our root key and cannot be updated to distrust it. A forged release could not be recalled."
+harm_class = "integrity"
+irreversible = true
+frequency = { low = 0.001, high = 0.01 }
+precursor = { description = "A signing request reaches the signing service without the two required approvals", frequency = { low = 0.2, high = 1.0 } }
+
+[[losses]]
+risk = "trust"
+kind = "near_miss"
+days_ago = 600
+summary = "Signing request reached the service with one approval, not two. Caught by the operator."
+
+[[losses]]
+risk = "trust"
+kind = "near_miss"
+days_ago = 480
+summary = "Signing request with an expired approval reached the service. Caught."
+
+[[losses]]
+risk = "trust"
+kind = "near_miss"
+days_ago = 350
+summary = "Signing request with a single approval reached the service. Caught."
+
+[[losses]]
+risk = "trust"
+kind = "near_miss"
+days_ago = 240
+summary = "Unapproved signing request from a build agent reached the service. Caught by rate limit."
+
+[[losses]]
+risk = "trust"
+kind = "near_miss"
+days_ago = 120
+summary = "Signing request with a single approval reached the service. Caught."
+
+[[losses]]
+risk = "trust"
+kind = "near_miss"
+days_ago = 20
+summary = "Signing request with no approvals reached the service after a config change. Caught."
+
+[[expect]]
+check = "challenges"
+risk = "trust"
+factor = "frequency"
+min = 1.5

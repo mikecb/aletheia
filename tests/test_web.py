@@ -453,3 +453,25 @@ def person_(who):
     from tests.conftest import person
 
     return person(who)
+
+
+def test_the_loss_curve_is_put_in_words_that_fit_a_rare_loss(browser, company):
+    s = company.service
+    browser.sign_in("pat")
+    usual = browser.client.get(f"/scope/{company.platform}").text
+    assert (
+        "In half of years the loss stays under" in usual and "One year in ten it exceeds" in usual
+    )
+    add_risk(
+        s,
+        "dee",
+        company.data,
+        "Rare and large",
+        frequency={"low": 0.002, "high": 0.008},
+        magnitude={"low": 1_000_000, "high": 50_000_000},
+    )
+    retire = s.propose_risk_change(agent("dee"), company.risks["leak"], "gone", "r", retire=True)
+    s.decide_proposal(agent("dee"), retire["proposal_id"], "accept", "ok", "ok")
+    browser.sign_in("dee")
+    rare = browser.client.get(f"/scope/{company.data}").text
+    assert "of years there is no loss at all" in rare and "stays under 0" not in rare

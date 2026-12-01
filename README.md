@@ -190,6 +190,7 @@ publishes it: `--within 5:0.08 --within 10:0.4`). Worked examples are in
 ```sh
 uv run aletheia eval --list                  # the scenarios, and what each expects
 uv run aletheia eval                         # run the update agent on all of them
+uv run aletheia eval --role discovery        # or discovery, calibration, briefing
 uv run aletheia eval --scenario 04-quiet-period --repeat 5
 uv run aletheia eval --instructions draft.md # try other instructions without editing the agent
 ```
