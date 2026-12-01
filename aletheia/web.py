@@ -139,9 +139,7 @@ agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
 <p class="muted">The chance of losing more than each amount over the next 12 months.</p>
 {{ loss.chart }}<ul class="key">{% for k in loss.key %}<li>{{ swatch(k.cls, true) }} {{ k.label }}
  <span class="v">{{ k.value|money }}{% if k.off %} (beyond the chart){% endif %}</span></li>{% endfor %}</ul>
-<p>In half of years the loss stays under {{ loss.q.p50|money }}. One year in ten it exceeds
- {{ loss.q.p90|money }}, and one in a hundred {{ loss.q.p99|money }}. The tail loss is the average of the
- worst {{ loss.worst }} of years, those above {{ loss.q.tail_starts|money }}.</p>{% endif %}
+<p>{{ loss.sentence }}</p>{% endif %}
 <h2>Where the loss comes from</h2>{% if not s.top_contributors %}<p class="muted">No priced risks.</p>
 {% else %}<ul class="key"><li>{{ swatch("s1") }} Loss in the tail</li>
 <li>{{ swatch("s2") }} Expected annual loss</li></ul>
@@ -356,6 +354,34 @@ def _draft_view(draft: dict) -> dict:
     }
 
 
+def _in_words(dist: dict) -> str:
+    """The loss curve in a sentence, saying so plainly where most years have
+    no loss at all."""
+    q = {k: _money(v) for k, v in dist["quantiles"].items()}
+    quiet = 1 - float(dist["chance_of_any_loss"])
+    worst = f"{1 - dist['tail_level']:.0%}"
+    if q["p99"] == "0":
+        return (
+            f"In {quiet:.1%} of years there is no loss at all. The tail loss is the average "
+            f"of the worst {worst} of years, and most of those have none either: nearly all "
+            "of it comes from the rare year in which this happens."
+        )
+    start = (
+        f"In {quiet:.0%} of years there is no loss at all."
+        if q["p50"] == "0"
+        else f"In half of years the loss stays under {q['p50']}."
+    )
+    tenth = (
+        "Even one year in ten has none"
+        if q["p90"] == "0"
+        else f"One year in ten it exceeds {q['p90']}"
+    )
+    tail = f"The tail loss is the average of the worst {worst} of years" + (
+        "." if q["tail_starts"] == "0" else f", those above {q['tail_starts']}."
+    )
+    return f"{start} {tenth}, and one in a hundred exceeds {q['p99']}. {tail}"
+
+
 def _loss_view(dist: dict, limits: dict) -> dict:
     """The loss curve with the measures and limits ruled on it, and its key."""
     marks = [
@@ -375,8 +401,7 @@ def _loss_view(dist: dict, limits: dict) -> dict:
     return {
         "chart": charts.exceedance(dist["curve"], marks),
         "key": [m | {"off": float(m["value"]) > 3 * top} for m in marks],
-        "q": dist["quantiles"],
-        "worst": f"{1 - dist['tail_level']:.0%}",
+        "sentence": _in_words(dist),
     }
 
 
