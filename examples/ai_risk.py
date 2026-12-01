@@ -8,15 +8,14 @@ risk", "far from a certainty"), and marked MINE. Numbers that are his are
 marked HIS with where they come from.
 
 Run it:  uv run python examples/ai_risk.py
-It uses an in-memory register and prints what the engine concludes, then what
-the engine cannot say. The findings are written up in docs/ai-risk-test.md."""
+It uses an in-memory register and prints what the engine concludes, over 12
+months and over a longer horizon. The findings are written up in docs/ai-risk-test.md."""
 
 from __future__ import annotations
 
 import json
 from datetime import UTC, datetime, timedelta
 
-from aletheia import inference
 from aletheia.model import Principal
 from aletheia.service import Service
 from aletheia.store import MemoryStore
@@ -348,33 +347,37 @@ def main():
         "top": [(r["title"], f"{r['tail_share']:.0%}") for r in view["top_contributors"]],
     }
 
-    # --- what the engine cannot say: more than one year -------------------------
-    state = store.read()
-    arrive = inference.driver_belief(state.drivers["drv_powerful_ai"])
-    h = arrive.a / (arrive.a + arrive.b)
+    # --- more than one year ------------------------------------------------------
+    # HIS structure: once powerful AI exists it stays, and the hazard stays
+    # raised. The horizon view carries the simulation forward a year at a time;
+    # marking the driver persistent is what makes arrival permanent.
+    arrival = next(d for d in store.read().drivers.values() if d.id == "drv_powerful_ai")
     horizon = {}
-    for key in ("autonomy", "bio"):
-        risk = state.risks[risks[key]]
-        base = inference.summarize(inference.current_beliefs(risk))["frequency"]["mean"]
-        for control in state.controls_on(risk.id):
-            base *= inference.control_multiplier(control)
-        mult = risk.spec.drivers[0].frequency_multiplier
-        one_year = 1 - ((1 - h) * (1 - base) + h * (1 - min(1, base * mult)))
-        row = {"engine_12_months": round(one_year, 4)}
-        for years in (5, 10):
-            # What the engine's year implies if each year is a fresh draw.
-            repeated = 1 - (1 - one_year) ** years
-            # His structure: once powerful AI exists it stays, and the hazard
-            # stays raised.
-            safe, arrived = 1.0, 0.0  # P(no event & not arrived), P(no event & arrived)
-            for _ in range(years):
-                newly = safe * h
-                arrived = (arrived + newly) * (1 - min(1, base * mult))
-                safe = (safe - newly) * (1 - base)
-            row[f"{years}y_if_years_repeat"] = round(repeated, 4)
-            row[f"{years}y_if_arrival_is_permanent"] = round(1 - safe - arrived, 4)
-        horizon[key] = row
-    out["8_horizon"] = {"p_powerful_ai_in_a_year": round(h, 3)} | horizon
+    for label, persistent in (("each_year_a_fresh_draw", False), ("arrival_is_permanent", True)):
+        s.set_driver(
+            person("analyst"),
+            {
+                "id": arrival.id,
+                "name": arrival.name,
+                "description": arrival.description,
+                "range": arrival.range.model_dump(),
+                "persistent": persistent,
+            },
+            "how arrival behaves over years",
+            f"persist:{persistent}",
+        )
+        view = s.get_horizon(agent("nobody"), root)
+        horizon[label] = {
+            "by_harm": {c["harm_class"]: c["chance_within"] for c in view["harm_classes"]},
+            "limit_allows": {
+                c["harm_class"]: c["limit_allows_within"] for c in view["harm_classes"]
+            },
+            "by_risk": {r["title"]: r["chance_within"] for r in view["risks"]},
+            "powerful_ai_present_in_year": next(
+                d["present_in_year"] for d in view["drivers"] if d["driver_id"] == arrival.id
+            ),
+        }
+    out["8_horizon"] = horizon
 
     print(json.dumps(out, indent=2, default=str))
     return out

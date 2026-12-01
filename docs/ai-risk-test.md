@@ -82,19 +82,11 @@ those choices. The register is `examples/ai_risk.py`; run it with
 
 ## Where it does not
 
-1. **The horizon.** The engine answers "what could happen in the next 12
-   months". His risk is a hazard that rises with capability over several
-   years, and arrival is permanent: once powerful AI exists it stays. The
-   engine redraws each driver every year. Using the register's own numbers:
-
-   | Autonomy catastrophe | 12 months | 5 years | 10 years |
-   |---|---|---|---|
-   | If each year is a fresh draw (what the engine implies) | 1.0% | 4.7% | 9.1% |
-   | If arrival is permanent (his structure) | 1.0% | 9.1% | 22% |
-
-   The 12-month figure is the same; the long-run figure differs by a factor of
-   two or more. A budget set on a 12-month number understates a risk like
-   this, and the engine has no way to say so.
+1. **The horizon** (since addressed; see below). The engine answered "what
+   could happen in the next 12 months". His risk is a hazard that rises with
+   capability over several years, and arrival is permanent: once powerful AI
+   exists it stays. The engine redrew each driver every year, and had no view
+   past the first.
 2. **One-way events.** It "only has to materialize once." Frequency times
    magnitude treats a takeover or a permanent autocracy as something that
    could recur next year. There is no notion of a state you cannot leave, so
@@ -124,14 +116,33 @@ those choices. The register is `examples/ai_risk.py`; run it with
    losses that happen. For an event that happens at most once, no score ever
    arrives, so judgements about these risks are never checked.
 
+## The horizon view, built in response
+
+The engine now carries the simulation forward a year at a time and reports
+intangible harm over 1, 5 and 10 years (DESIGN 5.6). A driver can be marked
+persistent. On this register, with "powerful AI exists" as the driver:
+
+| Life-and-safety catastrophe | 12 months | 5 years | 10 years |
+|---|---|---|---|
+| Each year a fresh draw | about 1.5% | about 7% | about 14% |
+| Arrival is permanent | about 1.5% | about 12% | about 27% |
+| What a limit of 0.1% a year allows | 0.1% | 0.5% | 1.0% |
+
+The 12-month figure is identical either way. With arrival permanent, powerful
+AI is present in about 72% of simulated fifth years and 90% of tenth years,
+against 25% in any year when each is drawn afresh, and the ten-year chance of
+catastrophe roughly doubles. Figures vary by a few tenths of a point between
+runs of the example, which draws new identifiers each time.
+
+What this does not do: it holds today's estimates and defences fixed, so a
+defence that matures (interpretability) or a capability that grows after
+arrival is not represented. Gap 5 below remains.
+
 ## What would close the gaps
 
 In rough order of value for the effort:
 
-1. **A horizon view.** Report each intangible limit over 12 months, 5 years
-   and 10 years, with drivers that can be marked as permanent once present.
-   This is the largest gap and the most contained change: the simulation
-   already has what it needs.
+1. **A horizon view.** Done: see above.
 2. **Irreversible as a property of a risk.** Mark a risk as one-way, report
    the cumulative chance of ever reaching it, and never let a quiet period be
    read as headroom.

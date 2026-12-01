@@ -80,6 +80,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--probability", type=float, help="a fixed yearly probability")
     p.add_argument("--low", type=float, help="with --high: a range, held as a belief")
     p.add_argument("--high", type=float)
+    p.add_argument("--persistent", action="store_true", help="once present, it stays present")
     p.add_argument(
         "--influenced-by",
         action="append",
@@ -206,7 +207,12 @@ def _run(args, service: Service, store: PostgresStore):
         case "grant-role":
             return service.grant_role(person(), args.to, args.role)
         case "set-driver":
-            driver = {"id": args.id, "name": args.name, "description": args.description}
+            driver = {
+                "id": args.id,
+                "name": args.name,
+                "description": args.description,
+                "persistent": args.persistent,
+            }
             if args.low is not None or args.high is not None:
                 driver["range"] = {"low": args.low, "high": args.high}
             else:

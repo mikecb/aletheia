@@ -24,7 +24,9 @@ def test_the_ai_risk_stress_test_shows_what_its_write_up_claims():
         "Labour displacement faster than people can adapt",
         "AI-led cyber attacks",
     }
-    # A year at a time understates a hazard that, once raised, stays raised.
-    for risk in ("autonomy", "bio"):
-        row = out["8_horizon"][risk]
-        assert row["10y_if_arrival_is_permanent"] > 1.5 * row["10y_if_years_repeat"]
+    # A condition that stays makes the years add up to more, and the first
+    # year is the same either way.
+    fresh = out["8_horizon"]["each_year_a_fresh_draw"]["by_harm"]["life_and_safety"]
+    stays = out["8_horizon"]["arrival_is_permanent"]["by_harm"]["life_and_safety"]
+    assert fresh["1"] == stays["1"] == evidenced
+    assert stays["10"] > 1.5 * fresh["10"]

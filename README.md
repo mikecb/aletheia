@@ -174,6 +174,14 @@ one person's identity, not a production one. An agent's small, sourced
 judgements are applied directly; anything material appears in the owner's
 `list_my_actions` to accept, amend, or reject.
 
+### The longer horizon
+
+Intangible risks whose danger builds over years are also reported over 1, 5
+and 10 years (`get_horizon`, and on a scope's page), beside what the yearly
+limit allows over the same time. Mark a driver that stays once present with
+`set-driver --persistent`. A worked example is in
+[`docs/ai-risk-test.md`](docs/ai-risk-test.md).
+
 ### Evaluating an agent
 
 ```sh

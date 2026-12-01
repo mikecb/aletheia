@@ -1,6 +1,6 @@
 # Aletheia — Tool Interface
 
-Status: draft v0.11 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.12 · 2026-12-01 · companion to [DESIGN.md](DESIGN.md) and
 [STACK.md](STACK.md)
 
 The tool interface is how every agent, a person's or the platform's, works with
@@ -172,6 +172,7 @@ Added with the world model (DESIGN 10.6).
 
 | Tool | Tier | Purpose |
 |---|---|---|
+| `get_horizon` | Read | The longer view of a scope's intangible risks: the chance of each kind of harm within 1, 5 and 10 years, beside what the yearly limit would allow over the same time, with the drivers they depend on and whether each is persistent. Informs only; breaches stay on the 12-month measure. |
 | `get_driver` | Read | One driver: its probability in a year, what influences it and what it influences, the risks that depend on it, and the evidence behind its belief step by step. |
 | `submit_driver_evidence` | Write | Evidence about how likely a driver is. Observed (`{years, occurred}`) applies at once. Judged (a likelihood ratio at a threshold probability, or the observations it is worth) applies at once if small and sourced, and otherwise goes to the risk function. The update agent may use it. |
 

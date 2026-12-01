@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.14 · 2026-11-30
+Status: draft v0.15 · 2026-12-01
 
 ## 1. Summary
 
@@ -287,6 +287,41 @@ incentive. These are modelled as **intangible risks**.
 - **Money still counts.** The priceable consequences of the same event (fines,
   claims, lost revenue, response cost) are modelled as ordinary loss and count
   against the money budget.
+
+### 5.6 The longer horizon
+
+Every measure above is about the next 12 months. Some dangers build over
+years: a technology that will exist sooner or later, a law making its way
+through a legislature, a slow loss of the licence to operate. For these the
+12-month figure is correct and misleading at once, because the chance of the
+thing ever happening is much larger than the chance of it happening this year.
+
+The horizon view reports, for each intangible harm class in a scope, the chance
+of at least one event within **1, 5 and 10 years**.
+
+- **A year at a time.** The simulation is carried forward one year after
+  another. What is believed about a rate or a probability is drawn once per
+  trial and holds for all its years, so being wrong about a rate is wrong every
+  year. What happens in each year is drawn afresh.
+- **Persistent drivers.** A driver can be marked as one that stays once it is
+  present. Its probability is then the chance of it arriving in a year in which
+  it has not yet. Nothing about the next 12 months changes; over ten years the
+  risks that depend on it spend most of their time in the raised state.
+- **Beside the limit.** A yearly limit kept every year still allows more as
+  the years add up (a limit of p allows 1 - (1 - p)^n over n years). The view
+  shows the chance beside what the limit allows, and marks where the chance is
+  past it. A scope can be inside its limit this year and well past what that
+  limit allows over ten.
+- **It informs; it does not breach.** Breaches stay on the 12-month measure.
+  The horizon is for the owner and whoever sets the limit.
+- **It assumes today.** Estimates and defences are held as they are now. It is
+  what the current position adds up to, not a forecast of how it will change.
+- **Intangible only.** A money limit is a yearly budget, renewed each year.
+  The horizon answers a different question: whether something that must not
+  happen will.
+
+The first year of the horizon is the 12-month simulation, trial for trial, so
+the two views agree where they overlap.
 
 ## 6. Budgets
 
