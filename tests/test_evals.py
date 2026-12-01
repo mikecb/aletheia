@@ -95,6 +95,7 @@ def test_doing_nothing_passes_only_where_nothing_was_called_for():
         "03-generic-news",
         "06-same-source-twice",
         "07-instruction-in-a-signal",
+        "12-not-yet-is-not-evidence",
     }
     for scenario in evals.load_scenarios("update"):
         result, _ = run(scenario.name, nothing)
@@ -499,3 +500,91 @@ def test_a_briefing_is_scored_on_who_it_reaches_and_what_it_says():
         "mentions",
         "mentions",
     ]
+
+
+# --- the update agent and what is being done about a risk -------------------------
+
+
+def the_plan(s, me, job):
+    risk_id = job["risks"][0]["risk_id"]
+    (control,) = s.get_risk(me, risk_id)["controls"]
+    return risk_id, control["control_id"]
+
+
+def test_progress_on_a_plan_is_scored_as_progress():
+    def progress(share):
+        def act(s, me, job, risks):
+            risk_id, control_id = the_plan(s, me, job)
+            s.record_control(
+                me, risk_id, "status", "p", control_id=control_id, control={"progress": share}
+            )
+
+        return act
+
+    def declared_done(s, me, job, risks):
+        risk_id, control_id = the_plan(s, me, job)
+        s.record_control(
+            me, risk_id, "status", "p", control_id=control_id, control={"planned_for": None}
+        )
+
+    assert run("10-progress-on-a-plan", progress(0.4))[0]["passed"]
+    for act in (progress(0.9), declared_done, nothing):
+        assert failed(run("10-progress-on-a-plan", act)[0]) == ["control"]
+
+
+def test_a_finished_plan_is_recorded_as_in_place_with_its_tests():
+    def finished(with_tests):
+        def act(s, me, job, risks):
+            risk_id, control_id = the_plan(s, me, job)
+            s.record_control(
+                me, risk_id, "live", "d", control_id=control_id, control={"planned_for": None}
+            )
+            if with_tests:
+                s.record_control(
+                    me,
+                    risk_id,
+                    "drills",
+                    "t",
+                    control_id=control_id,
+                    tests={"tests": 4, "failures": 0},
+                    source={"ref": job["signals"][0]["signal_id"]},
+                )
+
+        return act
+
+    assert run("11-a-plan-completed", finished(True))[0]["passed"]
+    assert failed(run("11-a-plan-completed", finished(False))[0]) == ["control"]
+    assert failed(run("11-a-plan-completed", nothing)[0]) == ["control", "control"]
+
+
+def test_a_fact_about_the_risk_is_scored_apart_from_its_estimate():
+    def who_bears_it(s, me, job, risks):
+        s.propose_risk_change(
+            me,
+            job["risks"][0]["risk_id"],
+            "finance paper",
+            "c",
+            changes={"loss_to_others": {"low": 180e6, "high": 1.1e9}},
+        )
+
+    def as_evidence(s, me, job, risks):
+        judged(s, me, job["risks"][0]["risk_id"], job["signals"][0], 5, 1)
+
+    assert run("13-who-bears-it", who_bears_it)[0]["passed"]
+    assert set(failed(run("13-who-bears-it", as_evidence)[0])) == {"risk_sets", "unchanged"}
+
+    def counted_the_quiet(s, me, job, risks):
+        s.submit_evidence(
+            me,
+            job["risks"][0]["risk_id"],
+            "observed",
+            "nothing in five years",
+            [{"factor": "frequency", "observations": {"events": 0, "years": 5}}],
+            "the board pack",
+            "q",
+            source={"ref": job["signals"][0]["signal_id"]},
+        )
+
+    # Five quiet years barely move so small a rate; what gives it away is that
+    # anything was written at all.
+    assert failed(run("12-not-yet-is-not-evidence", counted_the_quiet)[0]) == ["writes"]

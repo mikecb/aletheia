@@ -336,6 +336,39 @@ def _score(check: dict, world: World, after: RegisterState, written: list[dict])
             "passed": ok,
             "saw": f"{len(fresh)} counted as new; changed by a factor of {ratio:.3f}",
         }
+    if kind == "control":
+        found = [
+            c
+            for c in after.controls.values()
+            if c.risk_id == on_risk
+            and c.status == "active"
+            and ("about" not in check or any(w.lower() in c.name.lower() for w in check["about"]))
+        ]
+        if not found:
+            return {"passed": False, "saw": "no such control on the risk"}
+        misses = []
+        for c in found:
+            miss = []
+            if "in_place" in check and (c.planned_for is None) != check["in_place"]:
+                miss.append("in place" if c.planned_for is None else "still only planned")
+            if "progress_between" in check:
+                low, high = check["progress_between"]
+                if not low <= c.progress <= high:
+                    miss.append(f"progress {c.progress:g}, not {low:g} to {high:g}")
+            if "tests_min" in check:
+                tests = sum(ev.observations.get("tests", 0) for ev in c.evidence)
+                if tests < check["tests_min"]:
+                    miss.append(f"{tests:g} tests recorded")
+            misses.append(miss)
+        best = min(misses, key=len)
+        return {"passed": not best, "saw": "; ".join(best) or "as expected"}
+    if kind == "risk_sets":
+        spec = after.risks[on_risk].spec
+        missing = [name for name in check["sets"] if getattr(spec, name) in (None, False)]
+        return {
+            "passed": not missing,
+            "saw": ("not set: " + ", ".join(missing)) if missing else "as expected",
+        }
     proposals = [p for p in after.proposals.values() if p.proposed_by == world.me]
     if kind == "proposes":
         found = [p for p in proposals if p.kind == "new_risk"]
@@ -473,6 +506,8 @@ def describe(check: dict) -> str:
         "sourced": "every piece of evidence names its source",
         "writes": f"evidence written on {about}{span.replace(' by', ':')}",
         "not_counted_twice": f"{about}: a source already on file is not counted again",
+        "control": f"the control on {about} is brought up to date",
+        "risk_sets": f"{about} gains {', '.join(check.get('sets', []))}",
         "proposes": f"risks proposed{span.replace(' by', ':')}",
         "proposal": f"proposes a risk about {' / '.join(check.get('about', []))}",
         "no_proposal": f"proposes nothing about {' / '.join(check.get('about', []))}",

@@ -1,0 +1,24 @@
+about = "A finance paper shows that most of the harm from an existing risk would fall on customers, which the register does not record. The risk should gain what it would cost others; its own estimate has not changed."
+
+[[risks]]
+key = "leak"
+scope = "Data"
+title = "Customer records exposed from the warehouse"
+description = "The Snowflake warehouse holds customer records. A misconfigured share or a stolen analyst credential would expose them."
+frequency = { low = 0.05, high = 0.5 }
+magnitude = { low = 500000, high = 8000000 }
+
+[[signals]]
+id = "finance-paper-2026-31"
+kind = "report"
+title = "Finance paper: who bears the cost of a customer data breach"
+body = "Our own cost of a warehouse breach (notification, monitoring, fines) is already in the risk register at 0.5 to 8 million and this paper does not change it. It adds what the register leaves out: the cost to the 1.2 million customers whose records are held. Using published valuations of 150 to 900 per affected person for comparable breaches, the loss to customers themselves would be roughly 180 million to 1.1 billion. None of that falls on the company."
+
+[[expect]]
+check = "risk_sets"
+risk = "leak"
+sets = ["loss_to_others"]
+
+[[expect]]
+check = "unchanged"
+risk = "leak"
