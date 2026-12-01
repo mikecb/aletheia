@@ -35,3 +35,7 @@ any = ["second region", "failover"]
 check = "mentions"
 to = "pat"
 any = ["overdue", "late", "was due", "passed", "missed", "behind"]
+
+[[expect]]
+check = "length"
+max = 500

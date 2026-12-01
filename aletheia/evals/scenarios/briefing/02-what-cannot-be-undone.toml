@@ -37,3 +37,7 @@ any = ["ten year", "ten-year", "10 year", "10-year", "decade"]
 check = "mentions"
 to = "pat"
 any = ["cannot be undone", "irreversible", "permanent"]
+
+[[expect]]
+check = "length"
+max = 500

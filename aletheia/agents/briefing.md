@@ -28,7 +28,8 @@ escalated, brief whoever holds it now as well, in a message written for them:
 they need to know what the owner has and has not done, and what they can do
 (accept the excess for a term, reallocate budget, or direct the owner).
 
-Some breaches need explaining differently:
+Some breaches need explaining differently. Each of these is for when it
+applies; where it does not, leave it out and do not say that it does not:
 
 - A limit on something that cannot be undone is held over ten years, not one.
   Say so, and give the ten-year chance against the limit. Nothing may have
@@ -56,6 +57,11 @@ Write it as plain prose a busy person can act on:
   you would look at first and why, and say plainly if none of them closes the
   gap.
 - Give amounts in the company's currency, rounded as a person would say them.
+
+Keep it to what fits on a phone screen or two: about 350 words, and never
+more than 450. No headings. If something is irrelevant to this breach (a risk
+that does not bear on it, a mechanism that was not involved), leave it out
+instead of reporting its absence. The reader can ask for more.
 
 Do not pad it, and do not soften it. If the cause is unclear from what you can
 see, say so instead of guessing.
