@@ -998,3 +998,43 @@ def test_lowering_someone_elses_risk_needs_only_your_own_owner(company):
         s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "ok")["status"]
         == "accepted"
     )
+
+
+# --- exposure that was not created evenly ----------------------------------------
+
+
+def test_coverage_follows_when_the_exposure_was_created(company):
+    """The clock reads December 2026. Exposure lasts six years, and the control
+    has been in place since the start of 2025: two of the six years."""
+    s = company.service
+
+    def covers(by_year, key):
+        risk_id = add_risk(
+            s,
+            "pat",
+            company.platform,
+            f"Recorded traffic {key}",
+            origin="exogenous",
+            arises_from=None,
+            frequency={"low": 0.01, "high": 0.04},
+            magnitude={"low": 1_000_000, "high": 50_000_000},
+            drivers=[{"driver_id": "drv_recession", "frequency_multiplier": 2}],
+            exposure_lasts_years=6,
+            exposure_by_year=by_year,
+        )
+        out = record(company, risk_id, key, from_now_on=True, in_place_since="2025-01-01")
+        return out["control"]["covers_share_of_exposure_now"], risk_id
+
+    even, _ = covers(None, "even")
+    assert even == pytest.approx(1.94 / 6, abs=0.02)
+    # Most of what matters was recorded in 2022, before the control: it covers less.
+    early, risk_id = covers({2022: 5}, "early")
+    assert early == pytest.approx(1.94 / 10, abs=0.02)
+    # Most of it was recorded in 2026, after the control: it covers more.
+    late, _ = covers({"2026": 5}, "late")
+    assert late == pytest.approx((1 + 0.94 * 5) / (4.06 + 1 + 0.94 * 5), abs=0.03)
+    assert early < even < late
+    assert s.get_risk(agent("pat"), risk_id)["exposure_by_year"] == {2022: 5.0}
+    assert s.verify()["consistent"]
+    with pytest.raises(AletheiaError):
+        covers({2022: -1}, "bad")

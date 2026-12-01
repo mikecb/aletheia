@@ -29,13 +29,31 @@ def exceeds(measure: float, limit: float) -> bool:
 YEAR = timedelta(days=365.25)
 
 
+def created(by_year: dict[int, float] | None, start: datetime, end: datetime) -> float:
+    """How much exposure is created between two moments, in ordinary years'
+    worth: the time between them, with each calendar year weighted by what
+    the risk says was created in it."""
+    if end <= start:
+        return 0.0
+    if not by_year:
+        return (end - start) / YEAR
+    total = 0.0
+    for year in range(start.year, end.year + 1):
+        opens = max(start, datetime(year, 1, 1, tzinfo=start.tzinfo))
+        closes = min(end, datetime(year + 1, 1, 1, tzinfo=start.tzinfo))
+        if closes > opens:
+            total += by_year.get(year, 1.0) * ((closes - opens) / YEAR)
+    return total
+
+
 def covered(control, risk, at: datetime | None, complete: bool = False):
     """The control as it stands at a moment: the share of the risk's exposure
     it covers then.
 
     A control that protects only what is created after it covers the share of
-    the still-live exposure created since, taking exposure to be created
-    evenly and to stay live for as long as the risk says it lasts. A planned
+    the still-live exposure created since, where exposure stays live for as
+    long as the risk says it lasts and is created evenly unless the risk says
+    how much was created in each year. A planned
     control covers the part recorded as done, and the rest once the plan is
     `complete`."""
     lasts = risk.spec.exposure_lasts_years
@@ -43,7 +61,11 @@ def covered(control, risk, at: datetime | None, complete: bool = False):
     def banked(since: datetime | None) -> float:
         if not control.from_now_on or lasts is None or at is None or since is None:
             return 1.0
-        return min(1.0, max(0.0, (at - since) / (YEAR * lasts)))
+        oldest = at - YEAR * lasts
+        live = created(risk.spec.exposure_by_year, oldest, at)
+        if live <= 0:
+            return 1.0
+        return created(risk.spec.exposure_by_year, max(since, oldest), at) / live
 
     if control.planned_for is None:
         share = banked(control.in_place_since)

@@ -291,6 +291,22 @@ class RiskSpec(Model):
     # breaks its encryption while its contents still matter. A control marked
     # `from_now_on` protects only what is created after it.
     exposure_lasts_years: float | None = Field(default=None, gt=0, le=100)
+    # How much exposure was (or will be) created in each calendar year,
+    # relative to an ordinary year, which counts as 1 and need not be given:
+    # {2024: 3} for a year with three times the usual. Without it, exposure
+    # is taken to be created evenly.
+    exposure_by_year: dict[int, float] | None = None
+
+    @field_validator("exposure_by_year")
+    @classmethod
+    def _sensible_years(cls, value):
+        for year, amount in (value or {}).items():
+            if not 1970 <= year <= 2200 or amount < 0:
+                raise ValueError(
+                    "exposure_by_year maps a calendar year to an amount of zero or more"
+                )
+        return value
+
     # For something that happens once and cannot be undone. It is counted at
     # most once; over a horizon it does not recur after it has happened; and
     # its not having happened yet is never read as evidence that it will not.

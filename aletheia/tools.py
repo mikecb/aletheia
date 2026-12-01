@@ -236,7 +236,9 @@ def build_server(
         {scope_id: share} summing to 1, optional starts_on (a date, for a
         risk that cannot happen before it, such as a rule taking effect),
         optional exposure_lasts_years (for a risk whose exposure is banked:
-        how long what is exposed stays worth having, such as recorded data),
+        how long what is exposed stays worth having, such as recorded data;
+        with optional exposure_by_year {calendar year: amount relative to an
+        ordinary year} where it was not created evenly),
         optional irreversible (true for something that happens once and cannot
         be undone). An
         intangible risk sets harm_class and has no magnitude. Each estimate is a calibrated range:

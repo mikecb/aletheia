@@ -1099,6 +1099,7 @@ class Service:
             "created_at": risk.created_at.isoformat(),
             "calibration": self._risk_calibration(state, risk),
             "exposure_lasts_years": risk.spec.exposure_lasts_years,
+            "exposure_by_year": risk.spec.exposure_by_year,
             # Controls on other risks that change how often this one happens.
             "affected_by_controls": [
                 {
@@ -4476,6 +4477,7 @@ class Service:
         "drivers",
         "apportionment",
         "exposure_lasts_years",
+        "exposure_by_year",
         "irreversible",
     )
 

@@ -190,8 +190,9 @@ in a hundred thousand.
 
 ## What is still open
 
-1. **Exposure is taken to build evenly.** Banked exposure assumes the same
-   amount is created each year and that all of it matters for the same time.
+1. **Exposure built evenly** (since addressed). A risk can now say how much
+   exposure each calendar year created, so a year with far more sensitive
+   traffic counts for more.
 2. **Progress is a share, not a path.** The horizon does not assume a plan
    advances between now and its date; it credits what is recorded and then
    the whole. A plan that will deliver steadily is understated in between.
