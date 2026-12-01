@@ -16,7 +16,7 @@ from typing import Any
 import numpy as np
 from pydantic import ValidationError
 
-from . import calibration, escalation, inference, notify, reorg
+from . import calibration, escalation, inference, notify, reorg, simulation
 from . import exposure as exp
 from .model import (
     HARM_CLASSES,
@@ -812,7 +812,24 @@ class Service:
             "eal": _money(e.eal),
             "tail": _money(e.tail),
             "intangible": {c: _p(p) for c, p in e.intangible.items() if p > 0},
+            "loss_to_others": self._others_view(state, e),
             **self._status_view(exp.budget_status(state, e)),
+        }
+
+    @staticmethod
+    def _others_view(state: RegisterState, e) -> dict | None:
+        """What a scope's risks would cost people outside the company. Shown
+        beside the company's own loss; never part of it, and under no limit."""
+        if e.others is None:
+            return None
+        return {
+            "eal": _money(e.others[0]),
+            "tail": _money(e.others[1]),
+            "by_risk": [
+                {"risk_id": rid, "title": state.risks[rid].spec.title, "eal": _money(amount)}
+                for rid, amount in sorted(e.others_by_risk.items(), key=lambda kv: -kv[1])[:10]
+            ],
+            "note": "Not the company's loss, and not counted against any limit.",
         }
 
     @staticmethod
@@ -902,6 +919,7 @@ class Service:
             "eal": _money(e.eal),
             "tail": _money(e.tail),
             "intangible": {c: _p(p) for c, p in e.intangible.items() if p > 0},
+            "loss_to_others": self._others_view(state, e),
             # Part of every measure here is an allowance for what the register
             # does not contain. It belongs to no risk.
             "unmodelled": {
@@ -1192,6 +1210,18 @@ class Service:
             "exposure_lasts_years": risk.spec.exposure_lasts_years,
             "exposure_by_year": risk.spec.exposure_by_year,
             "precursor": risk.spec.precursor.model_dump() if risk.spec.precursor else None,
+            "loss_to_others": (
+                {
+                    "per_event": risk.spec.loss_to_others.model_dump(),
+                    "eal": _money(
+                        simulation.simulate_others(
+                            risk.id, own.events, risk.spec.loss_to_others, state.settings
+                        ).mean()
+                    ),
+                }
+                if risk.spec.loss_to_others
+                else None
+            ),
             # Controls on other risks that change how often this one happens.
             "affected_by_controls": [
                 {
@@ -1212,8 +1242,6 @@ class Service:
             ],
         }
         if own.loss is not None:
-            from . import simulation
-
             out |= {
                 "eal": _money(own.loss.mean()),
                 "tail": _money(simulation.tail_loss(own.loss, state.settings)),
@@ -4572,6 +4600,7 @@ class Service:
         "exposure_by_year",
         "irreversible",
         "precursor",
+        "loss_to_others",
     )
 
     def propose_risk_change(

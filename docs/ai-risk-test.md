@@ -103,10 +103,14 @@ those choices. The register is `examples/ai_risk.py`; run it with
    five to ten years, against powerful AI in one to two. Its reliability
    should rise over time and fall with capability. A control's reliability is
    a single belief with no clock.
-6. **Harm outside the firm.** Almost all the harm he describes falls on people
-   outside the company creating it. A company-scoped register would show a
-   frontier developer almost none of it. We had to make civilisation the
-   "company" to see it, and then nobody owns the top.
+6. **Harm outside the firm** (since addressed in part). Almost all the harm he
+   describes falls on people outside the company creating it. A company-scoped
+   register would show a frontier developer almost none of it. We had to make
+   civilisation the "company" to see it, and then nobody owns the top. A risk
+   can now state what one event costs others, and that is rolled up and shown
+   beside the company's own loss. It is shown and not limited: the engine
+   makes the externality visible to the people who own the risk, and holds
+   nobody to it.
 7. **Harm classes.** There is no class for loss of freedom or for
    concentration of power; integrity was the nearest fit and is not the same
    thing.

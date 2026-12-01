@@ -242,7 +242,9 @@ def build_server(
         optional irreversible (true for something that happens once and cannot
         be undone), optional precursor {description, frequency} (something
         observable expected before the risk happens, and how often; record each
-        one as a near miss on the risk, and estimates are scored on them). An
+        one as a near miss on the risk, and estimates are scored on them),
+        optional loss_to_others (a range: what one event costs people outside
+        the company; shown beside the company's own loss, never added to it). An
         intangible risk sets harm_class and has no magnitude. Each estimate is a calibrated range:
         {low, high, most_likely?, confidence (default 0.9)}."""
         return call(service.propose_risk, risk, rationale, idempotency_key)

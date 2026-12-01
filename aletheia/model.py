@@ -326,6 +326,11 @@ class RiskSpec(Model):
     # its not having happened yet is never read as evidence that it will not.
     irreversible: bool = False
     precursor: Precursor | None = None
+    # What one event costs people outside the company, as a range in money:
+    # customers, the public, anyone who bears a loss the company does not. It
+    # is rolled up beside the company's own loss and never added to it, and
+    # no limit applies to it.
+    loss_to_others: Range | None = None
 
     _starts_utc = field_validator("starts_on")(_in_utc)
 

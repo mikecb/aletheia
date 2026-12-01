@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.26 · 2026-12-01
+Status: draft v0.27 · 2026-12-01
 
 ## 1. Summary
 
@@ -273,6 +273,17 @@ of the whole by exactly the allowance. The scope's own record suggests a
 figure, the loss that matched no risk against the loss that matched one, and
 says of itself that it counts surprises of kinds already met and cannot size
 what has never happened.
+
+**Loss to others.** A company's register counts the company's losses. Harm to
+people outside it appears only as far as it comes back, as a fine or lost
+business, and most of it does not. A risk can therefore state what one event
+costs others. It is simulated for the same events as the company's own loss,
+rolled up the scope tree in the same way, and shown beside it: "this costs us
+this much, and others this much". It is never added to the company's loss and
+no limit applies to it. The engine shows it to owners and to whoever sets
+budgets; what the company does about it is not the engine's to decide. It is a
+stated range and is not yet updated by evidence, and it is not carried into
+the longer horizon.
 
 ### 5.5 Intangible risk
 

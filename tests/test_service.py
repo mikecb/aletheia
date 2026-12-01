@@ -845,3 +845,67 @@ def test_the_record_suggests_an_allowance_and_only_the_risk_function_sets_it(com
         s.get_scope(agent("dee"), company.data)["unmodelled"]["the_record_suggests"]["share"]
         is None
     )
+
+
+# --- loss to people outside the company -----------------------------------------
+
+
+def test_loss_to_others_is_shown_beside_the_companys_own_and_never_added(company):
+    s = company.service
+    before = s.get_scope(agent("dee"), company.data)
+    assert before["loss_to_others"] is None
+    theirs = add_risk(
+        s,
+        "dee",
+        company.data,
+        "Customer records exposed",
+        frequency={"low": 0.5, "high": 1.5},
+        magnitude={"low": 100_000, "high": 300_000},  # what it costs us
+        loss_to_others={"low": 2_000_000, "high": 6_000_000},  # what it costs them
+    )
+    risk = s.get_risk(agent("dee"), theirs)
+    assert risk["loss_to_others"]["per_event"]["low"] == 2_000_000
+    assert int(risk["loss_to_others"]["eal"]) > 10 * int(risk["eal"])
+    view = s.get_scope(agent("dee"), company.data)
+    others = view["loss_to_others"]
+    assert int(others["eal"]) == int(risk["loss_to_others"]["eal"])
+    assert int(others["tail"]) > int(others["eal"]) and "any limit" in others["note"]
+    assert others["by_risk"] == [
+        {"risk_id": theirs, "title": "Customer records exposed", "eal": others["eal"]}
+    ]
+    # The company's own figures hold only the company's own loss.
+    assert int(view["eal"]) == pytest.approx(int(before["eal"]) + int(risk["eal"]), rel=0.01)
+    # It rolls up the tree, and a scope with none of it shows none.
+    root = s.get_scope(agent("ceo"), company.root)
+    assert root["loss_to_others"]["eal"] == others["eal"]
+    children = {c["name"]: c["loss_to_others"] for c in root["children"]}
+    assert children["Platform"] is None and children["Data"]["eal"] == others["eal"]
+    # No limit applies to it, however large it is.
+    d = s.draft_budget_allocation(
+        agent("ceo"),
+        company.root,
+        "plan",
+        "b",
+        limits={"eal": 1e9, "tail": 1e10},
+        allocations={company.data: {"eal": int(view["eal"]) * 2, "tail": 1e9}},
+    )
+    s.commit_draft(person("ceo"), d["draft_id"])
+    assert s.get_scope(agent("dee"), company.data)["budget_state"] == "within"
+    assert s.verify()["consistent"]
+
+
+def test_an_intangible_risk_can_carry_a_loss_to_others(company):
+    s = company.service
+    add_risk(
+        s,
+        "pat",
+        company.platform,
+        "Unsafe rollout",
+        harm_class="life_and_safety",
+        frequency={"low": 0.01, "high": 0.05},
+        loss_to_others={"low": 50_000_000, "high": 500_000_000},
+    )
+    view = s.get_scope(agent("pat"), company.platform)
+    # Unpriced for the company, and still a cost to someone.
+    assert int(view["loss_to_others"]["eal"]) > 1_000_000
+    assert view["loss_to_others"]["by_risk"][0]["title"] == "Unsafe rollout"

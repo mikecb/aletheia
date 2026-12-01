@@ -67,6 +67,9 @@ def test_the_quantum_stress_test_shows_what_its_write_up_claims():
         integrity("4_horizon_with_migration_as_planned"),
         integrity("5_horizon_after_the_inventory_scan"),
     )
+    # Its customers stand to lose more from the same events than the company does.
+    first = out["1_twelve_months"]
+    assert int(first["loss_to_others"]["tail"]) > int(first["tail_loss"])
     # Small this year, large over ten.
     assert bare[1] < 0.03 and bare[10] > 0.25
     # The machine, once it exists, goes on existing; ten years match the survey.

@@ -123,6 +123,10 @@ agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
 <td class="state {{ l.state }}">{{ l.state }}</td></tr>{% else %}
 <tr><td colspan="5" class="muted">No budget set. Expected annual loss {{ s.eal|money }}, tail loss {{ s.tail|money }}.</td></tr>
 {% endfor %}</table></div>
+{% if s.loss_to_others %}<p>To people outside the company, the same risks carry an expected loss of
+ {{ s.loss_to_others.eal|money }} a year and a tail loss of {{ s.loss_to_others.tail|money }}.
+ <span class="muted">This is not the company's loss and is not counted against any limit.
+ Most of it: {% for r in s.loss_to_others.by_risk[:3] %}{{ r.title }} ({{ r.eal|money }}){% if not loop.last %}, {% endif %}{% endfor %}.</span></p>{% endif %}
 {% if s.unmodelled.share %}<p class="muted">These figures include an allowance of
  {{ "%.0f"|format(s.unmodelled.share * 100) }}% for what the register does not contain
  ({{ s.unmodelled.eal|money }} of the expected loss and {{ s.unmodelled.tail|money }} of the tail),

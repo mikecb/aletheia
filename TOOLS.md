@@ -1,6 +1,6 @@
 # Aletheia — Tool Interface
 
-Status: draft v0.22 · 2026-12-01 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.23 · 2026-12-01 · companion to [DESIGN.md](DESIGN.md) and
 [STACK.md](STACK.md)
 
 The tool interface is how every agent, a person's or the platform's, works with
@@ -97,7 +97,7 @@ most material item comes first.
 
 | Tool | Tier | Purpose |
 |---|---|---|
-| `get_scope` | Read | One scope: owner, budget limits, current measures, state against each limit, reserve, children with their states, the top contributors to the tail, the split between losses arising inside and outside the company, and the allowance included for what the register does not contain, with what the scope's own loss record suggests it should be. |
+| `get_scope` | Read | One scope: owner, budget limits, current measures, state against each limit, reserve, children with their states, the top contributors to the tail, the split between losses arising inside and outside the company, what the same risks would cost people outside the company (beside the company's own loss, never added to it), and the allowance included for what the register does not contain, with what the scope's own loss record suggests it should be. |
 | `list_risks` | Read | Risks in a scope and, optionally, its descendants. Filters: origin, harm class, driver, staleness, response status. Ordered by contribution to the scope's tail. |
 | `get_risk` | Read | One risk in full: description, origin, owner, apportionment, factors with current estimates, drivers, controls, responses, linked decisions and loss events. |
 | `get_estimate_history` | Read | The chain for one factor of one risk: starting prior, each piece of evidence with its source and likelihood, and each resulting posterior. |

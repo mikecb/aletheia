@@ -168,6 +168,10 @@ class Exposure:
     intangible_risks: dict[str, dict[str, float]] = field(default_factory=dict)
     # The share of these measures that is allowance for what is not modelled.
     unmodelled: float = 0.0
+    # Loss to people outside the company: expected, tail, and by risk. Beside
+    # the company's own loss, never part of it. None where no risk states any.
+    others: tuple[float, float] | None = None
+    others_by_risk: dict[str, float] = field(default_factory=dict)
 
 
 def scope_exposure(state: RegisterState, trials: Trials, scope_id: str) -> Exposure:
@@ -179,7 +183,22 @@ def scope_exposure(state: RegisterState, trials: Trials, scope_id: str) -> Expos
     any_event = {c: np.zeros(settings.trials, dtype=bool) for c in HARM_CLASSES}
     by_class: dict[str, dict[str, float]] = {c: {} for c in HARM_CLASSES}
 
+    outside = np.zeros(settings.trials)
+    outside_parts: dict[str, float] = {}
     for risk in state.live_risks():
+        if risk.spec.loss_to_others is not None:
+            # An intangible risk belongs wholly to its scope; a priced one may be shared.
+            part_of = (
+                float(risk.scope_id in inside)
+                if risk.spec.harm_class is not None
+                else sum(s for target, s in risk.apportionment.items() if target in inside)
+            )
+            if part_of > 0:
+                theirs = part_of * simulation.simulate_others(
+                    risk.id, trials.risk(risk.id).events, risk.spec.loss_to_others, settings
+                )
+                outside += theirs
+                outside_parts[risk.id] = float(theirs.mean())
         if risk.spec.harm_class is not None:
             if risk.scope_id in inside:
                 happened = trials.risk(risk.id).events > 0
@@ -209,6 +228,15 @@ def scope_exposure(state: RegisterState, trials: Trials, scope_id: str) -> Expos
         intangible={c: min(1.0, float(v.mean()) * more) for c, v in any_event.items()},
         intangible_risks=by_class,
         unmodelled=more - 1,
+        others=(
+            (
+                simulation.expected_loss(outside) * more,
+                simulation.tail_loss(outside, settings) * more,
+            )
+            if outside_parts
+            else None
+        ),
+        others_by_risk=outside_parts,
     )
 
 
