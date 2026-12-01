@@ -443,6 +443,8 @@ def test_a_scope_page_shows_the_longer_horizon_for_intangible_harm(browser, comp
     page = browser.client.get(f"/scope/{company.platform}").text
     assert "Over a longer horizon" in page and "10 years" in page
     assert "It exists (stays once present)" in page
+    # Something in scope changes over the years, so money is shown over them too.
+    assert "Expected loss in that year" in page and "Expected loss in total by then" in page
     browser.sign_in("dee")
     assert "Over a longer horizon" not in browser.client.get(f"/scope/{company.data}").text
 

@@ -6,7 +6,7 @@ happens until a machine exists that can break today's public-key cryptography
 (a "CRQC"), the data it would expose is being collected now, and the defence
 is a migration that takes years and has regulatory dates attached.
 
-Figures marked SURVEY, NIST or GOOGLE come from published sources as reported
+Figures marked SURVEY or GOOGLE, and the NIST and 2029 dates, come from published sources as reported
 by secondary coverage (see docs/quantum-risk-test.md); they were not checked
 against the primary documents. Everything marked MINE is this file's.
 
@@ -36,16 +36,18 @@ def build():
         scopes[name] = s.commit_draft(person("ceo"), d["draft_id"])["scopes"][0]["id"]
 
     # SURVEY (Global Risk Institute, 2025 edition): experts put a CRQC within
-    # 10 years at 28% to 49%, and within 15 at 51% to 70%. A constant yearly
-    # chance of 3.2% to 6.5% reproduces the 10-year range. Once such a machine
-    # exists it goes on existing, so the driver is persistent.
+    # 10 years at 28% to 49%. Once such a machine exists it goes on existing,
+    # so the driver is persistent, and the survey's 10-year midpoint is entered
+    # as published. MINE: the next 12 months (0.1% to 1%) and the 5-year point
+    # (8%), chosen to be far lower than a constant yearly chance would give.
     s.set_driver(
         person("rita"),
         {
             "id": CRQC,
             "name": "A quantum computer that breaks RSA and elliptic curves exists",
-            "range": {"low": 0.032, "high": 0.065},
+            "range": {"low": 0.001, "high": 0.01},
             "persistent": True,
+            "arrives_within": {"5": 0.08, "10": 0.385},
         },
         "expert survey",
         "crqc",
@@ -83,17 +85,23 @@ def build():
             frequency={"low": 0.0001, "high": 0.0005},
             drivers=only_with,
         ),
-        # NIST: quantum-vulnerable public-key algorithms deprecated after 2030
-        # and disallowed after 2035. A date, not a chance. MINE: the rate.
+        # NIST disallows quantum-vulnerable public-key algorithms after 2035,
+        # but the dates organisations now hold themselves and their suppliers
+        # to are earlier: Google and Cloudflare have both set 2029. So the
+        # deadline that bites is the end of 2029. A date, not a chance.
+        # MINE: the rate.
         "deadline": risk(
             "deadline",
             "Platform",
             "pat",
-            title="Still on disallowed cryptography when the standards deadline passes",
+            title="Still on old cryptography after the 2029 deadline",
             origin="endogenous",
             arises_from="the pace of our own migration",
             harm_class="licence_to_operate",
-            frequency={"low": 0.005, "high": 0.05},
+            # If we are still on them then, trouble most years. It cannot
+            # happen before the date.
+            frequency={"low": 0.3, "high": 0.9},
+            starts_on="2030-01-01",
         ),
         # The ordinary one: the migration breaks something.
         "migration": risk(
@@ -117,9 +125,13 @@ def main():
 
     def horizon(label):
         view = s.get_horizon(agent("ceo"), root)
+        harvest = next(r for r in view["priced_risks"] if r["risk_id"] == risks["harvest"])
         out[label] = {
             "crqc_exists_in_year": view["drivers"][0]["present_in_year"],
             "by_harm": {c["harm_class"]: c["chance_within"] for c in view["harm_classes"]},
+            "harvested_traffic_read_within": harvest["chance_of_a_loss_within"],
+            "expected_loss_in_year": view["money"]["expected_loss_in_year"],
+            "tail_loss_in_year": view["money"]["tail_loss_in_year"],
         }
         return view
 
@@ -153,34 +165,33 @@ def main():
         s.decide_proposal(agent("rita"), got["proposal_id"], "accept", "ok", "google-ok")
     horizon("3_horizon_after_the_resource_estimate")
 
-    # The defence: migrate to post-quantum algorithms. MINE: the ranges.
-    migration = add_control(
-        s,
-        "pat",
-        risks["forgery"],
-        "pq-signatures",
-        {
-            "name": "Post-quantum signatures on code and certificates",
-            "factor": "frequency",
-            "reduction": {"low": 0.9, "high": 0.99},
-            "reliability": {"low": 0.7, "high": 0.95},
-        },
+    # The defence is a plan with dates. MINE: the ranges and the dates.
+    def plan(owner, risk, key, name, planned_for):
+        return add_control(
+            s,
+            owner,
+            risks[risk],
+            key,
+            {
+                "name": name,
+                "factor": "frequency",
+                "reduction": {"low": 0.9, "high": 0.99},
+                "reliability": {"low": 0.7, "high": 0.95},
+                "planned_for": planned_for,
+            },
+        )
+
+    migration = plan(
+        "pat", "forgery", "pq-signatures", "Post-quantum signatures everywhere", "2029-06-30"
     )
-    add_control(
-        s,
-        "dee",
-        risks["harvest"],
-        "pq-kex",
-        {
-            "name": "Post-quantum key exchange on customer traffic",
-            "factor": "frequency",
-            "reduction": {"low": 0.9, "high": 0.99},
-            "reliability": {"low": 0.7, "high": 0.95},
-        },
-    )
+    plan("dee", "harvest", "pq-kex", "Post-quantum key exchange on customer traffic", "2027-12-31")
+    # Planned with a quarter in hand before the deadline.
+    plan("pat", "deadline", "retire", "Old algorithms retired", "2029-09-30")
+    out["4_twelve_months_with_the_plan"] = s.get_scope(agent("ceo"), root)["intangible"]
     horizon("4_horizon_with_migration_as_planned")
 
-    # An inventory scan shows the migration is a third done. MINE: the scan.
+    # An inventory scan shows the signing migration is a third done, which
+    # says something about how reliably the plan will land. MINE: the scan.
     s.record_control(
         agent("pat"),
         risks["forgery"],
@@ -192,6 +203,10 @@ def main():
     )
     horizon("5_horizon_after_the_inventory_scan")
 
+    out["dated_changes"] = [
+        (d["title"], d["on"], d.get("counted_from_year"))
+        for d in s.get_horizon(agent("ceo"), root)["dated_changes"]
+    ]
     d = s.draft_budget_allocation(
         agent("ceo"),
         root,
@@ -200,7 +215,7 @@ def main():
         limits={
             "eal": 20e6,
             "tail": 100e6,
-            "intangible": {"integrity": 0.002, "licence_to_operate": 0.03},
+            "intangible": {"integrity": 0.005, "licence_to_operate": 0.03},
         },
     )
     s.commit_draft(person("ceo"), d["draft_id"])
@@ -211,6 +226,7 @@ def main():
         "over_what_the_limit_allows": {
             c["harm_class"]: c["over_what_the_limit_allows"] for c in view["harm_classes"]
         },
+        "money_over_the_yearly_limit": view["money"]["over_the_yearly_limit"],
     }
     print(json.dumps(out, indent=2, default=str))
     return out

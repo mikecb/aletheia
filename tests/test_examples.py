@@ -53,10 +53,41 @@ def test_the_quantum_stress_test_shows_what_its_write_up_claims():
     # The machine, once it exists, goes on existing; ten years match the survey.
     exists = out["2_horizon_no_migration"]["crqc_exists_in_year"]
     assert 0.28 < exists["10"] < 0.49
+    # Entered as a curve: next to nothing this year, most of it after year five.
+    assert exists["1"] < 0.02 and exists["5"] < 0.15
+    # Money has a horizon too: harvested traffic, and the loss in a later year.
+    step = out["2_horizon_no_migration"]
+    assert (
+        step["harvested_traffic_read_within"]["10"]
+        > 10 * step["harvested_traffic_read_within"]["1"]
+    )
+    assert int(step["expected_loss_in_year"]["10"]) > 5 * int(step["expected_loss_in_year"]["1"])
+    assert int(out["4_horizon_with_migration_as_planned"]["tail_loss_in_year"]["10"]) < int(
+        step["tail_loss_in_year"]["10"]
+    )
     # Migration helps; finding it a third done takes much of that back; and
     # the scan moves the long-run figure more than the news does.
     assert planned[10] < scanned[10] < bare[10]
     assert scanned[10] - planned[10] > news[10] - bare[10] > 0
+
+    # The deadline is a date: nothing before it, and the plan to retire the old
+    # algorithms is what removes most of it.
+    def licence(step):
+        return out[step]["by_harm"]["licence_to_operate"]
+
+    # Nothing before the end of 2029; after it, near certain if nothing is done.
+    assert licence("2_horizon_no_migration")["1"] == 0
+    assert licence("2_horizon_no_migration")["5"] > 0.4
+    assert (
+        licence("4_horizon_with_migration_as_planned")["10"]
+        < 0.6 * licence("2_horizon_no_migration")["10"]
+    )
+    # The deadline comes before the machine probably does.
+    assert licence("2_horizon_no_migration")["5"] > 5 * bare[5]
+    # A plan lowers nothing today.
+    assert out["4_twelve_months_with_the_plan"]["integrity"] == news[1]
+    assert planned[1] == news[1] and planned[10] < news[10]
+    assert [year for _, _, year in out["dated_changes"]] == [3, 4, 4, 4]
     # Inside one limit this year is not the whole story for the other.
     assert out["6_against_limits"]["state_this_year"]["intangible:licence_to_operate"] == "within"
     assert out["6_against_limits"]["over_what_the_limit_allows"]["integrity"]["10"] is True

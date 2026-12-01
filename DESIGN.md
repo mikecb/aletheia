@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.15 · 2026-12-01
+Status: draft v0.17 · 2026-12-01
 
 ## 1. Summary
 
@@ -296,8 +296,9 @@ through a legislature, a slow loss of the licence to operate. For these the
 12-month figure is correct and misleading at once, because the chance of the
 thing ever happening is much larger than the chance of it happening this year.
 
-The horizon view reports, for each intangible harm class in a scope, the chance
-of at least one event within **1, 5 and 10 years**.
+The horizon view reports what a scope's position adds up to over **1, 5 and 10
+years**: for each intangible harm class, the chance of at least one event by
+then; for money, the loss in each of those years and in total.
 
 - **A year at a time.** The simulation is carried forward one year after
   another. What is believed about a rate or a probability is drawn once per
@@ -307,6 +308,21 @@ of at least one event within **1, 5 and 10 years**.
   present. Its probability is then the chance of it arriving in a year in which
   it has not yet. Nothing about the next 12 months changes; over ten years the
   risks that depend on it spend most of their time in the raised state.
+- **A chance that changes by year.** Some conditions are unlikely now and
+  likelier later. A driver can carry a table of its yearly chance from each
+  later year on, or, if it is persistent, the curve a survey would publish:
+  the chance it has arrived within five years, within ten. Evidence on the
+  driver moves the later years with the first, by the same change in odds.
+- **Dated changes.** Two things can carry a date. A risk can have a start
+  date, for something that cannot happen before a rule takes effect or a
+  deadline passes: it is in the register from the day it is accepted, counts
+  in the horizon from the year its date falls in, and joins the 12-month
+  measures when the date comes, which the engine records. A control can be
+  planned for a date: it lowers nothing today, the horizon counts it from the
+  first full year after its date, and its owner records it as in place when it
+  is. A plan whose date has passed without that is overdue: the horizon stops
+  counting it and says so. Both are placed so as not to flatter, the risk at
+  the earlier edge of its year and the control at the later.
 - **Beside the limit.** A yearly limit kept every year still allows more as
   the years add up (a limit of p allows 1 - (1 - p)^n over n years). The view
   shows the chance beside what the limit allows, and marks where the chance is
@@ -314,11 +330,14 @@ of at least one event within **1, 5 and 10 years**.
   limit allows over ten.
 - **It informs; it does not breach.** Breaches stay on the 12-month measure.
   The horizon is for the owner and whoever sets the limit.
-- **It assumes today.** Estimates and defences are held as they are now. It is
-  what the current position adds up to, not a forecast of how it will change.
-- **Intangible only.** A money limit is a yearly budget, renewed each year.
-  The horizon answers a different question: whether something that must not
-  happen will.
+- **It assumes today, and the plan.** Estimates are held as they are now, and
+  defences as they are now or are planned to be. It is what the current
+  position and its plans add up to, not a forecast of what else will change.
+- **Money too.** For priced risks the view gives the expected and tail loss
+  in each of those years, held to the yearly money limits as each year comes,
+  the running total, and for each risk the chance it has happened by then.
+  A money limit is a yearly budget, so a later year is compared with the same
+  limit, not with a multiple of it.
 
 The first year of the horizon is the 12-month simulation, trial for trial, so
 the two views agree where they overlap.

@@ -3,8 +3,11 @@ budget states, and the allocation invariant (DESIGN 5.4, 5.5, 6)."""
 
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 
 import numpy as np
 
@@ -92,7 +95,7 @@ def scope_exposure(state: RegisterState, trials: Trials, scope_id: str) -> Expos
     any_event = {c: np.zeros(settings.trials, dtype=bool) for c in HARM_CLASSES}
     by_class: dict[str, dict[str, float]] = {c: {} for c in HARM_CLASSES}
 
-    for risk in state.active_risks():
+    for risk in state.live_risks():
         if risk.spec.harm_class is not None:
             if risk.scope_id in inside:
                 happened = trials.risk(risk.id).events > 0
@@ -125,34 +128,70 @@ HORIZONS = (1, 5, 10)
 
 @dataclass
 class Horizon:
-    """How likely each intangible harm, and each driver, is within 1, 5 and 10
-    years, if today's estimates and defences held throughout."""
+    """What today's position adds up to over 1, 5 and 10 years, if today's
+    estimates and defences held throughout."""
 
     years: tuple[int, ...]
     # harm class -> years -> probability of at least one event by then
     intangible: dict[str, dict[int, float]]
-    # risk id -> years -> probability
+    # intangible risk id -> years -> probability of at least one event by then
     risks: dict[str, dict[int, float]]
-    # driver id -> years -> probability it has been present in the final year
+    # driver id -> years -> probability it is present in that year
     drivers: dict[str, dict[int, float]]
+    # years -> (expected loss, tail loss) in that year alone
+    in_year: dict[int, tuple[float, float]] = field(default_factory=dict)
+    # years -> (expected loss, tail loss) summed over all the years to then
+    cumulative: dict[int, tuple[float, float]] = field(default_factory=dict)
+    # priced risk id -> years -> (chance of a loss by then, expected loss in that year)
+    priced: dict[str, dict[int, tuple[float, float]]] = field(default_factory=dict)
+
+
+YEAR = timedelta(days=365.25)
+
+
+def first_full_year(when: datetime, now: datetime) -> int | None:
+    """The first horizon year that begins on or after a date: year 1 begins
+    now, year 2 in twelve months. None for a date already past."""
+    if when <= now:
+        return None
+    return math.ceil((when - now) / YEAR) + 1
+
+
+def year_containing(when: datetime, now: datetime) -> int:
+    """The horizon year a date falls in. Never the first: the first year is
+    the 12-month view, which a risk joins only once it has started."""
+    return max(2, math.floor((when - now) / YEAR) + 1)
 
 
 def scope_horizon(
-    state: RegisterState, scope_id: str, years: tuple[int, ...] = HORIZONS
+    state: RegisterState,
+    scope_id: str,
+    years: tuple[int, ...] = HORIZONS,
+    cache=None,
+    now: datetime | None = None,
 ) -> Horizon:
     """Carry the simulation forward a year at a time. What is believed about
     each rate and each probability is drawn once per trial and holds for all
-    its years; what happens in each year is drawn afresh; and a persistent
-    driver, once present, stays. The first year is the 12-month simulation,
-    so the two views agree where they overlap.
+    its years; what happens in each year is drawn afresh; a persistent driver,
+    once present, stays; and a driver's yearly chance follows its `later`
+    table. The first year is the 12-month simulation, so the two views agree
+    where they overlap.
 
-    Only intangible harms are followed. A money limit is a yearly budget; the
-    question a horizon answers is whether something that must not happen will."""
+    Dated changes are placed so as not to flatter: a risk with a start date
+    counts from the year its date falls in, and a planned control from the
+    first full year after its date. A plan whose date has passed without the
+    control being recorded as in place is not counted."""
     settings = state.settings
     inside = state.subtree(scope_id)
-    risks = [
-        r for r in state.active_risks() if r.spec.harm_class is not None and r.scope_id in inside
-    ]
+    harms, priced = [], []
+    for r in state.active_risks():
+        if r.spec.harm_class is not None:
+            if r.scope_id in inside:
+                harms.append(r)
+        else:
+            share = sum(s for target, s in r.apportionment.items() if target in inside)
+            if share > 0:
+                priced.append((r, share))
     needed: list[str] = []
 
     def need(driver_id: str) -> None:
@@ -161,19 +200,67 @@ def scope_horizon(
                 need(influence.driver_id)
             needed.append(driver_id)  # after whatever influences it
 
-    for r in risks:
+    for r in harms + [r for r, _ in priced]:
         for link in r.spec.drivers:
             need(link.driver_id)
 
-    beliefs = {r.id: inference.current_beliefs(r) for r in risks}
-    happened = {r.id: np.zeros(settings.trials, dtype=bool) for r in risks}
+    everything = harms + [r for r, _ in priced]
+    beliefs = {r.id: inference.current_beliefs(r) for r in everything}
+    # The year each risk can first happen in, and each plan first counts in.
+    starts = {
+        r.id: 1 if r.live else (year_containing(r.spec.starts_on, now) if now else 2)
+        for r in everything
+    }
+    plans = {
+        r.id: [
+            (first_full_year(c.planned_for, now), c)
+            for c in state.controls_on(r.id, planned=True)
+            if now is not None and first_full_year(c.planned_for, now) is not None
+        ]
+        for r in everything
+    }
+
+    def controls(risk_id: str, year: int) -> tuple:
+        due = [c for from_year, c in plans[risk_id] if from_year <= year]
+        return tuple(sorted([*state.controls_on(risk_id), *due], key=lambda c: c.id))
+
+    happened = {r.id: np.zeros(settings.trials, dtype=bool) for r in harms}
+    lost = {r.id: np.zeros(settings.trials, dtype=bool) for r, _ in priced}
+    running = np.zeros(settings.trials)
     present: dict[str, np.ndarray] = {}
     out = Horizon(
         years=years,
         intangible={c: {} for c in HARM_CLASSES},
-        risks={r.id: {} for r in risks},
+        risks={r.id: {} for r in harms},
         drivers={d: {} for d in needed},
+        priced={r.id: {} for r, _ in priced},
     )
+
+    def losses(risk, year: int) -> np.ndarray:
+        """One priced risk's loss in each trial of one year, cached by
+        everything that determines it."""
+        links, in_place = risk.spec.drivers, controls(risk.id, year)
+        key = simulation.cache_key(
+            risk.id, beliefs[risk.id], links, state.drivers, settings, in_place
+        )
+        if year > 1:
+            later = [simulation.horizon_signature(state.drivers, x.driver_id) for x in links]
+            key = hashlib.sha256(f"{key}:{year}:{json.dumps(later)}".encode()).hexdigest()
+        trials = cache.get_trials(key) if cache else None
+        if trials is None:
+            trials = simulation.simulate_risk(
+                risk.id,
+                beliefs[risk.id],
+                links,
+                {link.driver_id: present[link.driver_id] for link in links},
+                settings,
+                in_place,
+                year,
+            )
+            if cache:
+                cache.put_trials(key, trials)
+        return trials.loss
+
     for year in range(1, max(years) + 1):
         now: dict[str, np.ndarray] = {}
         for driver_id in needed:
@@ -186,28 +273,52 @@ def scope_horizon(
                 present.get(driver_id),
             )
         present = now
-        for r in risks:
+        for r in harms:
+            if year < starts[r.id]:
+                continue
             events, _ = simulation.simulate_events(
                 r.id,
                 beliefs[r.id],
                 r.spec.drivers,
                 {link.driver_id: present[link.driver_id] for link in r.spec.drivers},
                 settings,
-                state.controls_on(r.id),
+                controls(r.id, year),
                 year,
             )
             happened[r.id] |= events > 0
+        total = np.zeros(settings.trials)
+        this_year: dict[str, float] = {}
+        for r, share in priced:
+            if year < starts[r.id]:
+                this_year[r.id] = 0.0
+                continue
+            loss = losses(r, year) * share
+            lost[r.id] |= loss > 0
+            this_year[r.id] = float(loss.mean())
+            total += loss
+        running += total
         if year in years:
             for harm_class in HARM_CLASSES:
                 any_event = np.zeros(settings.trials, dtype=bool)
-                for r in risks:
+                for r in harms:
                     if r.spec.harm_class == harm_class:
                         any_event |= happened[r.id]
                 out.intangible[harm_class][year] = float(any_event.mean())
-            for r in risks:
+            for r in harms:
                 out.risks[r.id][year] = float(happened[r.id].mean())
             for driver_id in needed:
                 out.drivers[driver_id][year] = float(present[driver_id].mean())
+            if priced:
+                out.in_year[year] = (
+                    simulation.expected_loss(total),
+                    simulation.tail_loss(total, settings),
+                )
+                out.cumulative[year] = (
+                    simulation.expected_loss(running),
+                    simulation.tail_loss(running, settings),
+                )
+                for r, _ in priced:
+                    out.priced[r.id][year] = (float(lost[r.id].mean()), this_year[r.id])
     return out
 
 

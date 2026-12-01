@@ -144,3 +144,15 @@ def test_withdrawing_evidence_equals_never_having_seen_it(items):
     assert inference.replay(beliefs(), evidence) == inference.update(
         without_last, evidence[-1].factor, evidence[-1].observations
     )
+
+
+@pytest.mark.parametrize(
+    "low, high",
+    [(0.001, 0.01), (0.0001, 0.0005), (0.032, 0.065), (0.3, 0.6), (0.9, 0.999), (0.00002, 0.002)],
+)
+def test_a_probability_range_is_fitted_however_small(low, high):
+    from scipy import stats
+
+    b = inference.fit_beta(Range(low=low, high=high))
+    got = stats.beta.ppf([0.05, 0.95], b.a, b.b)
+    assert got[0] == pytest.approx(low, rel=0.01) and got[1] == pytest.approx(high, rel=0.01)

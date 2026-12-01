@@ -59,14 +59,28 @@ def fit_beta(r: Range) -> BetaBelief:
     low = min(max(r.low, 1e-6), 1 - 2e-6)
     high = min(max(r.high, low + 1e-6), 1 - 1e-6)
 
+    def logit(x):
+        x = np.clip(x, 1e-300, 1 - 1e-16)
+        return np.log(x) - np.log1p(-x)
+
+    target = logit(np.array([low, high]))
+
     def gap(params: np.ndarray) -> np.ndarray:
+        # Compared on the log-odds scale, so that a range of small
+        # probabilities is fitted as closely as one near a half.
         a, b = np.exp(params)
-        return np.array([stats.beta.ppf(p_lo, a, b) - low, stats.beta.ppf(p_hi, a, b) - high])
+        return logit(stats.beta.ppf([p_lo, p_hi], a, b)) - target
 
     mean = (low + high) / 2
-    start = np.log([mean * 10, (1 - mean) * 10])
-    sol = optimize.least_squares(gap, start, xtol=1e-12, ftol=1e-12)
-    a, b = np.exp(sol.x)
+    best = None
+    for weight in (10, 100, 1000, 2):
+        start = np.log([mean * weight, (1 - mean) * weight])
+        sol = optimize.least_squares(gap, start, xtol=1e-12, ftol=1e-12)
+        if best is None or sol.cost < best.cost:
+            best = sol
+        if best.cost < 1e-12:
+            break
+    a, b = np.exp(best.x)
     return BetaBelief(a=float(a), b=float(b))
 
 

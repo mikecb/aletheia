@@ -1,6 +1,6 @@
 # Aletheia — Tool Interface
 
-Status: draft v0.12 · 2026-12-01 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.14 · 2026-12-01 · companion to [DESIGN.md](DESIGN.md) and
 [STACK.md](STACK.md)
 
 The tool interface is how every agent, a person's or the platform's, works with
@@ -110,11 +110,11 @@ most material item comes first.
 
 | Tool | Tier | Purpose |
 |---|---|---|
-| `propose_risk` | Write | A new risk: description, owning scope, origin, harm class if intangible, a prior for each factor with its reference class, drivers, links. Always a proposal. |
+| `propose_risk` | Write | A new risk: description, owning scope, origin, harm class if intangible, a prior for each factor with its reference class, drivers, links, and optionally `starts_on` for a risk that cannot happen before a date. Always a proposal. |
 | `propose_risk_change` | Write | A change to a risk that is not to its estimate: title, description, reference class, what it arises from, drivers, apportionment, or retirement. Always a proposal. |
 | `submit_evidence` | Write | Evidence bearing on one or more factors of a risk. Observed evidence is applied; judged evidence follows the autonomy tiers. See 3.1. |
 | `report_loss_event` | Write | A loss or near miss, with date, cost if known, and the risk it belongs to (or none). Held as `pending_confirmation` until a person confirms it, unless a person reported it. |
-| `record_control` | Write | Record a control on a risk (the factor it acts on, the share it removes when working, how reliably it works), change or remove one, or record tests of one. Test results apply at once; anything else goes to the risk's owner. |
+| `record_control` | Write | Record a control on a risk (the factor it acts on, the share it removes when working, how reliably it works), change or remove one, or record tests of one. A control with `planned_for` is a plan: it lowers nothing until it is changed to `planned_for: null`, and the longer horizon counts it from its date. Test results apply at once; anything else goes to the risk's owner. |
 | `challenge_estimate` | Write | A reasoned objection to a risk's starting ranges (with better ones) or to a judgement on it (by evidence id). Opens a proposal for the owner. The evidence recorded since still counts on restated ranges. Cannot be used against observed evidence. |
 
 ### 2.4 Owner decisions
@@ -172,7 +172,7 @@ Added with the world model (DESIGN 10.6).
 
 | Tool | Tier | Purpose |
 |---|---|---|
-| `get_horizon` | Read | The longer view of a scope's intangible risks: the chance of each kind of harm within 1, 5 and 10 years, beside what the yearly limit would allow over the same time, with the drivers they depend on and whether each is persistent. Informs only; breaches stay on the 12-month measure. |
+| `get_horizon` | Read | The longer view of a scope: over 1, 5 and 10 years, the chance of each kind of intangible harm beside what the yearly limit would allow; the expected and tail loss in each of those years beside the yearly money limits, and the running total; for each priced risk the chance it has happened by then; and the drivers involved, whether each is persistent, and how likely each is in each year. It lists the dated changes it counts: risks with a start date, and planned controls with the year each counts from or that it is overdue. Informs only; breaches stay on the 12-month measure. |
 | `get_driver` | Read | One driver: its probability in a year, what influences it and what it influences, the risks that depend on it, and the evidence behind its belief step by step. |
 | `submit_driver_evidence` | Write | Evidence about how likely a driver is. Observed (`{years, occurred}`) applies at once. Judged (a likelihood ratio at a threshold probability, or the observations it is worth) applies at once if small and sourced, and otherwise goes to the risk function. The update agent may use it. |
 

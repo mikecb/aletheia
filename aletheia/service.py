@@ -75,6 +75,15 @@ def _p(x: float) -> float:
     return round(float(x), 6)
 
 
+def _parse_date(value) -> datetime:
+    """A date or a moment, as a moment in UTC."""
+    if isinstance(value, datetime):
+        when = value
+    else:
+        when = datetime.fromisoformat(str(value))
+    return when if when.tzinfo else when.replace(tzinfo=UTC)
+
+
 def _not_found(what: str) -> AletheiaError:
     return AletheiaError("not_found", f"no such {what}")
 
@@ -227,6 +236,17 @@ class Service:
     def _evaluate(self, tx: Transaction) -> int:
         """Bring breaches up to date with the register and the clock."""
         now = self.store.clock()
+        for risk in tx.state.active_risks():
+            if not risk.live and risk.spec.starts_on <= now:
+                tx.append(
+                    Entry(
+                        id=_new("led"),
+                        type="risk_started",
+                        payload={"risk_id": risk.id, "scope_id": risk.scope_id},
+                        principal=escalation.ENGINE,
+                        recorded_at=now,
+                    )
+                )
         changes = escalation.evaluate(tx.state, exp.Trials(tx.state, self.store), now)
         for type_, payload in changes:
             tx.append(
@@ -270,7 +290,7 @@ class Service:
         now = self.store.clock()
         step = timedelta(days=tx.state.settings.quiet_period_days)
         count = 0
-        for risk in tx.state.active_risks():
+        for risk in tx.state.live_risks():
             since = risk.clock_at or risk.created_at
             if now - since < step:
                 continue
@@ -339,15 +359,52 @@ class Service:
 
         return self._write(principal, f"grant:{to}:{role}", f"Grant {role} to {to}.", run)
 
+    @staticmethod
+    def _from_arrival_curve(driver: dict) -> dict:
+        """Turn "the chance it has arrived within n years" into the yearly
+        chances that add up to it. The first year stays as stated; each later
+        stretch gets the constant yearly chance that reaches the next point."""
+        bad = AletheiaError(
+            "invalid_input",
+            "arrives_within maps years (2 or more) to the chance of arrival by then, "
+            "rising with the years and above the first year's chance; it is for a "
+            "persistent driver and replaces `later`",
+        )
+        curve = driver["arrives_within"]
+        if not isinstance(curve, dict) or not driver.get("persistent") or driver.get("later"):
+            raise bad
+        try:
+            points = sorted((int(y), float(c)) for y, c in curve.items())
+            first = driver.get("probability")
+            if first is None:
+                prior = inference.fit_beta(_parse(Range, driver.get("range"), "driver: range"))
+                first = prior.a / (prior.a + prior.b)
+            first = float(first)
+        except (TypeError, ValueError):
+            raise bad from None
+        later, year, survived = [], 1, 1 - first
+        for until, chance in points:
+            if until <= year or not 0 < chance < 1 or 1 - chance >= survived:
+                raise bad
+            yearly = 1 - ((1 - chance) / survived) ** (1 / (until - year))
+            later.append({"from_year": year + 1, "probability": yearly})
+            year, survived = until, 1 - chance
+        return {k: v for k, v in driver.items() if k != "arrives_within"} | {"later": later}
+
     def set_driver(self, principal: Principal, driver: dict, rationale: str, key: str) -> dict:
         """Create or revise a shared driver. The driver catalogue belongs to
         the risk function. A driver is given either a fixed probability or a
-        calibrated range, and may be influenced by other drivers."""
+        calibrated range, and may be influenced by other drivers. Over the
+        years ahead its chance can change: give `later` (the yearly chance
+        from each year on), or for a persistent driver `arrives_within` (the
+        chance it has arrived within n years, as a survey would publish it)."""
         self._require_human(principal, "change drivers")
         if isinstance(driver, dict) and ("prior" in driver or "evidence" in driver):
             raise AletheiaError(
                 "invalid_input", "a driver's belief and evidence are not set directly"
             )
+        if isinstance(driver, dict) and driver.get("arrives_within"):
+            driver = self._from_arrival_curve(driver)
         d = _parse(Driver, driver, "driver")
 
         def run(tx, record):
@@ -706,7 +763,7 @@ class Service:
             }
         over_single = []
         if budget and budget.single_risk_limit is not None:
-            for risk in state.active_risks():
+            for risk in state.live_risks():
                 if risk.scope_id == scope.id and risk.spec.harm_class is None:
                     own = exp.risk_tail(state, trials, risk.id)
                     if own > budget.single_risk_limit:
@@ -791,7 +848,36 @@ class Service:
         if scope_id is None:
             scope_id = self.get_scope(principal)["scope"]["id"]
         scope = self._scope(state, principal, scope_id)
-        h = exp.scope_horizon(state, scope.id)
+        now = self.store.clock()
+        h = exp.scope_horizon(state, scope.id, cache=self.store, now=now)
+        inside = state.subtree(scope.id)
+        dated = []
+        for risk in state.active_risks():
+            if risk.scope_id not in inside:
+                continue
+            if not risk.live:
+                dated.append(
+                    {
+                        "what": "risk starts",
+                        "risk_id": risk.id,
+                        "title": risk.spec.title,
+                        "on": risk.spec.starts_on.date().isoformat(),
+                        "counted_from_year": exp.year_containing(risk.spec.starts_on, now),
+                    }
+                )
+            for c in state.controls_on(risk.id, planned=True):
+                year = exp.first_full_year(c.planned_for, now)
+                dated.append(
+                    {
+                        "what": "control planned",
+                        "control_id": c.id,
+                        "risk_id": risk.id,
+                        "title": f"{c.name} ({risk.spec.title})",
+                        "on": c.planned_for.date().isoformat(),
+                        "counted_from_year": year,
+                        "overdue": year is None,
+                    }
+                )
         budget = state.budgets.get(scope.id)
 
         def by_year(values: dict[int, float]) -> dict:
@@ -815,11 +901,52 @@ class Service:
                     },
                 }
             classes.append(row)
+        money = None
+        if h.in_year:
+
+            def side(pairs: dict[int, tuple[float, float]], i: int) -> dict:
+                return {str(y): _money(pairs[y][i]) for y in h.years}
+
+            money = {
+                "expected_loss_in_year": side(h.in_year, 0),
+                "tail_loss_in_year": side(h.in_year, 1),
+                "expected_loss_to_date": side(h.cumulative, 0),
+                "tail_loss_to_date": side(h.cumulative, 1),
+            }
+            if budget:
+                # Money limits are yearly, so each year is held to them as it comes.
+                money |= {
+                    "yearly_limits": {
+                        "eal": _money(budget.limits.eal),
+                        "tail": _money(budget.limits.tail),
+                    },
+                    "over_the_yearly_limit": {
+                        name: {str(y): exp.exceeds(h.in_year[y][i], limit) for y in h.years}
+                        for i, (name, limit) in enumerate(
+                            (("eal", budget.limits.eal), ("tail", budget.limits.tail))
+                        )
+                    },
+                }
+        last = h.years[-1]
         return {
             "scope": {"scope_id": scope.id, "name": scope.name},
             "years": list(h.years),
             "assumes": "Today's estimates and defences hold throughout. A year is "
-            "simulated at a time; a persistent driver, once present, stays.",
+            "simulated at a time; a persistent driver, once present, stays, and a "
+            "driver's yearly chance follows its `later` table. A risk with a start "
+            "date counts from the year its date falls in; a planned control from the "
+            "first full year after its date, and not at all once overdue.",
+            "dated_changes": sorted(dated, key=lambda d: d["on"]),
+            "money": money,
+            "priced_risks": [
+                {
+                    "risk_id": rid,
+                    "title": state.risks[rid].spec.title,
+                    "chance_of_a_loss_within": {str(y): _p(by[y][0]) for y in h.years},
+                    "expected_loss_in_year": {str(y): _money(by[y][1]) for y in h.years},
+                }
+                for rid, by in sorted(h.priced.items(), key=lambda kv: -kv[1][last][1])[:10]
+            ],
             "harm_classes": classes,
             "risks": [
                 {
@@ -835,6 +962,7 @@ class Service:
                     "driver_id": did,
                     "name": state.drivers[did].name,
                     "persistent": state.drivers[did].persistent,
+                    "chance_changes_by_year": bool(state.drivers[did].later),
                     "present_in_year": by_year(chance),
                 }
                 for did, chance in h.drivers.items()
@@ -849,6 +977,8 @@ class Service:
             "origin": risk.spec.origin,
             "harm_class": risk.spec.harm_class,
             "status": risk.status,
+            "starts_on": risk.spec.starts_on.date().isoformat() if risk.spec.starts_on else None,
+            "live": risk.live,
             "evidence_count": len(risk.evidence),
         }
 
@@ -919,7 +1049,10 @@ class Service:
             "as_of": when.isoformat() if when else None,
             "created_at": risk.created_at.isoformat(),
             "calibration": self._risk_calibration(state, risk),
-            "controls": [self._control_view(c) for c in state.controls_on(risk.id)],
+            "controls": [
+                self._control_view(c)
+                for c in (*state.controls_on(risk.id), *state.controls_on(risk.id, planned=True))
+            ],
         }
         if own.loss is not None:
             from . import simulation
@@ -1034,6 +1167,7 @@ class Service:
             "probability_in_a_year": _p(trials.driver(d.id).mean()),
             "held_as": "a belief updated by evidence" if belief else "a fixed number",
             "persistent": d.persistent,
+            "later": [x.model_dump() for x in d.later],
             "influenced_by": [
                 {
                     "driver_id": i.driver_id,
@@ -1230,7 +1364,7 @@ class Service:
                     "proposal_id": proposal.id,
                     "status": "accepted",
                     "risk_id": risk_id,
-                    "spec": spec.model_dump(),
+                    "spec": spec.model_dump(mode="json"),
                     "priors": priors.model_dump(),
                     "range_factor": factor,
                 },
@@ -3228,7 +3362,7 @@ class Service:
             # Only the restated factors start over; the evidence all still counts.
             priors = risk.priors.model_copy(update={f: getattr(fresh, f) for f in proposal.ranges})
             after.risks[risk.id].spec, after.risks[risk.id].priors = spec, priors
-            payload |= {"spec": spec.model_dump(), "priors": priors.model_dump()}
+            payload |= {"spec": spec.model_dump(mode="json"), "priors": priors.model_dump()}
         result = {
             "proposal_id": proposal.id,
             "status": "accepted",
@@ -3494,7 +3628,7 @@ class Service:
                     restated.append(
                         {
                             "risk_id": risk.id,
-                            "spec": spec.model_dump(),
+                            "spec": spec.model_dump(mode="json"),
                             "priors": priors.model_dump(),
                         }
                     )
@@ -3920,6 +4054,7 @@ class Service:
             "reduction",
             "reliability",
             "included_in_estimate",
+            "planned_for",
         }
         if set(raw) - allowed:
             raise AletheiaError(
@@ -3933,6 +4068,7 @@ class Service:
                 "reduction": existing.reduction_range.model_dump(),
                 "reliability": existing.reliability_range.model_dump(),
                 "included_in_estimate": existing.included_in_estimate,
+                "planned_for": existing.planned_for,
             }
             if existing
             else {"reliability": self.DEFAULT_RELIABILITY, "included_in_estimate": False}
@@ -3956,9 +4092,24 @@ class Service:
         for name, r in (("reduction", reduction), ("reliability", reliability)):
             if not (0 <= r.low and r.high <= 1):
                 raise AletheiaError("invalid_input", f"{what}: {name} is a share between 0 and 1")
+        planned_for = raw.get("planned_for")
+        if planned_for is not None:
+            try:
+                planned_for = _parse_date(planned_for)
+            except ValueError:
+                raise AletheiaError(
+                    "invalid_input", f"{what}: planned_for is a date, such as 2029-06-30"
+                ) from None
+            if raw["included_in_estimate"]:
+                raise AletheiaError(
+                    "invalid_input",
+                    f"{what}: a planned control is not in place, so it cannot already "
+                    "be in the estimate",
+                )
         control = Control(
             id=control_id,
             risk_id=risk.id,
+            planned_for=planned_for,
             name=str(raw["name"]).strip(),
             description=str(raw.get("description") or ""),
             factor=raw["factor"],
@@ -3995,6 +4146,9 @@ class Service:
             },
             "expected_share_removed": round(inference.control_effect(c), 3),
             "already_in_the_estimate": c.included_in_estimate,
+            # A planned control lowers nothing until it is recorded as in place
+            # (change it with planned_for null). The longer horizon counts it.
+            "planned_for": c.planned_for.date().isoformat() if c.planned_for else None,
         }
 
     def record_control(
@@ -4210,7 +4364,7 @@ class Service:
                 if link.driver_id not in state.drivers:
                     raise AletheiaError("conflict", f"driver {link.driver_id!r} no longer exists")
             after.risks[risk.id].spec = spec
-            payload["spec"] = spec.model_dump()
+            payload["spec"] = spec.model_dump(mode="json")
         result = {
             "proposal_id": proposal.id,
             "status": "accepted",

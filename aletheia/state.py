@@ -93,14 +93,21 @@ class RegisterState(Model):
     def active_risks(self) -> list[Risk]:
         return [r for r in self.risks.values() if r.status == "active"]
 
-    def controls_on(self, risk_id: str) -> tuple[Control, ...]:
-        """The working controls recorded on a risk, in a fixed order."""
+    def live_risks(self) -> list[Risk]:
+        """Active risks that can happen yet: not those waiting on a start date."""
+        return [r for r in self.active_risks() if r.live]
+
+    def controls_on(self, risk_id: str, planned: bool = False) -> tuple[Control, ...]:
+        """The working controls recorded on a risk, in a fixed order; or, with
+        `planned`, the ones that are planned and not yet in place."""
         return tuple(
             sorted(
                 (
                     c
                     for c in self.controls.values()
-                    if c.risk_id == risk_id and c.status == "active"
+                    if c.risk_id == risk_id
+                    and c.status == "active"
+                    and (c.planned_for is not None) == planned
                 ),
                 key=lambda c: c.id,
             )
@@ -142,6 +149,10 @@ def apply(state: RegisterState, entry: Entry) -> None:
             note.status, note.last_error = p["status"], p.get("error")
             if p["status"] == "sent":
                 note.sent_at = entry.recorded_at
+        case "risk_started":
+            risk = state.risks[p["risk_id"]]
+            # Quiet time counts as evidence only from when it could happen.
+            risk.started_at = risk.clock_at = entry.recorded_at
         case "control_tested":
             for ev in p["evidence"]:
                 state.controls[p["control_id"]].evidence.append(Evidence(**ev))

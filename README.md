@@ -176,11 +176,14 @@ judgements are applied directly; anything material appears in the owner's
 
 ### The longer horizon
 
-Intangible risks whose danger builds over years are also reported over 1, 5
-and 10 years (`get_horizon`, and on a scope's page), beside what the yearly
-limit allows over the same time. Mark a driver that stays once present with
-`set-driver --persistent`. A worked example is in
-[`docs/ai-risk-test.md`](docs/ai-risk-test.md).
+Risks whose danger builds over years are also reported over 1, 5 and 10 years
+(`get_horizon`, and on a scope's page): the chance of each intangible harm
+beside what the yearly limit allows, and the money loss in each of those
+years. A driver can stay once present (`set-driver --persistent`) and its
+chance can change by year (`--later 6:0.08`, or an arrival curve as a survey
+publishes it: `--within 5:0.08 --within 10:0.4`). Worked examples are in
+[`docs/ai-risk-test.md`](docs/ai-risk-test.md) and
+[`docs/quantum-risk-test.md`](docs/quantum-risk-test.md).
 
 ### Evaluating an agent
 
