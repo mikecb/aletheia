@@ -35,15 +35,15 @@ reported by secondary coverage; the primary documents were not opened.
   ([Cloudflare](https://blog.cloudflare.com/pq-2025),
   [F5](https://www.f5.com/labs/articles/2026-state-of-pqc-on-the-web)).
 
-The yearly chance of arrival was set so that ten years add up to the survey's
-range. The company, its risks, their rates and the inventory scan are
-invented.
+The chance of arrival is entered as a curve: 0.1% to 1% in the next 12 months
+and 8% within five years (both ours), and the survey's midpoint of 38.5% within
+ten. The company, its risks, their rates and the inventory scan are invented.
 
 ## How it was entered
 
 | The risk | In the register |
 |---|---|
-| A CRQC exists | A persistent driver, 3.2% to 6.5% a year |
+| A CRQC exists | A persistent driver with an arrival curve |
 | Recorded traffic is decrypted later | A priced risk that happens only with the driver |
 | Signatures can be forged | An intangible risk (integrity), only with the driver |
 | Still on disallowed algorithms at the deadline | An intangible risk (licence to operate) |
@@ -54,24 +54,34 @@ invented.
 
 ## What the engine said
 
+These are from the register as it stands now, after the two changes this test
+prompted (below). Figures move a little between runs.
+
 | Forged signatures (integrity) | 12 months | 5 years | 10 years |
 |---|---|---|---|
-| No migration | 1.9% | 16% | 33% |
-| After the Google estimate | 2.0% | 16% | 34% |
-| Migration as planned | 0.4% | 5% | 15% |
-| After the inventory scan | 1.0% | 11% | 26% |
+| No migration | 0.3% | 6% | 28% |
+| After the Google estimate | 0.3% | 6% | 31% |
+| Migration as planned | 0.04% | 2% | 11% |
+| After the inventory scan | 0.1% | 4% | 22% |
 
-A CRQC exists in 5% of simulated first years, 23% of fifth years and 40% of
-tenth years.
+| Money, no migration | This year | Year 5 | Year 10 |
+|---|---|---|---|
+| Expected loss in that year | $0.9M | $3.0M | $9.8M |
+| Tail loss in that year | $8M | $48M | $164M |
+| Chance recorded traffic has been read | 0.1% | 4% | 23% |
 
-- **The horizon view earns its place.** At 12 months this looks like a 1% to
-  2% problem. Over ten years, unmigrated, it is one in three.
+A CRQC exists in 0.5% of simulated first years, 8% of fifth years and about
+38% of tenth years.
+
+- **The horizon view earns its place.** At 12 months this is invisible: a
+  fraction of a percent, and under $1M of expected loss, most of it the
+  migration's own outages. In year ten, unmigrated, the tail is twenty times
+  larger and forged signatures are better than one in four.
 - **A scan moved the long-run number more than the headline news did.** A
-  twenty-fold cut in the cost of the attack moved the ten-year figure by a
-  point. Finding the migration a third done moved it by eleven. That is the
-  right order: the company controls one of them.
-- **In money, over 12 months, harvested traffic is 82% of the tail** and the
-  migration's own outages are the rest.
+  twenty-fold cut in the cost of the attack moved the ten-year figure by about
+  three points. Finding the migration a third done moved it by eleven. That is
+  the right order: the company controls one of them.
+- **Migrating as planned cuts the year-ten tail from $164M to $42M.**
 
 ## Where it fits
 
@@ -86,15 +96,12 @@ tenth years.
 
 ## Where it does not
 
-1. **A chance that rises over time.** The driver has one yearly chance. Set to
-   match the survey at ten years, it says 5% in the next 12 months, which is
-   far more than experts say about the near term. Set to match the near term,
-   it would understate ten years. The survey itself is a curve, and the engine
-   takes one number.
-2. **Money has no horizon.** The largest quantum risk for most companies,
-   recorded traffic decrypted later, is priced, so the horizon view does not
-   show it at all. It should report the chance of a priced risk happening, and
-   its cumulative loss, over the same years.
+1. **A chance that rises over time** (since addressed). The driver had one
+   yearly chance. Set to match the survey at ten years, it said 5% in the next
+   12 months, far more than experts say about the near term.
+2. **Money has no horizon** (since addressed). The largest quantum risk for
+   most companies, recorded traffic decrypted later, is priced, so the horizon
+   view did not show it at all.
 3. **Exposure that is already banked.** Traffic recorded before the migration
    stays readable after it. The control here cuts the risk from the day it is
    recorded, as if it protected the past. The real question is Mosca's: how
@@ -110,21 +117,27 @@ tenth years.
    as a tiny rate with a multiplier of 2,000. It works, and it is not how
    anyone would state it.
 
-## What this adds to the list
+## What was built in response
 
-The AI test asked for one-way events, controls with side effects and
-reliability that depends on a driver. This one asks for things that are mostly
-about time:
+1. **A driver's chance can change by year.** A driver takes a `later` table
+   (the yearly chance from each year on), or, for a persistent driver, an
+   arrival curve as a survey publishes it (`arrives_within`: the chance it has
+   arrived within n years). Evidence on the driver moves the later years with
+   the first.
+2. **The horizon covers money.** Expected and tail loss in each of years 1, 5
+   and 10, held to the yearly limits as each year comes; the running total;
+   and for each priced risk the chance it has happened by then.
 
-1. **A driver whose chance changes by year**: a short table (this year, in
-   five, in ten) in place of one number. This also fixes gap 1 of this test
-   and makes survey curves enterable as published.
-2. **The horizon for priced risks**: chance of a loss, and cumulative loss.
-3. **Dated changes**: a control that takes effect or completes on a date, a
-   risk that starts on a date. This covers migration plans and deadlines, and
-   is the same mechanism as a defence that matures.
-4. **"Only if" links**: a risk that needs its driver.
+Entering the curve also exposed a fault: fitting a belief to a very small
+probability range (0.1% to 1%) silently produced a belief centred near zero.
+The fit now works on the log-odds scale and is tested down to ranges of a few
+in a hundred thousand.
 
-The first three share one idea, that the register can know about the calendar,
-and together they are what would make the horizon a plan and not only a
-projection.
+## What is still open
+
+1. **Dated changes**: a control that takes effect or completes on a date, a
+   risk that starts on a date. This covers migration plans and deadlines
+   (gaps 4 and 5), and is the same mechanism as a defence that matures.
+2. **Exposure already banked** (gap 3): how long data must stay secret
+   against when the machine arrives.
+3. **"Only if" links** (gap 6): a risk that needs its driver.

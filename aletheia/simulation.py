@@ -61,6 +61,9 @@ def simulate_driver(
         p: np.ndarray | float = driver.probability
     else:
         p = stats.beta.ppf(_uniform(settings, "driver", driver.id, "belief"), belief.a, belief.b)
+    stated = [x.probability for x in driver.later if x.from_year <= year]
+    if stated:
+        p = _shifted(stated[-1], p, driver)
     for influence in driver.influenced_by:
         p = np.clip(p, 1e-12, 1 - 1e-12)
         odds = (
@@ -73,6 +76,31 @@ def simulate_driver(
     if driver.persistent and was_present is not None:
         present = present | was_present
     return present
+
+
+def _shifted(stated: float, p, driver: Driver):
+    """A later year's chance in each trial. It was stated beside the first
+    year's, so whatever a trial believes about the first year relative to
+    what was stated then, it believes about the later year too: the same
+    change in odds. This carries both uncertainty and evidence forward."""
+    if driver.prior is None:
+        return stated
+    first = driver.prior.a / (driver.prior.a + driver.prior.b)
+    p = np.clip(p, 1e-12, 1 - 1e-12)
+    odds = stated / (1 - stated) * (p / (1 - p)) / (first / (1 - first))
+    return odds / (1 + odds)
+
+
+def horizon_signature(drivers: dict[str, Driver], driver_id: str) -> list:
+    """What determines a driver's later years beyond its first, for cache keys."""
+    d = drivers[driver_id]
+    return [
+        d.id,
+        d.persistent,
+        [[x.from_year, x.probability] for x in d.later],
+        d.prior.model_dump() if d.prior else None,
+        [horizon_signature(drivers, i.driver_id) for i in d.influenced_by],
+    ]
 
 
 def driver_signature(drivers: dict[str, Driver], driver_id: str) -> list:
@@ -138,12 +166,17 @@ def simulate_risk(
     driver_on: dict[str, np.ndarray],
     settings: Settings,
     controls: tuple[Control, ...] = (),
+    year: int = 1,
 ) -> RiskTrials:
-    """Simulate one risk over the next 12 months. Parameters are drawn from
-    current belief in every trial, so uncertainty about the risk is part of
-    its loss distribution."""
+    """Simulate one risk over one year: the next 12 months unless `year` says
+    a later one. Parameters are drawn from current belief in every trial, so
+    uncertainty about the risk is part of its loss distribution; they hold
+    across a trial's years, and each year's events and their sizes are drawn
+    afresh."""
     n = settings.trials
-    events, cost_factor = simulate_events(risk_id, beliefs, links, driver_on, settings, controls)
+    events, cost_factor = simulate_events(
+        risk_id, beliefs, links, driver_on, settings, controls, year
+    )
 
     if beliefs.magnitude is None:
         return RiskTrials(events=events, loss=None)
@@ -162,7 +195,7 @@ def simulate_risk(
     sigma = math.sqrt(m.sigma2)
     loss = np.zeros(n)
     for k in range(most):
-        z = _stream(settings, "risk", risk_id, "size", str(k)).standard_normal(n)
+        z = _stream(settings, "risk", risk_id, "size", str(k), *_year(year)).standard_normal(n)
         loss += np.where(events > k, np.exp(centre + sigma * z), 0.0)
     return RiskTrials(events=events, loss=loss * cost_factor)
 

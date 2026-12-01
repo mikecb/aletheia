@@ -36,16 +36,18 @@ def build():
         scopes[name] = s.commit_draft(person("ceo"), d["draft_id"])["scopes"][0]["id"]
 
     # SURVEY (Global Risk Institute, 2025 edition): experts put a CRQC within
-    # 10 years at 28% to 49%, and within 15 at 51% to 70%. A constant yearly
-    # chance of 3.2% to 6.5% reproduces the 10-year range. Once such a machine
-    # exists it goes on existing, so the driver is persistent.
+    # 10 years at 28% to 49%. Once such a machine exists it goes on existing,
+    # so the driver is persistent, and the survey's 10-year midpoint is entered
+    # as published. MINE: the next 12 months (0.1% to 1%) and the 5-year point
+    # (8%), chosen to be far lower than a constant yearly chance would give.
     s.set_driver(
         person("rita"),
         {
             "id": CRQC,
             "name": "A quantum computer that breaks RSA and elliptic curves exists",
-            "range": {"low": 0.032, "high": 0.065},
+            "range": {"low": 0.001, "high": 0.01},
             "persistent": True,
+            "arrives_within": {"5": 0.08, "10": 0.385},
         },
         "expert survey",
         "crqc",
@@ -117,9 +119,13 @@ def main():
 
     def horizon(label):
         view = s.get_horizon(agent("ceo"), root)
+        harvest = next(r for r in view["priced_risks"] if r["risk_id"] == risks["harvest"])
         out[label] = {
             "crqc_exists_in_year": view["drivers"][0]["present_in_year"],
             "by_harm": {c["harm_class"]: c["chance_within"] for c in view["harm_classes"]},
+            "harvested_traffic_read_within": harvest["chance_of_a_loss_within"],
+            "expected_loss_in_year": view["money"]["expected_loss_in_year"],
+            "tail_loss_in_year": view["money"]["tail_loss_in_year"],
         }
         return view
 
@@ -200,7 +206,7 @@ def main():
         limits={
             "eal": 20e6,
             "tail": 100e6,
-            "intangible": {"integrity": 0.002, "licence_to_operate": 0.03},
+            "intangible": {"integrity": 0.005, "licence_to_operate": 0.03},
         },
     )
     s.commit_draft(person("ceo"), d["draft_id"])
@@ -211,6 +217,7 @@ def main():
         "over_what_the_limit_allows": {
             c["harm_class"]: c["over_what_the_limit_allows"] for c in view["harm_classes"]
         },
+        "money_over_the_yearly_limit": view["money"]["over_the_yearly_limit"],
     }
     print(json.dumps(out, indent=2, default=str))
     return out

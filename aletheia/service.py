@@ -339,15 +339,52 @@ class Service:
 
         return self._write(principal, f"grant:{to}:{role}", f"Grant {role} to {to}.", run)
 
+    @staticmethod
+    def _from_arrival_curve(driver: dict) -> dict:
+        """Turn "the chance it has arrived within n years" into the yearly
+        chances that add up to it. The first year stays as stated; each later
+        stretch gets the constant yearly chance that reaches the next point."""
+        bad = AletheiaError(
+            "invalid_input",
+            "arrives_within maps years (2 or more) to the chance of arrival by then, "
+            "rising with the years and above the first year's chance; it is for a "
+            "persistent driver and replaces `later`",
+        )
+        curve = driver["arrives_within"]
+        if not isinstance(curve, dict) or not driver.get("persistent") or driver.get("later"):
+            raise bad
+        try:
+            points = sorted((int(y), float(c)) for y, c in curve.items())
+            first = driver.get("probability")
+            if first is None:
+                prior = inference.fit_beta(_parse(Range, driver.get("range"), "driver: range"))
+                first = prior.a / (prior.a + prior.b)
+            first = float(first)
+        except (TypeError, ValueError):
+            raise bad from None
+        later, year, survived = [], 1, 1 - first
+        for until, chance in points:
+            if until <= year or not 0 < chance < 1 or 1 - chance >= survived:
+                raise bad
+            yearly = 1 - ((1 - chance) / survived) ** (1 / (until - year))
+            later.append({"from_year": year + 1, "probability": yearly})
+            year, survived = until, 1 - chance
+        return {k: v for k, v in driver.items() if k != "arrives_within"} | {"later": later}
+
     def set_driver(self, principal: Principal, driver: dict, rationale: str, key: str) -> dict:
         """Create or revise a shared driver. The driver catalogue belongs to
         the risk function. A driver is given either a fixed probability or a
-        calibrated range, and may be influenced by other drivers."""
+        calibrated range, and may be influenced by other drivers. Over the
+        years ahead its chance can change: give `later` (the yearly chance
+        from each year on), or for a persistent driver `arrives_within` (the
+        chance it has arrived within n years, as a survey would publish it)."""
         self._require_human(principal, "change drivers")
         if isinstance(driver, dict) and ("prior" in driver or "evidence" in driver):
             raise AletheiaError(
                 "invalid_input", "a driver's belief and evidence are not set directly"
             )
+        if isinstance(driver, dict) and driver.get("arrives_within"):
+            driver = self._from_arrival_curve(driver)
         d = _parse(Driver, driver, "driver")
 
         def run(tx, record):
@@ -791,7 +828,7 @@ class Service:
         if scope_id is None:
             scope_id = self.get_scope(principal)["scope"]["id"]
         scope = self._scope(state, principal, scope_id)
-        h = exp.scope_horizon(state, scope.id)
+        h = exp.scope_horizon(state, scope.id, cache=self.store)
         budget = state.budgets.get(scope.id)
 
         def by_year(values: dict[int, float]) -> dict:
@@ -815,11 +852,49 @@ class Service:
                     },
                 }
             classes.append(row)
+        money = None
+        if h.in_year:
+
+            def side(pairs: dict[int, tuple[float, float]], i: int) -> dict:
+                return {str(y): _money(pairs[y][i]) for y in h.years}
+
+            money = {
+                "expected_loss_in_year": side(h.in_year, 0),
+                "tail_loss_in_year": side(h.in_year, 1),
+                "expected_loss_to_date": side(h.cumulative, 0),
+                "tail_loss_to_date": side(h.cumulative, 1),
+            }
+            if budget:
+                # Money limits are yearly, so each year is held to them as it comes.
+                money |= {
+                    "yearly_limits": {
+                        "eal": _money(budget.limits.eal),
+                        "tail": _money(budget.limits.tail),
+                    },
+                    "over_the_yearly_limit": {
+                        name: {str(y): exp.exceeds(h.in_year[y][i], limit) for y in h.years}
+                        for i, (name, limit) in enumerate(
+                            (("eal", budget.limits.eal), ("tail", budget.limits.tail))
+                        )
+                    },
+                }
+        last = h.years[-1]
         return {
             "scope": {"scope_id": scope.id, "name": scope.name},
             "years": list(h.years),
             "assumes": "Today's estimates and defences hold throughout. A year is "
-            "simulated at a time; a persistent driver, once present, stays.",
+            "simulated at a time; a persistent driver, once present, stays, and a "
+            "driver's yearly chance follows its `later` table.",
+            "money": money,
+            "priced_risks": [
+                {
+                    "risk_id": rid,
+                    "title": state.risks[rid].spec.title,
+                    "chance_of_a_loss_within": {str(y): _p(by[y][0]) for y in h.years},
+                    "expected_loss_in_year": {str(y): _money(by[y][1]) for y in h.years},
+                }
+                for rid, by in sorted(h.priced.items(), key=lambda kv: -kv[1][last][1])[:10]
+            ],
             "harm_classes": classes,
             "risks": [
                 {
@@ -835,6 +910,7 @@ class Service:
                     "driver_id": did,
                     "name": state.drivers[did].name,
                     "persistent": state.drivers[did].persistent,
+                    "chance_changes_by_year": bool(state.drivers[did].later),
                     "present_in_year": by_year(chance),
                 }
                 for did, chance in h.drivers.items()
@@ -1034,6 +1110,7 @@ class Service:
             "probability_in_a_year": _p(trials.driver(d.id).mean()),
             "held_as": "a belief updated by evidence" if belief else "a fixed number",
             "persistent": d.persistent,
+            "later": [x.model_dump() for x in d.later],
             "influenced_by": [
                 {
                     "driver_id": i.driver_id,

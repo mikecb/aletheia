@@ -53,6 +53,18 @@ def test_the_quantum_stress_test_shows_what_its_write_up_claims():
     # The machine, once it exists, goes on existing; ten years match the survey.
     exists = out["2_horizon_no_migration"]["crqc_exists_in_year"]
     assert 0.28 < exists["10"] < 0.49
+    # Entered as a curve: next to nothing this year, most of it after year five.
+    assert exists["1"] < 0.02 and exists["5"] < 0.15
+    # Money has a horizon too: harvested traffic, and the loss in a later year.
+    step = out["2_horizon_no_migration"]
+    assert (
+        step["harvested_traffic_read_within"]["10"]
+        > 10 * step["harvested_traffic_read_within"]["1"]
+    )
+    assert int(step["expected_loss_in_year"]["10"]) > 5 * int(step["expected_loss_in_year"]["1"])
+    assert int(out["4_horizon_with_migration_as_planned"]["tail_loss_in_year"]["10"]) < int(
+        step["tail_loss_in_year"]["10"]
+    )
     # Migration helps; finding it a third done takes much of that back; and
     # the scan moves the long-run figure more than the news does.
     assert planned[10] < scanned[10] < bare[10]

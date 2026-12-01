@@ -127,6 +127,13 @@ class DriverInfluence(Model):
     odds_multiplier: float = Field(gt=0)
 
 
+class DriverYear(Model):
+    """The driver's yearly chance from a later year on."""
+
+    from_year: int = Field(ge=2, le=50)
+    probability: float = Field(gt=0.0, lt=1.0)
+
+
 class Driver(Model):
     """A shared uncertain condition: a recession, a regional outage, a change
     in the law. In any simulated year it is either present or not, and risks
@@ -150,6 +157,19 @@ class Driver(Model):
     # in a year in which it has not yet. This changes nothing about the next
     # 12 months; it changes what several years add up to.
     persistent: bool = False
+    # How the yearly chance changes over the years ahead, for a condition that
+    # is unlikely now and likelier later. The probability or range above is
+    # the chance in the next 12 months; each entry here is the yearly chance
+    # from that year on, as believed when it was stated. Evidence on the
+    # driver moves the later years with the first.
+    later: list[DriverYear] = []
+
+    @model_validator(mode="after")
+    def _later_in_order(self) -> Driver:
+        years = [x.from_year for x in self.later]
+        if years != sorted(set(years)):
+            raise ValueError("later years must be in order, each given once")
+        return self
 
     @model_validator(mode="after")
     def _one_form(self) -> Driver:

@@ -82,6 +82,20 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--high", type=float)
     p.add_argument("--persistent", action="store_true", help="once present, it stays present")
     p.add_argument(
+        "--later",
+        action="append",
+        default=[],
+        metavar="YEAR:CHANCE",
+        help="the yearly chance from that year on",
+    )
+    p.add_argument(
+        "--within",
+        action="append",
+        default=[],
+        metavar="YEARS:CHANCE",
+        help="with --persistent: the chance it has arrived within that many years",
+    )
+    p.add_argument(
         "--influenced-by",
         action="append",
         default=[],
@@ -217,6 +231,15 @@ def _run(args, service: Service, store: PostgresStore):
                 driver["range"] = {"low": args.low, "high": args.high}
             else:
                 driver["probability"] = args.probability
+            if args.later:
+                driver["later"] = [
+                    {"from_year": int(x.split(":")[0]), "probability": float(x.split(":")[1])}
+                    for x in args.later
+                ]
+            if args.within:
+                driver["arrives_within"] = {
+                    x.split(":")[0]: float(x.split(":")[1]) for x in args.within
+                }
             driver["influenced_by"] = [
                 {"driver_id": x.rsplit(":", 1)[0], "odds_multiplier": float(x.rsplit(":", 1)[1])}
                 for x in args.influenced_by

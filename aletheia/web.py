@@ -156,17 +156,24 @@ agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
 <td>{{ pair(c.tail, c.eal, child_scale) }}</td>
 <td class="n">{{ c.eal|money }}</td><td class="n">{{ c.tail|money }}</td>
 <td class="state {{ c.budget_state }}">{{ c.budget_state }}</td></tr>{% endfor %}</table></div>{% endif %}
-{% if horizon.harm_classes %}<h2>Over a longer horizon</h2>
-<p class="muted">The chance of each kind of harm happening at least once, if today's estimates and
- defences held. A yearly limit, kept every year, still allows more as the years add up; the second
- line of each pair shows how much.</p>
+{% if horizon.harm_classes or moving %}<h2>Over a longer horizon</h2>
+<p class="muted">What today's position adds up to if today's estimates and defences held.</p>
+{% if horizon.money and moving %}<div class="wrap"><table><tr><th>Money</th><th class="n">This year</th>
+{% for y in horizon.years[1:] %}<th class="n">Year {{ y }}</th>{% endfor %}</tr>
+{% for label, key, limit in (("Expected loss in that year", "expected_loss_in_year", "eal"), ("Tail loss in that year", "tail_loss_in_year", "tail")) %}
+<tr><td>{{ label }}</td>{% for y in horizon.years %}<td class="n{% if horizon.money.over_the_yearly_limit and horizon.money.over_the_yearly_limit[limit][y|string] %} state breached{% endif %}">{{ horizon.money[key][y|string]|money }}</td>{% endfor %}</tr>{% endfor %}
+<tr><td class="muted">Expected loss in total by then</td>{% for y in horizon.years %}<td class="n muted">{{ horizon.money.expected_loss_to_date[y|string]|money }}</td>{% endfor %}</tr>
+</table></div>{% if horizon.money.yearly_limits %}<p class="muted">Figures in red are over the yearly limit
+ ({{ horizon.money.yearly_limits.eal|money }} expected, {{ horizon.money.yearly_limits.tail|money }} tail).</p>{% endif %}{% endif %}
+{% if horizon.harm_classes %}<p class="muted">The chance of each kind of harm happening at least once. A yearly limit,
+ kept every year, still allows more as the years add up; the second line of each pair shows how much.</p>
 <div class="wrap"><table><tr><th>Harm</th><th></th><th class="n">12 months</th>
 {% for y in horizon.years[1:] %}<th class="n">{{ y }} years</th>{% endfor %}</tr>
 {% for c in horizon.harm_classes %}<tr><td>{{ c.harm_class|replace("_", " ")|capitalize }}</td><td>Chance</td>
 {% for y in horizon.years %}<td class="n{% if c.over_what_the_limit_allows and c.over_what_the_limit_allows[y|string] %} state breached{% endif %}">{{ c.chance_within[y|string]|pct }}</td>{% endfor %}</tr>
 {% if c.limit_allows_within %}<tr><td></td><td class="muted">The limit allows</td>
 {% for y in horizon.years %}<td class="n muted">{{ c.limit_allows_within[y|string]|pct }}</td>{% endfor %}</tr>{% endif %}
-{% endfor %}</table></div>
+{% endfor %}</table></div>{% endif %}
 {% if horizon.drivers %}<p class="muted">Conditions these depend on, and the chance each is present in that year:
 {% for d in horizon.drivers %}{{ d.name }}{% if d.persistent %} (stays once present){% endif %}
  {{ d.present_in_year["1"]|pct }}, {{ d.present_in_year["5"]|pct }}, {{ d.present_in_year["10"]|pct }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
@@ -568,6 +575,7 @@ def create_app(
         who = request.state.who
         view = service.get_scope(who, request.path_params["scope_id"])
         dist = service.get_loss_distribution(who, view["scope"]["id"])
+        horizon = service.get_horizon(who, view["scope"]["id"])
         by_origin = view["by_origin"]
         origins = [
             {"label": ORIGINS[o], "cls": cls} | by_origin[o]
@@ -578,7 +586,9 @@ def create_app(
             "scope.html",
             title=view["scope"]["name"],
             s=view,
-            horizon=service.get_horizon(who, view["scope"]["id"]),
+            horizon=horizon,
+            # Money over the years is worth showing only where something changes.
+            moving=any(d["persistent"] or d["chance_changes_by_year"] for d in horizon["drivers"]),
             loss=_loss_view(dist, view["limits"]),
             risk_scale=max(
                 (float(r["tail_contribution"]) for r in view["top_contributors"]), default=0
