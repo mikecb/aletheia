@@ -1,5 +1,7 @@
 """The longer view: intangible harms over 1, 5 and 10 years (DESIGN 5.6)."""
 
+from datetime import timedelta
+
 import pytest
 
 from aletheia.model import AletheiaError
@@ -350,3 +352,166 @@ def test_evidence_on_a_driver_moves_its_later_years_too(company):
         for y, p in d["present_in_year"].items()
     }
     assert after[1] > before[1] and after[5] > before[5] and after[10] > before[10]
+
+
+# --- dated changes --------------------------------------------------------------
+
+
+def on(company, **delta):
+    """A date that far from the register's clock, as text."""
+    return (company.store.clock.now + timedelta(**delta)).date().isoformat()
+
+
+def deadline(company, starts_on):
+    return add_risk(
+        company.service,
+        "pat",
+        company.platform,
+        "Past the deadline on old algorithms",
+        harm_class="licence_to_operate",
+        frequency={"low": 0.2, "high": 0.6},
+        starts_on=starts_on,
+    )
+
+
+def chance(view, harm_class):
+    rows = [c for c in view["harm_classes"] if c["harm_class"] == harm_class]
+    return {int(y): p for y, p in rows[0]["chance_within"].items()} if rows else {}
+
+
+def test_a_risk_with_a_start_date_cannot_happen_before_it(company):
+    s = company.service
+    risk_id = deadline(company, on(company, days=int(3.5 * 365)))
+    risk = s.get_risk(agent("pat"), risk_id)
+    assert risk["live"] is False and risk["starts_on"] == on(company, days=int(3.5 * 365))
+    # Not in the 12-month measures, and no quiet time counted while it cannot happen.
+    assert s.get_scope(agent("pat"), company.platform)["intangible"] == {}
+    company.store.clock.now += timedelta(days=200)
+    s.tick()
+    assert s.get_risk(agent("pat"), risk_id)["evidence_count"] == 0
+    view = s.get_horizon(agent("pat"), company.platform)
+    seen = chance(view, "licence_to_operate")
+    # It starts just under three years out, so it counts from year three.
+    assert seen[1] == 0 and 0.2 < seen[5] < seen[10]
+    (dated,) = view["dated_changes"]
+    assert dated["what"] == "risk starts" and dated["counted_from_year"] == 3
+
+
+def test_the_engine_starts_a_risk_when_its_date_comes(company):
+    s = company.service
+    risk_id = deadline(company, on(company, days=30))
+    assert s.get_scope(agent("pat"), company.platform)["intangible"] == {}
+    company.store.clock.now += timedelta(days=31)
+    assert s.tick()["changes"] == 0  # no budget, so nothing to escalate
+    assert s.get_risk(agent("pat"), risk_id)["live"] is True
+    entry = [e for e in company.store.entries() if e.type == "risk_started"][-1]
+    assert entry.principal == "aletheia:engine" and entry.payload["risk_id"] == risk_id
+    assert s.get_scope(agent("pat"), company.platform)["intangible"]["licence_to_operate"] > 0.2
+    assert s.get_horizon(agent("pat"), company.platform)["dated_changes"] == []
+    assert s.verify()["consistent"]
+    # A date already past when the risk is accepted starts it straight away.
+    other = add_risk(
+        s,
+        "dee",
+        company.data,
+        "Already in force",
+        harm_class="integrity",
+        frequency={"low": 0.2, "high": 0.6},
+        starts_on="2020-01-01",
+    )
+    assert s.get_risk(agent("dee"), other)["live"] is True
+
+
+def planned(company, risk_id, planned_for, key="plan"):
+    s = company.service
+    out = s.record_control(
+        agent("pat"),
+        risk_id,
+        "the migration plan",
+        key,
+        control={
+            "name": "Migrate to new algorithms",
+            "factor": "frequency",
+            "reduction": {"low": 0.9, "high": 0.99},
+            "reliability": {"low": 0.9, "high": 0.99},
+            "planned_for": planned_for,
+        },
+    )
+    s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", f"ok:{key}")
+    return out
+
+
+def test_a_planned_control_counts_from_its_date_and_not_before(company):
+    s = company.service
+    arrival(company, persistent=True)
+    risk_id = unsafe(company)
+    before_year = s.get_scope(agent("pat"), company.platform)["intangible"]["life_and_safety"]
+    before = within(s.get_horizon(agent("pat"), company.platform))
+    out = planned(company, risk_id, on(company, days=int(2.5 * 365)))
+    # A plan lowers nothing today, and says so when it is proposed.
+    assert out["effect"]["eal"]["after"] == out["effect"]["eal"]["before"]
+    assert out["control"]["planned_for"] == on(company, days=int(2.5 * 365))
+    assert (
+        s.get_scope(agent("pat"), company.platform)["intangible"]["life_and_safety"] == before_year
+    )
+    view = s.get_horizon(agent("pat"), company.platform)
+    after = within(view)
+    assert after[1] == before[1] and after[5] < before[5] and after[10] < 0.6 * before[10]
+    (dated,) = view["dated_changes"]
+    assert dated["what"] == "control planned" and dated["counted_from_year"] == 4
+    assert dated["overdue"] is False
+    (control,) = s.get_risk(agent("pat"), risk_id)["controls"]
+    assert control["planned_for"]
+
+    # The date passes and nobody has said it is in place: it stops counting.
+    company.store.clock.now += timedelta(days=3 * 365)
+    view = s.get_horizon(agent("pat"), company.platform)
+    assert view["dated_changes"][0]["overdue"] is True
+    assert within(view)[10] > after[10]
+
+    # Recorded as in place: it now lowers the 12-month measure too.
+    done = s.record_control(
+        agent("pat"),
+        risk_id,
+        "migration finished",
+        "done",
+        control_id=control["control_id"],
+        control={"planned_for": None},
+    )
+    s.decide_proposal(agent("pat"), done["proposal_id"], "accept", "ok", "ok:done")
+    assert (
+        s.get_scope(agent("pat"), company.platform)["intangible"]["life_and_safety"] < before_year
+    )
+    assert s.get_horizon(agent("pat"), company.platform)["dated_changes"] == []
+
+
+def test_a_plan_on_a_priced_risk_lowers_the_later_years_of_money(company):
+    s = company.service
+    base = s.get_horizon(agent("pat"), company.platform)["money"]
+    planned(company, company.risks["outage"], on(company, days=400))
+    money = s.get_horizon(agent("pat"), company.platform)["money"]
+    assert money["expected_loss_in_year"]["1"] == base["expected_loss_in_year"]["1"]
+    assert int(money["expected_loss_in_year"]["5"]) < int(base["expected_loss_in_year"]["5"])
+    assert s.get_scope(agent("pat"), company.platform)["eal"] == base["expected_loss_in_year"]["1"]
+
+
+def test_dates_must_make_sense(company):
+    s = company.service
+    for control in (
+        {"planned_for": "soon"},
+        {"planned_for": "2030-01-01", "included_in_estimate": True},
+    ):
+        with pytest.raises(AletheiaError) as e:
+            s.record_control(
+                agent("pat"),
+                company.risks["outage"],
+                "x",
+                "bad",
+                control={
+                    "name": "c",
+                    "factor": "frequency",
+                    "reduction": {"low": 0.1, "high": 0.2},
+                }
+                | control,
+            )
+        assert e.value.code == "invalid_input" and "planned" in e.value.message

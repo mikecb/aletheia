@@ -46,42 +46,54 @@ ten. The company, its risks, their rates and the inventory scan are invented.
 | A CRQC exists | A persistent driver with an arrival curve |
 | Recorded traffic is decrypted later | A priced risk that happens only with the driver |
 | Signatures can be forged | An intangible risk (integrity), only with the driver |
-| Still on disallowed algorithms at the deadline | An intangible risk (licence to operate) |
+| Still on disallowed algorithms at the deadline | An intangible risk (licence to operate) that starts on 1 January 2036 |
 | The migration breaks something | An ordinary priced risk |
-| Migrating to post-quantum algorithms | Controls on the first two |
+| Migrating to post-quantum algorithms | Planned controls with dates: key exchange by end 2027, signatures by end 2029, old algorithms retired by end 2030 |
 | The Google estimate | Judged evidence on the driver |
 | An inventory scan: 14 of 40 signing keys migrated | Tests of the control |
 
 ## What the engine said
 
-These are from the register as it stands now, after the two changes this test
-prompted (below). Figures move a little between runs.
+These are from the register as it stands now, after the changes this test
+prompted (below). The register's clock is 1 December 2026, so year 5 begins in
+December 2030 and year 10 in December 2035. Figures move a little between
+runs.
 
 | Forged signatures (integrity) | 12 months | 5 years | 10 years |
 |---|---|---|---|
-| No migration | 0.3% | 6% | 28% |
-| After the Google estimate | 0.3% | 6% | 31% |
-| Migration as planned | 0.04% | 2% | 11% |
-| After the inventory scan | 0.1% | 4% | 22% |
+| No migration | 0.2% | 6% | 28% |
+| After the Google estimate | 0.2% | 6% | 31% |
+| Migration as planned | 0.2% | 5% | 13% |
+| After the inventory scan | 0.2% | 5% | 23% |
 
-| Money, no migration | This year | Year 5 | Year 10 |
+| Past the deadline on old algorithms (licence to operate) | 12 months | 5 years | 10 years |
 |---|---|---|---|
-| Expected loss in that year | $0.9M | $3.0M | $9.8M |
-| Tail loss in that year | $8M | $48M | $164M |
-| Chance recorded traffic has been read | 0.1% | 4% | 23% |
+| No migration | 0 | 0 | 42% |
+| Old algorithms retired by end 2030, as planned | 0 | 0 | 9% |
 
-A CRQC exists in 0.5% of simulated first years, 8% of fifth years and about
-38% of tenth years.
+| Money | This year | Year 5 | Year 10 |
+|---|---|---|---|
+| Expected loss in that year, no migration | $0.9M | $2.9M | $12M |
+| Tail loss in that year, no migration | $8M | $47M | $206M |
+| Tail loss in that year, migration as planned | $8M | $15M | $43M |
+| Chance recorded traffic has been read, no migration | 0.2% | 4% | 25% |
+| The same, key exchange migrated by end 2027 | 0.2% | 2% | 8% |
+
+A CRQC exists in 0.5% of simulated first years, 9% of fifth years and about
+40% of tenth years.
 
 - **The horizon view earns its place.** At 12 months this is invisible: a
   fraction of a percent, and under $1M of expected loss, most of it the
-  migration's own outages. In year ten, unmigrated, the tail is twenty times
-  larger and forged signatures are better than one in four.
+  migration's own outages. In year ten, unmigrated, the tail is twenty-five
+  times larger and forged signatures are better than one in four.
+- **A plan is shown as a plan.** The migration lowers nothing in the next 12
+  months, and the engine says so. It lowers year five a little, because
+  signatures are not due until the end of 2029, and year ten a great deal.
+- **The deadline has the right shape.** Nothing until the year the rule takes
+  effect, then 42% if the old algorithms are still in use.
 - **A scan moved the long-run number more than the headline news did.** A
   twenty-fold cut in the cost of the attack moved the ten-year figure by about
-  three points. Finding the migration a third done moved it by eleven. That is
-  the right order: the company controls one of them.
-- **Migrating as planned cuts the year-ten tail from $164M to $42M.**
+  three points. Finding the signing migration a third done moved it by ten.
 
 ## Where it fits
 
@@ -107,12 +119,11 @@ A CRQC exists in 0.5% of simulated first years, 8% of fifth years and about
    recorded, as if it protected the past. The real question is Mosca's: how
    long the data must stay secret, plus how long the migration takes, against
    when the machine arrives. The engine has no place for the first two.
-4. **A date is not a chance.** The standards deadline is known: nothing before
-   2030, then a step. Entered as a rate, it shows 2% this year and 19% over
-   ten, which is the wrong shape on both ends.
-5. **A defence that completes over time.** A migration is 35% done now and
-   planned to be done by 2030. A control has one reliability, so the plan
-   cannot be entered, only today's position.
+4. **A date is not a chance** (since addressed). The standards deadline is
+   known: nothing before it, then a step. Entered as a rate, it showed 2% this
+   year and 19% over ten, the wrong shape at both ends.
+5. **A defence that completes over time** (since addressed). A control had
+   one state, in place or not, so a migration plan could not be entered.
 6. **Only-if.** A risk that cannot happen without its driver has to be written
    as a tiny rate with a multiplier of 2,000. It works, and it is not how
    anyone would state it.
@@ -128,6 +139,14 @@ A CRQC exists in 0.5% of simulated first years, 8% of fifth years and about
    and 10, held to the yearly limits as each year comes; the running total;
    and for each priced risk the chance it has happened by then.
 
+3. **Dated changes.** A risk can have a start date: it is in the register
+   and in the horizon from the year its date falls in, and joins the 12-month
+   measures when the date comes (the engine records that it has started). A
+   control can be planned for a date: it lowers nothing today, and the horizon
+   counts it from the first full year after its date. Once that date passes
+   without the control being recorded as in place, the horizon stops counting
+   it and shows it as overdue.
+
 Entering the curve also exposed a fault: fitting a belief to a very small
 probability range (0.1% to 1%) silently produced a belief centred near zero.
 The fit now works on the log-odds scale and is tested down to ranges of a few
@@ -135,9 +154,10 @@ in a hundred thousand.
 
 ## What is still open
 
-1. **Dated changes**: a control that takes effect or completes on a date, a
-   risk that starts on a date. This covers migration plans and deadlines
-   (gaps 4 and 5), and is the same mechanism as a defence that matures.
-2. **Exposure already banked** (gap 3): how long data must stay secret
-   against when the machine arrives.
-3. **"Only if" links** (gap 6): a risk that needs its driver.
+1. **Exposure already banked** (gap 3): how long data must stay secret
+   against when the machine arrives. The planned key exchange here is credited
+   with protecting traffic that was recorded before it.
+2. **"Only if" links** (gap 6): a risk that needs its driver.
+3. **A plan is all or nothing.** A migration that is 35% done today and
+   finishes in 2029 is entered as one planned control, or as two. Progress
+   along the way is not a number the register holds.

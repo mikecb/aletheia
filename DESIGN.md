@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.16 · 2026-12-01
+Status: draft v0.17 · 2026-12-01
 
 ## 1. Summary
 
@@ -313,6 +313,16 @@ then; for money, the loss in each of those years and in total.
   later year on, or, if it is persistent, the curve a survey would publish:
   the chance it has arrived within five years, within ten. Evidence on the
   driver moves the later years with the first, by the same change in odds.
+- **Dated changes.** Two things can carry a date. A risk can have a start
+  date, for something that cannot happen before a rule takes effect or a
+  deadline passes: it is in the register from the day it is accepted, counts
+  in the horizon from the year its date falls in, and joins the 12-month
+  measures when the date comes, which the engine records. A control can be
+  planned for a date: it lowers nothing today, the horizon counts it from the
+  first full year after its date, and its owner records it as in place when it
+  is. A plan whose date has passed without that is overdue: the horizon stops
+  counting it and says so. Both are placed so as not to flatter, the risk at
+  the earlier edge of its year and the control at the later.
 - **Beside the limit.** A yearly limit kept every year still allows more as
   the years add up (a limit of p allows 1 - (1 - p)^n over n years). The view
   shows the chance beside what the limit allows, and marks where the chance is
@@ -320,8 +330,9 @@ then; for money, the loss in each of those years and in total.
   limit allows over ten.
 - **It informs; it does not breach.** Breaches stay on the 12-month measure.
   The horizon is for the owner and whoever sets the limit.
-- **It assumes today.** Estimates and defences are held as they are now. It is
-  what the current position adds up to, not a forecast of how it will change.
+- **It assumes today, and the plan.** Estimates are held as they are now, and
+  defences as they are now or are planned to be. It is what the current
+  position and its plans add up to, not a forecast of what else will change.
 - **Money too.** For priced risks the view gives the expected and tail loss
   in each of those years, held to the yearly money limits as each year comes,
   the running total, and for each risk the chance it has happened by then.

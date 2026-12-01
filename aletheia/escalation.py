@@ -58,7 +58,7 @@ def measures(
         if probability > 0 or limit > 0:
             out[f"intangible:{harm_class}"] = (probability, limit)
     if budget.single_risk_limit is not None:
-        for risk in state.active_risks():
+        for risk in state.live_risks():
             if risk.scope_id == scope_id and risk.spec.harm_class is None:
                 out[f"single_risk:{risk.id}"] = (
                     exp.risk_tail(state, trials, risk.id),

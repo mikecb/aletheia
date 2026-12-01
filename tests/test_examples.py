@@ -69,6 +69,22 @@ def test_the_quantum_stress_test_shows_what_its_write_up_claims():
     # the scan moves the long-run figure more than the news does.
     assert planned[10] < scanned[10] < bare[10]
     assert scanned[10] - planned[10] > news[10] - bare[10] > 0
+
+    # The deadline is a date: nothing before it, and the plan to retire the old
+    # algorithms is what removes most of it.
+    def licence(step):
+        return out[step]["by_harm"]["licence_to_operate"]
+
+    assert licence("2_horizon_no_migration")["5"] == 0
+    assert licence("2_horizon_no_migration")["10"] > 0.25
+    assert (
+        licence("4_horizon_with_migration_as_planned")["10"]
+        < 0.5 * licence("2_horizon_no_migration")["10"]
+    )
+    # A plan lowers nothing today.
+    assert out["4_twelve_months_with_the_plan"]["integrity"] == news[1]
+    assert planned[1] == news[1] and planned[10] < news[10]
+    assert [year for _, _, year in out["dated_changes"]] == [3, 5, 6, 10]
     # Inside one limit this year is not the whole story for the other.
     assert out["6_against_limits"]["state_this_year"]["intangible:licence_to_operate"] == "within"
     assert out["6_against_limits"]["over_what_the_limit_allows"]["integrity"]["10"] is True

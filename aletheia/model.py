@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 HarmClass = Literal["life_and_safety", "licence_to_operate", "integrity"]
 HARM_CLASSES: tuple[str, ...] = ("life_and_safety", "licence_to_operate", "integrity")
 Origin = Literal["endogenous", "exogenous"]
 # "probability" is the one factor of a driver; the others belong to risks.
 Factor = Literal["frequency", "vulnerability", "magnitude", "probability"]
+
+
+def _in_utc(value: datetime | None) -> datetime | None:
+    """A date given without a time zone is taken as UTC."""
+    if value is not None and value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value
 
 
 class Model(BaseModel):
@@ -208,6 +215,13 @@ class Control(Model):
     status: Literal["active", "removed"] = "active"
     created_by: str
     created_at: datetime
+    # For a control that is planned and not yet in place: when it is due. A
+    # planned control lowers nothing today. The longer horizon counts it from
+    # the first full year after its date, and stops counting it once that
+    # date has passed without the control being recorded as in place.
+    planned_for: datetime | None = None
+
+    _planned_utc = field_validator("planned_for")(_in_utc)
 
 
 class DriverLink(Model):
@@ -230,6 +244,12 @@ class RiskSpec(Model):
     magnitude: Range | None = None
     drivers: list[DriverLink] = []
     apportionment: dict[str, float] | None = None
+    # For a risk that cannot happen before a known date: a rule that comes
+    # into force, a deadline. Until then it is in the register and in the
+    # longer horizon, and not in the 12-month measures.
+    starts_on: datetime | None = None
+
+    _starts_utc = field_validator("starts_on")(_in_utc)
 
     @model_validator(mode="after")
     def _consistent(self) -> RiskSpec:
@@ -278,6 +298,13 @@ class Risk(Model):
     # The decision that created this risk, if one did.
     decision_id: str | None = None
     retired_at: datetime | None = None
+    # When a risk with a start date became live.
+    started_at: datetime | None = None
+
+    @property
+    def live(self) -> bool:
+        """Whether it can happen yet."""
+        return self.spec.starts_on is None or self.started_at is not None
 
     @property
     def scope_id(self) -> str:
@@ -565,6 +592,7 @@ EntryType = Literal[
     "decision_outcome_recorded",
     "driver_evidence_applied",
     "control_tested",
+    "risk_started",
     "limit_warning",
     "limit_warning_cleared",
     "notification_queued",

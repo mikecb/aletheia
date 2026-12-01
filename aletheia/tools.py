@@ -231,8 +231,9 @@ def build_server(
         frequency (events per year), optional vulnerability (probability an
         attempt becomes a loss), magnitude (loss per event), drivers
         [{driver_id, frequency_multiplier}], optional apportionment
-        {scope_id: share} summing to 1. An intangible risk sets harm_class and
-        has no magnitude. Each estimate is a calibrated range:
+        {scope_id: share} summing to 1, optional starts_on (a date, for a
+        risk that cannot happen before it, such as a rule taking effect). An
+        intangible risk sets harm_class and has no magnitude. Each estimate is a calibrated range:
         {low, high, most_likely?, confidence (default 0.9)}."""
         return call(service.propose_risk, risk, rationale, idempotency_key)
 
@@ -415,8 +416,10 @@ def build_server(
         range; defaults to 0.8-0.99), included_in_estimate? (true if it was
         already in place when the risk was estimated, so recording it changes
         nothing until its reliability moves; false, the default, for a new
-        control that lowers the risk), description?}. With `control_id` it
-        changes that control. A new, changed or removed control goes to the
+        control that lowers the risk), planned_for? (a date, for a control
+        that is planned and not yet in place: it lowers nothing today and the
+        longer horizon counts it from that date; change it to null when it is
+        in place), description?}. With `control_id` it changes that control. A new, changed or removed control goes to the
         risk's owner.
 
         `tests` is {tests, failures} for the control named by `control_id`:

@@ -174,6 +174,9 @@ agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
 {% if c.limit_allows_within %}<tr><td></td><td class="muted">The limit allows</td>
 {% for y in horizon.years %}<td class="n muted">{{ c.limit_allows_within[y|string]|pct }}</td>{% endfor %}</tr>{% endif %}
 {% endfor %}</table></div>{% endif %}
+{% if horizon.dated_changes %}<p class="muted">Dated changes counted in these figures:
+{% for d in horizon.dated_changes %}{{ d.title }}, {{ "starts" if d.what == "risk starts" else "planned for" }} {{ d.on }}{% if d.overdue %}
+ <span class="state breached">(overdue, so not counted)</span>{% else %} (from year {{ d.counted_from_year }}){% endif %}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
 {% if horizon.drivers %}<p class="muted">Conditions these depend on, and the chance each is present in that year:
 {% for d in horizon.drivers %}{{ d.name }}{% if d.persistent %} (stays once present){% endif %}
  {{ d.present_in_year["1"]|pct }}, {{ d.present_in_year["5"]|pct }}, {{ d.present_in_year["10"]|pct }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
@@ -588,7 +591,8 @@ def create_app(
             s=view,
             horizon=horizon,
             # Money over the years is worth showing only where something changes.
-            moving=any(d["persistent"] or d["chance_changes_by_year"] for d in horizon["drivers"]),
+            moving=bool(horizon["dated_changes"])
+            or any(d["persistent"] or d["chance_changes_by_year"] for d in horizon["drivers"]),
             loss=_loss_view(dist, view["limits"]),
             risk_scale=max(
                 (float(r["tail_contribution"]) for r in view["top_contributors"]), default=0

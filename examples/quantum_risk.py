@@ -86,7 +86,8 @@ def build():
             drivers=only_with,
         ),
         # NIST: quantum-vulnerable public-key algorithms deprecated after 2030
-        # and disallowed after 2035. A date, not a chance. MINE: the rate.
+        # and disallowed after 2035. A date, not a chance: it starts on 1 January
+        # 2036. MINE: the rate.
         "deadline": risk(
             "deadline",
             "Platform",
@@ -95,7 +96,10 @@ def build():
             origin="endogenous",
             arises_from="the pace of our own migration",
             harm_class="licence_to_operate",
-            frequency={"low": 0.005, "high": 0.05},
+            # If we are still on them then, trouble most years. It cannot
+            # happen before the date.
+            frequency={"low": 0.3, "high": 0.9},
+            starts_on="2036-01-01",
         ),
         # The ordinary one: the migration breaks something.
         "migration": risk(
@@ -159,34 +163,32 @@ def main():
         s.decide_proposal(agent("rita"), got["proposal_id"], "accept", "ok", "google-ok")
     horizon("3_horizon_after_the_resource_estimate")
 
-    # The defence: migrate to post-quantum algorithms. MINE: the ranges.
-    migration = add_control(
-        s,
-        "pat",
-        risks["forgery"],
-        "pq-signatures",
-        {
-            "name": "Post-quantum signatures on code and certificates",
-            "factor": "frequency",
-            "reduction": {"low": 0.9, "high": 0.99},
-            "reliability": {"low": 0.7, "high": 0.95},
-        },
+    # The defence is a plan with dates. MINE: the ranges and the dates.
+    def plan(owner, risk, key, name, planned_for):
+        return add_control(
+            s,
+            owner,
+            risks[risk],
+            key,
+            {
+                "name": name,
+                "factor": "frequency",
+                "reduction": {"low": 0.9, "high": 0.99},
+                "reliability": {"low": 0.7, "high": 0.95},
+                "planned_for": planned_for,
+            },
+        )
+
+    migration = plan(
+        "pat", "forgery", "pq-signatures", "Post-quantum signatures everywhere", "2029-12-31"
     )
-    add_control(
-        s,
-        "dee",
-        risks["harvest"],
-        "pq-kex",
-        {
-            "name": "Post-quantum key exchange on customer traffic",
-            "factor": "frequency",
-            "reduction": {"low": 0.9, "high": 0.99},
-            "reliability": {"low": 0.7, "high": 0.95},
-        },
-    )
+    plan("dee", "harvest", "pq-kex", "Post-quantum key exchange on customer traffic", "2027-12-31")
+    plan("pat", "deadline", "retire", "Old algorithms retired", "2030-12-31")
+    out["4_twelve_months_with_the_plan"] = s.get_scope(agent("ceo"), root)["intangible"]
     horizon("4_horizon_with_migration_as_planned")
 
-    # An inventory scan shows the migration is a third done. MINE: the scan.
+    # An inventory scan shows the signing migration is a third done, which
+    # says something about how reliably the plan will land. MINE: the scan.
     s.record_control(
         agent("pat"),
         risks["forgery"],
@@ -198,6 +200,10 @@ def main():
     )
     horizon("5_horizon_after_the_inventory_scan")
 
+    out["dated_changes"] = [
+        (d["title"], d["on"], d.get("counted_from_year"))
+        for d in s.get_horizon(agent("ceo"), root)["dated_changes"]
+    ]
     d = s.draft_budget_allocation(
         agent("ceo"),
         root,
