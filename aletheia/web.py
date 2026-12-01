@@ -156,6 +156,21 @@ agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
 <td>{{ pair(c.tail, c.eal, child_scale) }}</td>
 <td class="n">{{ c.eal|money }}</td><td class="n">{{ c.tail|money }}</td>
 <td class="state {{ c.budget_state }}">{{ c.budget_state }}</td></tr>{% endfor %}</table></div>{% endif %}
+{% if horizon.harm_classes %}<h2>Over a longer horizon</h2>
+<p class="muted">The chance of each kind of harm happening at least once, if today's estimates and
+ defences held. A yearly limit, kept every year, still allows more as the years add up; the second
+ line of each pair shows how much.</p>
+<div class="wrap"><table><tr><th>Harm</th><th></th><th class="n">12 months</th>
+{% for y in horizon.years[1:] %}<th class="n">{{ y }} years</th>{% endfor %}</tr>
+{% for c in horizon.harm_classes %}<tr><td>{{ c.harm_class|replace("_", " ")|capitalize }}</td><td>Chance</td>
+{% for y in horizon.years %}<td class="n{% if c.over_what_the_limit_allows and c.over_what_the_limit_allows[y|string] %} state breached{% endif %}">{{ c.chance_within[y|string]|pct }}</td>{% endfor %}</tr>
+{% if c.limit_allows_within %}<tr><td></td><td class="muted">The limit allows</td>
+{% for y in horizon.years %}<td class="n muted">{{ c.limit_allows_within[y|string]|pct }}</td>{% endfor %}</tr>{% endif %}
+{% endfor %}</table></div>
+{% if horizon.drivers %}<p class="muted">Conditions these depend on, and the chance each is present in that year:
+{% for d in horizon.drivers %}{{ d.name }}{% if d.persistent %} (stays once present){% endif %}
+ {{ d.present_in_year["1"]|pct }}, {{ d.present_in_year["5"]|pct }}, {{ d.present_in_year["10"]|pct }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
+{% endif %}
 {% if s.intangible_risks %}<h2>Intangible risks</h2><div class="wrap"><table>
 <tr><th>Risk</th><th>Class</th><th class="n">Chance in a year</th></tr>
 {% for r in s.intangible_risks %}<tr><td>{{ r.title }}</td><td>{{ r.harm_class|replace("_", " ") }}</td>
@@ -364,6 +379,7 @@ def create_app(
     env = Environment(loader=DictLoader(TEMPLATES), autoescape=select_autoescape(default=True))
     env.filters["money"] = _money
     env.filters |= {"limit": _limit, "amount": _amount, "action": _action}
+    env.filters["pct"] = lambda v: f"{float(v) * 100:.1f}%" if float(v) >= 0.001 else _percent(v)
     env.filters["origin"] = lambda o: ORIGINS.get(o, o)
     env.globals |= {"meter": charts.meter, "pair": charts.pair, "swatch": charts.swatch}
     env.filters["pretty"] = lambda v: json.dumps(v, indent=2, ensure_ascii=False)
@@ -562,6 +578,7 @@ def create_app(
             "scope.html",
             title=view["scope"]["name"],
             s=view,
+            horizon=service.get_horizon(who, view["scope"]["id"]),
             loss=_loss_view(dist, view["limits"]),
             risk_scale=max(
                 (float(r["tail_contribution"]) for r in view["top_contributors"]), default=0

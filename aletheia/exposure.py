@@ -120,6 +120,97 @@ def scope_exposure(state: RegisterState, trials: Trials, scope_id: str) -> Expos
     )
 
 
+HORIZONS = (1, 5, 10)
+
+
+@dataclass
+class Horizon:
+    """How likely each intangible harm, and each driver, is within 1, 5 and 10
+    years, if today's estimates and defences held throughout."""
+
+    years: tuple[int, ...]
+    # harm class -> years -> probability of at least one event by then
+    intangible: dict[str, dict[int, float]]
+    # risk id -> years -> probability
+    risks: dict[str, dict[int, float]]
+    # driver id -> years -> probability it has been present in the final year
+    drivers: dict[str, dict[int, float]]
+
+
+def scope_horizon(
+    state: RegisterState, scope_id: str, years: tuple[int, ...] = HORIZONS
+) -> Horizon:
+    """Carry the simulation forward a year at a time. What is believed about
+    each rate and each probability is drawn once per trial and holds for all
+    its years; what happens in each year is drawn afresh; and a persistent
+    driver, once present, stays. The first year is the 12-month simulation,
+    so the two views agree where they overlap.
+
+    Only intangible harms are followed. A money limit is a yearly budget; the
+    question a horizon answers is whether something that must not happen will."""
+    settings = state.settings
+    inside = state.subtree(scope_id)
+    risks = [
+        r for r in state.active_risks() if r.spec.harm_class is not None and r.scope_id in inside
+    ]
+    needed: list[str] = []
+
+    def need(driver_id: str) -> None:
+        if driver_id not in needed:
+            for influence in state.drivers[driver_id].influenced_by:
+                need(influence.driver_id)
+            needed.append(driver_id)  # after whatever influences it
+
+    for r in risks:
+        for link in r.spec.drivers:
+            need(link.driver_id)
+
+    beliefs = {r.id: inference.current_beliefs(r) for r in risks}
+    happened = {r.id: np.zeros(settings.trials, dtype=bool) for r in risks}
+    present: dict[str, np.ndarray] = {}
+    out = Horizon(
+        years=years,
+        intangible={c: {} for c in HARM_CLASSES},
+        risks={r.id: {} for r in risks},
+        drivers={d: {} for d in needed},
+    )
+    for year in range(1, max(years) + 1):
+        now: dict[str, np.ndarray] = {}
+        for driver_id in needed:
+            driver = state.drivers[driver_id]
+            now[driver_id] = simulation.simulate_driver(
+                driver,
+                {i.driver_id: now[i.driver_id] for i in driver.influenced_by},
+                settings,
+                year,
+                present.get(driver_id),
+            )
+        present = now
+        for r in risks:
+            events, _ = simulation.simulate_events(
+                r.id,
+                beliefs[r.id],
+                r.spec.drivers,
+                {link.driver_id: present[link.driver_id] for link in r.spec.drivers},
+                settings,
+                state.controls_on(r.id),
+                year,
+            )
+            happened[r.id] |= events > 0
+        if year in years:
+            for harm_class in HARM_CLASSES:
+                any_event = np.zeros(settings.trials, dtype=bool)
+                for r in risks:
+                    if r.spec.harm_class == harm_class:
+                        any_event |= happened[r.id]
+                out.intangible[harm_class][year] = float(any_event.mean())
+            for r in risks:
+                out.risks[r.id][year] = float(happened[r.id].mean())
+            for driver_id in needed:
+                out.drivers[driver_id][year] = float(present[driver_id].mean())
+    return out
+
+
 def risk_tail(state: RegisterState, trials: Trials, risk_id: str) -> float:
     """A single risk's own tail loss, for the single-risk limit."""
     loss = trials.risk(risk_id).loss

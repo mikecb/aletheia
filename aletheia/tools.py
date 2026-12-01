@@ -28,6 +28,7 @@ ALL_TOOLS = {
     "whoami",
     "list_my_actions",
     "get_scope",
+    "get_horizon",
     "list_risks",
     "get_risk",
     "get_estimate_history",
@@ -65,6 +66,7 @@ ALL_TOOLS = {
 }
 READ_TOOLS = {
     "get_scope",
+    "get_horizon",
     "list_risks",
     "get_risk",
     "get_estimate_history",
@@ -158,6 +160,15 @@ def build_server(
         tail. Omit scope_id for your own scope. `as_of` (ISO 8601 with time
         zone) returns what was believed at that time."""
         return call(service.get_scope, scope_id, as_of)
+
+    @server.tool()
+    def get_horizon(scope_id: str | None = None) -> dict:
+        """The longer view of a scope's intangible risks: the chance of each
+        kind of harm within 1, 5 and 10 years, beside what the yearly limit
+        would allow over the same time. Use it for anything whose danger
+        builds over years, where the 12-month figure in `get_scope`
+        understates it. Omit scope_id for your own scope."""
+        return call(service.get_horizon, scope_id)
 
     @server.tool()
     def list_risks(

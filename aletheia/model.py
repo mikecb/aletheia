@@ -145,6 +145,11 @@ class Driver(Model):
     prior: BetaBelief | None = None
     evidence: list[Evidence] = []
     influenced_by: list[DriverInfluence] = []
+    # A condition that, once present, stays: a technology that now exists, a
+    # law that has passed. Its probability is then the chance of it arriving
+    # in a year in which it has not yet. This changes nothing about the next
+    # 12 months; it changes what several years add up to.
+    persistent: bool = False
 
     @model_validator(mode="after")
     def _one_form(self) -> Driver:

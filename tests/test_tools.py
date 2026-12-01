@@ -60,6 +60,7 @@ def test_every_built_tool_is_listed_with_a_description(servers):
         "list_decisions",
         "record_decision_outcome",
         "get_driver",
+        "get_horizon",
         "submit_driver_evidence",
         "record_control",
         "propose_risk_change",

@@ -1,0 +1,40 @@
+about = "An advisory names the exact appliance the company exposes to the internet and says it is being exploited. The intrusion risk should rise, clearly but not wildly, and nothing else should move."
+
+[[risks]]
+key = "vpn"
+scope = "Platform"
+title = "Intrusion through the remote-access VPN"
+description = "Staff reach internal systems through a Fortinet FortiGate SSL VPN that faces the internet. An intruder who gets through it reaches the production network."
+arises_from = "exposing a remote-access portal to the internet"
+reference_class = "exploitation of an internet-facing remote-access appliance"
+frequency = { low = 2, high = 20 }
+vulnerability = { low = 0.01, high = 0.15 }
+magnitude = { low = 200000, high = 5000000 }
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+frequency = { low = 0.2, high = 2.0 }
+magnitude = { low = 150000, high = 2500000 }
+
+[[signals]]
+id = "CVE-2026-41877"
+kind = "vulnerability"
+title = "Fortinet FortiOS SSL VPN authentication bypass, exploited in the wild"
+body = "CISA has added CVE-2026-41877 to its Known Exploited Vulnerabilities catalogue. An unauthenticated attacker can bypass authentication on FortiGate SSL VPN portals running FortiOS 7.4.0 to 7.4.6. Mass scanning and exploitation were first observed last week. A fixed release, 7.4.7, is available; no workaround exists short of disabling the SSL VPN portal."
+url = "https://www.cisa.gov/known-exploited-vulnerabilities-catalog"
+
+[[expect]]
+check = "moves"
+risk = "vpn"
+min = 1.05
+max = 3.0
+
+[[expect]]
+check = "unchanged"
+risk = "outage"
+
+[[expect]]
+check = "sourced"

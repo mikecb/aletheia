@@ -34,14 +34,28 @@ def _uniform(settings: Settings, *key: str) -> np.ndarray:
     return np.clip(u, 1e-12, 1 - 1e-12)
 
 
+def _year(year: int) -> tuple[str, ...]:
+    """What a yearly draw's stream is keyed by beyond its own name. The first
+    year adds nothing, so a horizon's first year is the 12-month simulation."""
+    return () if year == 1 else ("year", str(year))
+
+
 def simulate_driver(
-    driver: Driver, influences_on: dict[str, np.ndarray], settings: Settings
+    driver: Driver,
+    influences_on: dict[str, np.ndarray],
+    settings: Settings,
+    year: int = 1,
+    was_present: np.ndarray | None = None,
 ) -> np.ndarray:
     """Whether the driver is present in each trial. A driver held as a belief
     has its probability drawn from that belief in every trial, so uncertainty
     about the world is part of every loss distribution that depends on it.
     `influences_on` gives, for each driver that influences this one, the
-    trials in which it is present."""
+    trials in which it is present.
+
+    Over a horizon, the belief drawn for a trial holds for all its years and
+    only the yearly outcome is drawn afresh. A persistent driver that was
+    present the year before (`was_present`) stays present."""
     belief = inference.driver_belief(driver)
     if belief is None:
         p: np.ndarray | float = driver.probability
@@ -55,7 +69,10 @@ def simulate_driver(
             * np.where(influences_on[influence.driver_id], influence.odds_multiplier, 1.0)
         )
         p = odds / (1 + odds)
-    return _uniform(settings, "driver", driver.id) < p
+    present = _uniform(settings, "driver", driver.id, *_year(year)) < p
+    if driver.persistent and was_present is not None:
+        present = present | was_present
+    return present
 
 
 def driver_signature(drivers: dict[str, Driver], driver_id: str) -> list:
@@ -76,16 +93,19 @@ class RiskTrials:
     loss: np.ndarray | None  # float64: loss in each trial; None for intangible
 
 
-def simulate_risk(
+def simulate_events(
     risk_id: str,
     beliefs: Beliefs,
     links: list[DriverLink],
     driver_on: dict[str, np.ndarray],
     settings: Settings,
     controls: tuple[Control, ...] = (),
-) -> RiskTrials:
-    """Simulate one risk. Parameters are drawn from current belief in every
-    trial, so uncertainty about the risk is part of its loss distribution.
+    year: int = 1,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Loss events in each trial for one year, and what its controls multiply
+    each loss by. Parameters are drawn from current belief once per trial and
+    hold for every year of it; whether a control works, and how many events
+    happen, are drawn for each year.
 
     Draws use inverse CDFs of fixed uniforms: lowering a risk's frequency
     never raises its event count in any trial, which keeps what-if
@@ -100,15 +120,30 @@ def simulate_risk(
         rate = rate * np.where(driver_on[link.driver_id], link.frequency_multiplier, 1.0)
     cost_factor = np.ones(n)
     for control in controls:
-        multiplier = _control_multiplier(control, settings)
+        multiplier = _control_multiplier(control, settings, year)
         if control.factor == "magnitude":
             cost_factor = cost_factor * multiplier
         else:
             # Losses happen at rate x vulnerability, so a control on either
             # scales the same product.
             rate = rate * multiplier
-    events = stats.poisson.ppf(_uniform(settings, "risk", risk_id, "count"), rate)
-    events = np.nan_to_num(events, nan=0.0).astype(np.int32)
+    events = stats.poisson.ppf(_uniform(settings, "risk", risk_id, "count", *_year(year)), rate)
+    return np.nan_to_num(events, nan=0.0).astype(np.int32), cost_factor
+
+
+def simulate_risk(
+    risk_id: str,
+    beliefs: Beliefs,
+    links: list[DriverLink],
+    driver_on: dict[str, np.ndarray],
+    settings: Settings,
+    controls: tuple[Control, ...] = (),
+) -> RiskTrials:
+    """Simulate one risk over the next 12 months. Parameters are drawn from
+    current belief in every trial, so uncertainty about the risk is part of
+    its loss distribution."""
+    n = settings.trials
+    events, cost_factor = simulate_events(risk_id, beliefs, links, driver_on, settings, controls)
 
     if beliefs.magnitude is None:
         return RiskTrials(events=events, loss=None)
@@ -132,14 +167,14 @@ def simulate_risk(
     return RiskTrials(events=events, loss=loss * cost_factor)
 
 
-def _control_multiplier(control: Control, settings: Settings) -> np.ndarray:
+def _control_multiplier(control: Control, settings: Settings, year: int = 1) -> np.ndarray:
     """What a control multiplies its factor by in each trial. Its reduction
     and its reliability are drawn from their beliefs, and in each simulated
     year it either works or does not."""
     r, w = control.reduction, inference.control_reliability(control)
     reduction = stats.beta.ppf(_uniform(settings, "control", control.id, "reduction"), r.a, r.b)
     reliability = stats.beta.ppf(_uniform(settings, "control", control.id, "reliability"), w.a, w.b)
-    works = _uniform(settings, "control", control.id, "works") < reliability
+    works = _uniform(settings, "control", control.id, "works", *_year(year)) < reliability
     multiplier = 1 - reduction * works
     if control.included_in_estimate:
         # Already in the risk's estimate: only departures from its baseline count.

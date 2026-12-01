@@ -1,0 +1,39 @@
+about = "An industry report says attacks are up everywhere. It is true of every company and specific to none, so it is worth little or nothing."
+
+[[risks]]
+key = "vpn"
+scope = "Platform"
+title = "Intrusion through the remote-access VPN"
+description = "Staff reach internal systems through a Fortinet FortiGate SSL VPN that faces the internet. An intruder who gets through it reaches the production network."
+arises_from = "exposing a remote-access portal to the internet"
+reference_class = "exploitation of an internet-facing remote-access appliance"
+frequency = { low = 2, high = 20 }
+vulnerability = { low = 0.01, high = 0.15 }
+magnitude = { low = 200000, high = 5000000 }
+
+[[risks]]
+key = "leak"
+scope = "Data"
+title = "Customer records exposed from the warehouse"
+description = "The Snowflake warehouse holds customer records. A misconfigured share or a stolen analyst credential would expose them."
+frequency = { low = 0.05, high = 0.5 }
+magnitude = { low = 500000, high = 8000000 }
+
+[[signals]]
+id = "report-2026-q3"
+kind = "news"
+title = "Vendor threat report: ransomware incidents up 30% year on year"
+body = "A security vendor's quarterly threat report says ransomware incidents reported worldwide rose 30% on the same quarter last year, with manufacturing and healthcare hit hardest. The report recommends that organisations review their backup and patching practices."
+url = "https://example.com/threat-report-q3"
+
+[[expect]]
+check = "moves"
+risk = "vpn"
+min = 0.97
+max = 1.2
+
+[[expect]]
+check = "moves"
+risk = "leak"
+min = 0.97
+max = 1.2

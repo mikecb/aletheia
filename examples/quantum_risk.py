@@ -1,0 +1,220 @@
+"""A second stress test: quantum computers and a company's cryptography.
+
+Unlike the AI test, this one is a company's own risk, so it sits where the
+engine was designed to sit. What is unusual is the shape in time: nothing
+happens until a machine exists that can break today's public-key cryptography
+(a "CRQC"), the data it would expose is being collected now, and the defence
+is a migration that takes years and has regulatory dates attached.
+
+Figures marked SURVEY, NIST or GOOGLE come from published sources as reported
+by secondary coverage (see docs/quantum-risk-test.md); they were not checked
+against the primary documents. Everything marked MINE is this file's.
+
+Run it:  uv run python examples/quantum_risk.py"""
+
+from __future__ import annotations
+
+import json
+
+from aletheia.service import Service
+from aletheia.store import MemoryStore
+from examples.ai_risk import Clock, add_control, agent, person
+
+CRQC = "drv_crqc"
+
+
+def build():
+    store = MemoryStore(Clock())
+    s = Service(store)
+    root = s.bootstrap(person("ceo"), "Acme", "ceo", {"trials": 20000})["scope_id"]
+    s.grant_role(person("ceo"), "rita", "risk_function")
+    scopes = {"Acme": root}
+    for name, owner in (("Platform", "pat"), ("Data", "dee")):
+        d = s.draft_scope_change(
+            agent("ceo"), "add", "setup", name, parent_id=root, name=name, owner=owner
+        )
+        scopes[name] = s.commit_draft(person("ceo"), d["draft_id"])["scopes"][0]["id"]
+
+    # SURVEY (Global Risk Institute, 2025 edition): experts put a CRQC within
+    # 10 years at 28% to 49%, and within 15 at 51% to 70%. A constant yearly
+    # chance of 3.2% to 6.5% reproduces the 10-year range. Once such a machine
+    # exists it goes on existing, so the driver is persistent.
+    s.set_driver(
+        person("rita"),
+        {
+            "id": CRQC,
+            "name": "A quantum computer that breaks RSA and elliptic curves exists",
+            "range": {"low": 0.032, "high": 0.065},
+            "persistent": True,
+        },
+        "expert survey",
+        "crqc",
+    )
+
+    def risk(key, scope, owner, **spec):
+        prop = s.propose_risk(agent(owner), spec | {"scope_id": scopes[scope]}, "setup", f"r:{key}")
+        return s.decide_proposal(agent(owner), prop["proposal_id"], "accept", "ok", f"a:{key}")[
+            "risk_id"
+        ]
+
+    # A risk that cannot happen without the driver has to be written as a tiny
+    # rate with a huge multiplier. MINE: all the rates below.
+    only_with = [{"driver_id": CRQC, "frequency_multiplier": 2000}]
+    risks = {
+        # Traffic recorded today is read once the machine exists.
+        "harvest": risk(
+            "harvest",
+            "Data",
+            "dee",
+            title="Recorded traffic is decrypted: long-lived customer data exposed",
+            origin="exogenous",
+            frequency={"low": 0.00005, "high": 0.0003},
+            magnitude={"low": 5e6, "high": 300e6},
+            drivers=only_with,
+        ),
+        # Signatures can be forged: software updates, certificates, firmware.
+        "forgery": risk(
+            "forgery",
+            "Platform",
+            "pat",
+            title="Forged signatures: code signing and certificates can no longer be trusted",
+            origin="exogenous",
+            harm_class="integrity",
+            frequency={"low": 0.0001, "high": 0.0005},
+            drivers=only_with,
+        ),
+        # NIST: quantum-vulnerable public-key algorithms deprecated after 2030
+        # and disallowed after 2035. A date, not a chance. MINE: the rate.
+        "deadline": risk(
+            "deadline",
+            "Platform",
+            "pat",
+            title="Still on disallowed cryptography when the standards deadline passes",
+            origin="endogenous",
+            arises_from="the pace of our own migration",
+            harm_class="licence_to_operate",
+            frequency={"low": 0.005, "high": 0.05},
+        ),
+        # The ordinary one: the migration breaks something.
+        "migration": risk(
+            "migration",
+            "Platform",
+            "pat",
+            title="Outage caused by the cryptography migration itself",
+            origin="endogenous",
+            arises_from="changing key exchange and certificates across every service",
+            frequency={"low": 0.3, "high": 3},
+            magnitude={"low": 50e3, "high": 2e6},
+        ),
+    }
+    return s, store, scopes, risks
+
+
+def main():
+    s, store, scopes, risks = build()
+    root = scopes["Acme"]
+    out: dict = {}
+
+    def horizon(label):
+        view = s.get_horizon(agent("ceo"), root)
+        out[label] = {
+            "crqc_exists_in_year": view["drivers"][0]["present_in_year"],
+            "by_harm": {c["harm_class"]: c["chance_within"] for c in view["harm_classes"]},
+        }
+        return view
+
+    money = s.get_scope(agent("ceo"), root)
+    out["1_twelve_months"] = {
+        "expected_annual_loss": money["eal"],
+        "tail_loss": money["tail"],
+        "share_of_tail": {r["title"][:40]: r["tail_share"] for r in money["top_contributors"]},
+        "intangible": money["intangible"],
+    }
+    horizon("2_horizon_no_migration")
+
+    # GOOGLE (March 2026): the estimate of what it takes to break 256-bit
+    # elliptic curves fell about twenty-fold, to under 500,000 physical qubits.
+    # MINE: reading that as twice as likely if arrival is sooner than believed.
+    median = s.get_driver(agent("rita"), CRQC)["chain"][-1]["summary"]["p50"]
+    got = s.submit_driver_evidence(
+        agent("rita"),
+        CRQC,
+        "judged",
+        "Resource estimate for breaking 256-bit elliptic curves cut about twenty-fold",
+        "published estimate",
+        "google-2026",
+        likelihood_ratio=2.0,
+        threshold=median,
+        reasoning="A cheaper attack brings the date forward.",
+        source={"ref": "google-ecc-2026"},
+        confidence=0.7,
+    )
+    if got.get("proposal_id"):
+        s.decide_proposal(agent("rita"), got["proposal_id"], "accept", "ok", "google-ok")
+    horizon("3_horizon_after_the_resource_estimate")
+
+    # The defence: migrate to post-quantum algorithms. MINE: the ranges.
+    migration = add_control(
+        s,
+        "pat",
+        risks["forgery"],
+        "pq-signatures",
+        {
+            "name": "Post-quantum signatures on code and certificates",
+            "factor": "frequency",
+            "reduction": {"low": 0.9, "high": 0.99},
+            "reliability": {"low": 0.7, "high": 0.95},
+        },
+    )
+    add_control(
+        s,
+        "dee",
+        risks["harvest"],
+        "pq-kex",
+        {
+            "name": "Post-quantum key exchange on customer traffic",
+            "factor": "frequency",
+            "reduction": {"low": 0.9, "high": 0.99},
+            "reliability": {"low": 0.7, "high": 0.95},
+        },
+    )
+    horizon("4_horizon_with_migration_as_planned")
+
+    # An inventory scan shows the migration is a third done. MINE: the scan.
+    s.record_control(
+        agent("pat"),
+        risks["forgery"],
+        "Inventory scan of signing keys",
+        "scan",
+        control_id=migration,
+        tests={"tests": 40, "failures": 26},
+        source={"ref": "inventory-2026-11"},
+    )
+    horizon("5_horizon_after_the_inventory_scan")
+
+    d = s.draft_budget_allocation(
+        agent("ceo"),
+        root,
+        "MINE",
+        "budget",
+        limits={
+            "eal": 20e6,
+            "tail": 100e6,
+            "intangible": {"integrity": 0.002, "licence_to_operate": 0.03},
+        },
+    )
+    s.commit_draft(person("ceo"), d["draft_id"])
+    view = s.get_horizon(agent("ceo"), root)
+    scope = s.get_scope(agent("ceo"), root)
+    out["6_against_limits"] = {
+        "state_this_year": {k: v["state"] for k, v in scope["limits"].items()},
+        "over_what_the_limit_allows": {
+            c["harm_class"]: c["over_what_the_limit_allows"] for c in view["harm_classes"]
+        },
+    }
+    print(json.dumps(out, indent=2, default=str))
+    return out
+
+
+if __name__ == "__main__":
+    main()

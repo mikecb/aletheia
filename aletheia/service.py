@@ -784,6 +784,63 @@ class Service:
             "curve": [[_money(x), _p(p)] for x, p in zip(grid, exceeding, strict=True)],
         }
 
+    def get_horizon(self, principal: Principal, scope_id: str | None = None) -> dict:
+        """How likely each intangible harm is within 1, 5 and 10 years, beside
+        what the scope's yearly limit would allow over the same time."""
+        state = self.store.read()
+        if scope_id is None:
+            scope_id = self.get_scope(principal)["scope"]["id"]
+        scope = self._scope(state, principal, scope_id)
+        h = exp.scope_horizon(state, scope.id)
+        budget = state.budgets.get(scope.id)
+
+        def by_year(values: dict[int, float]) -> dict:
+            return {str(y): _p(values[y]) for y in h.years}
+
+        classes = []
+        for harm_class in HARM_CLASSES:
+            chance = h.intangible[harm_class]
+            if not any(chance.values()):
+                continue
+            limit = budget.limits.intangible_limit(harm_class) if budget else None
+            row: dict[str, Any] = {"harm_class": harm_class, "chance_within": by_year(chance)}
+            if budget:
+                # The yearly limit, held every year, allows this much in all.
+                allowed = {y: 1 - (1 - limit) ** y for y in h.years}
+                row |= {
+                    "yearly_limit": _p(limit),
+                    "limit_allows_within": by_year(allowed),
+                    "over_what_the_limit_allows": {
+                        str(y): exp.exceeds(chance[y], allowed[y]) for y in h.years
+                    },
+                }
+            classes.append(row)
+        return {
+            "scope": {"scope_id": scope.id, "name": scope.name},
+            "years": list(h.years),
+            "assumes": "Today's estimates and defences hold throughout. A year is "
+            "simulated at a time; a persistent driver, once present, stays.",
+            "harm_classes": classes,
+            "risks": [
+                {
+                    "risk_id": rid,
+                    "title": state.risks[rid].spec.title,
+                    "harm_class": state.risks[rid].spec.harm_class,
+                    "chance_within": by_year(chance),
+                }
+                for rid, chance in sorted(h.risks.items(), key=lambda kv: -kv[1][h.years[-1]])
+            ],
+            "drivers": [
+                {
+                    "driver_id": did,
+                    "name": state.drivers[did].name,
+                    "persistent": state.drivers[did].persistent,
+                    "present_in_year": by_year(chance),
+                }
+                for did, chance in h.drivers.items()
+            ],
+        }
+
     def _risk_summary(self, risk: Risk) -> dict:
         return {
             "risk_id": risk.id,
@@ -976,6 +1033,7 @@ class Service:
             # Present in this share of simulated years, influences included.
             "probability_in_a_year": _p(trials.driver(d.id).mean()),
             "held_as": "a belief updated by evidence" if belief else "a fixed number",
+            "persistent": d.persistent,
             "influenced_by": [
                 {
                     "driver_id": i.driver_id,
@@ -1013,6 +1071,7 @@ class Service:
         return {
             "mean": _p(belief.a / (belief.a + belief.b)),
             "p5": _p(dist.ppf(0.05)),
+            "p50": _p(dist.ppf(0.5)),
             "p95": _p(dist.ppf(0.95)),
             "evidence_weight_years": round(belief.a + belief.b, 2),
         }

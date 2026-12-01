@@ -418,3 +418,36 @@ def browser_person(who):
     from tests.conftest import person
 
     return person(who)
+
+
+def test_a_scope_page_shows_the_longer_horizon_for_intangible_harm(browser, company):
+    s = company.service
+    s.set_driver(
+        person_("rita"),
+        {"id": "drv_here", "name": "It exists", "probability": 0.2, "persistent": True},
+        "test",
+        "here",
+    )
+    add_risk(
+        s,
+        "pat",
+        company.platform,
+        "Unsafe rollout",
+        harm_class="life_and_safety",
+        origin="exogenous",
+        arises_from=None,
+        frequency={"low": 0.001, "high": 0.01},
+        drivers=[{"driver_id": "drv_here", "frequency_multiplier": 40}],
+    )
+    browser.sign_in("pat")
+    page = browser.client.get(f"/scope/{company.platform}").text
+    assert "Over a longer horizon" in page and "10 years" in page
+    assert "It exists (stays once present)" in page
+    browser.sign_in("dee")
+    assert "Over a longer horizon" not in browser.client.get(f"/scope/{company.data}").text
+
+
+def person_(who):
+    from tests.conftest import person
+
+    return person(who)

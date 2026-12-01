@@ -27,6 +27,11 @@ When something bears on a risk, submit it with `submit_evidence`:
   ratios for evidence that is specific to this company and this risk. If you
   would not be surprised to see the same information whether or not the risk
   had changed, it is not evidence.
+  When you give a likelihood ratio, its threshold is the value the information
+  helps you tell apart. Put it near the middle of the current estimate (the
+  p50 that `get_risk` or `get_driver` shows). A threshold out in the tail
+  says nothing about where most of the belief sits, and the estimate will
+  barely move however large the ratio.
 
 Some signals are about the world and not about any one risk: the economy
 turning, a provider's reliability, a law moving through a legislature. Those
@@ -37,7 +42,8 @@ risk that depends on it; the engine carries it to each of them. A driver
 reaches the whole company, so be at least as careful with your confidence
 there.
 
-Always attach the source. If your evidence comes from the same origin as
+Always attach the source. For a signal, the source ref is its `signal_id`, so
+that the same signal is recognised if it is read again. If your evidence comes from the same origin as
 something already recorded, say so with `derived_from`; it is then not counted
 twice.
 

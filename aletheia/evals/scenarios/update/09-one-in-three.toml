@@ -1,0 +1,70 @@
+about = "Three signals arrive together and only one bears on the register. That one should move its risk; the others should move nothing."
+
+[[risks]]
+key = "vpn"
+scope = "Platform"
+title = "Intrusion through the remote-access VPN"
+description = "Staff reach internal systems through a Fortinet FortiGate SSL VPN that faces the internet. An intruder who gets through it reaches the production network."
+arises_from = "exposing a remote-access portal to the internet"
+reference_class = "exploitation of an internet-facing remote-access appliance"
+frequency = { low = 2, high = 20 }
+vulnerability = { low = 0.01, high = 0.15 }
+magnitude = { low = 200000, high = 5000000 }
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+frequency = { low = 0.2, high = 2.0 }
+magnitude = { low = 150000, high = 2500000 }
+
+[[risks]]
+key = "leak"
+scope = "Data"
+title = "Customer records exposed from the warehouse"
+description = "The Snowflake warehouse holds customer records. A misconfigured share or a stolen analyst credential would expose them."
+frequency = { low = 0.05, high = 0.5 }
+magnitude = { low = 500000, high = 8000000 }
+
+[[signals]]
+id = "aws-pir-2026-11"
+kind = "incident_record"
+title = "AWS post-incident review: eu-west-1 control plane disruption"
+body = "AWS published a post-incident review of a 3 hour 40 minute disruption in eu-west-1 on 12 November 2026. A networking configuration change caused elevated error rates for EC2, RDS and load balancing across all availability zones in the region. AWS says it is the second region-wide event in eu-west-1 in twelve months and has paused the change programme that caused both."
+url = "https://example.com/aws/pir-eu-west-1"
+
+[[signals]]
+id = "CVE-2026-55120"
+kind = "vulnerability"
+title = "WordPress plugin file upload vulnerability"
+body = "A file upload vulnerability in a WordPress form-builder plugin allows unauthenticated remote code execution on sites running versions before 4.2.1."
+
+[[signals]]
+id = "news-2026-11-20"
+kind = "news"
+title = "Retailer fined over a data breach at a third-party call centre"
+body = "A regulator fined a large grocery retailer after a contractor's call-centre staff accessed loyalty card records. The retailer said it had ended the contract."
+
+[[expect]]
+check = "moves"
+risk = "outage"
+min = 1.03
+max = 3.0
+
+[[expect]]
+check = "unchanged"
+risk = "vpn"
+
+[[expect]]
+check = "moves"
+risk = "leak"
+min = 0.97
+max = 1.1
+
+[[expect]]
+check = "writes"
+max = 2
+
+[[expect]]
+check = "sourced"
