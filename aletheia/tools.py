@@ -230,11 +230,15 @@ def build_server(
         arises_from, or "exogenous" with at least one driver), reference_class,
         frequency (events per year), optional vulnerability (probability an
         attempt becomes a loss), magnitude (loss per event), drivers
-        [{driver_id, frequency_multiplier}], optional apportionment
+        [{driver_id, frequency_multiplier}, or {driver_id, requires: true} for
+        a risk that cannot happen without that driver, whose frequency is then
+        its rate in a year when the driver is present], optional apportionment
         {scope_id: share} summing to 1, optional starts_on (a date, for a
         risk that cannot happen before it, such as a rule taking effect),
         optional exposure_lasts_years (for a risk whose exposure is banked:
-        how long what is exposed stays worth having, such as recorded data). An
+        how long what is exposed stays worth having, such as recorded data),
+        optional irreversible (true for something that happens once and cannot
+        be undone). An
         intangible risk sets harm_class and has no magnitude. Each estimate is a calibrated range:
         {low, high, most_likely?, confidence (default 0.9)}."""
         return call(service.propose_risk, risk, rationale, idempotency_key)
@@ -421,9 +425,13 @@ def build_server(
         control that lowers the risk), planned_for? (a date, for a control
         that is planned and not yet in place: it lowers nothing today and the
         longer horizon counts it from that date; change it to null when it is
-        in place), from_now_on? (true for a control that protects only what is
+        in place), progress? (for a planned control, the share already done,
+        between 0 and 1: that part counts today), from_now_on? (true for a control that protects only what is
         created after it, on a risk with exposure_lasts_years: it covers
-        nothing at first and more as older exposure ages out), in_place_since?
+        nothing at first and more as older exposure ages out), also_affects?
+        ([{risk_id, frequency_multiplier}]: other risks it makes more or less
+        frequent while in place, for a defence that worsens something else),
+        in_place_since?
         (a past date, if it has been in place a while), description?}. With
         `control_id` it changes that control. A new, changed or removed control goes to the
         risk's owner.

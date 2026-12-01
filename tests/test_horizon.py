@@ -655,3 +655,262 @@ def test_banked_exposure_has_to_make_sense(company):
             control=ENCRYPT | {"from_now_on": True},
         )
     assert "exposure_lasts_years" in e.value.message
+
+
+# --- progress on a plan -----------------------------------------------------------
+
+
+def test_the_part_of_a_plan_that_is_done_counts_today(company):
+    s = company.service
+    arrival(company, persistent=True)
+    risk_id = unsafe(company)
+    year = lambda: s.get_scope(agent("pat"), company.platform)["intangible"]["life_and_safety"]  # noqa: E731
+    before = year()
+    planned(company, risk_id, on(company, days=int(2.5 * 365)))
+    assert year() == before
+    (control,) = s.get_risk(agent("pat"), risk_id)["controls"]
+    assert control["progress"] == 0
+    full = within(s.get_horizon(agent("pat"), company.platform))
+
+    out = s.record_control(
+        agent("pat"),
+        risk_id,
+        "inventory: 40% of systems moved",
+        "p40",
+        control_id=control["control_id"],
+        control={"progress": 0.4},
+    )
+    # Reporting progress lowers exposure, so the owner decides it.
+    assert out["outcome"] == "proposed" and out["control"]["progress"] == 0.4
+    s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "ok:p40")
+    part = year()
+    assert part < before
+    view = s.get_horizon(agent("pat"), company.platform)
+    after = within(view)
+    # Year one is today's position; the plan still completes when it is due.
+    assert after[1] == part and after[5] < full[5]
+    assert after[10] == pytest.approx(full[10] - (full[5] - after[5]), abs=0.03)
+    assert view["dated_changes"][0]["progress"] == 0.4
+
+    # More done, less exposure; none of it is undone when the date passes.
+    more = s.record_control(
+        agent("pat"),
+        risk_id,
+        "80% moved",
+        "p80",
+        control_id=control["control_id"],
+        control={"progress": 0.8},
+    )
+    s.decide_proposal(agent("pat"), more["proposal_id"], "accept", "ok", "ok:p80")
+    assert year() < part
+    company.store.clock.now += timedelta(days=3 * 365)
+    late = s.get_horizon(agent("pat"), company.platform)
+    assert late["dated_changes"][0]["overdue"] is True
+    # Overdue: the 80% still counts in every year, the rest never arrives.
+    stuck = within(late)
+    assert stuck[1] < before and stuck[10] > within(view)[10] - 0.2
+
+    # In place: the whole control counts, and progress has nothing left to say.
+    done = s.record_control(
+        agent("pat"),
+        risk_id,
+        "finished",
+        "done",
+        control_id=control["control_id"],
+        control={"planned_for": None},
+    )
+    s.decide_proposal(agent("pat"), done["proposal_id"], "accept", "ok", "ok:done")
+    (control,) = s.get_risk(agent("pat"), risk_id)["controls"]
+    assert control["progress"] is None and control["planned_for"] is None
+    assert s.verify()["consistent"]
+
+
+def test_progress_is_a_share_of_a_plan(company):
+    s = company.service
+    base = {
+        "name": "c",
+        "factor": "frequency",
+        "reduction": {"low": 0.4, "high": 0.6},
+    }
+    for bad, word in (
+        ({"progress": 0.5}, "planned control"),
+        ({"progress": 1.5, "planned_for": "2999-01-01"}, "between 0 and 1"),
+        ({"progress": "half", "planned_for": "2999-01-01"}, "between 0 and 1"),
+    ):
+        with pytest.raises(AletheiaError) as e:
+            s.record_control(agent("pat"), company.risks["outage"], "x", "bad", control=base | bad)
+        assert word in e.value.message
+    # A plan can be recorded as part done from the start, and it lowers money too.
+    eal = int(s.get_scope(agent("pat"), company.platform)["eal"])
+    out = s.record_control(
+        agent("pat"),
+        company.risks["outage"],
+        "second region half built",
+        "half",
+        control=base | {"progress": 0.5, "planned_for": on(company, days=500)},
+    )
+    assert int(out["effect"]["eal"]["after"]) < eal
+
+
+# --- things that cannot be undone ------------------------------------------------
+
+
+def test_something_irreversible_happens_at_most_once(company):
+    s = company.service
+    common = {
+        "frequency": {"low": 1.5, "high": 2.5},
+        "magnitude": {"low": 900_000, "high": 1_100_000},
+    }
+    again = add_risk(s, "pat", company.platform, "Recurs", **common)
+    once = add_risk(s, "pat", company.platform, "Cannot be undone", irreversible=True, **common)
+    assert s.get_risk(agent("pat"), once)["irreversible"] is True
+    # About two events a year against at most one.
+    assert s.get_risk(agent("pat"), again)["events_per_year"] > 1.7
+    assert s.get_risk(agent("pat"), once)["events_per_year"] < 1
+    view = s.get_horizon(agent("pat"), company.platform)
+    by = {r["title"]: r for r in view["priced_risks"]}
+    # Having happened in year one, it has nothing left to lose in year ten.
+    assert int(by["Cannot be undone"]["expected_loss_in_year"]["10"]) < 0.01 * int(
+        by["Cannot be undone"]["expected_loss_in_year"]["1"]
+    )
+    assert int(by["Recurs"]["expected_loss_in_year"]["10"]) > 0.8 * int(
+        by["Recurs"]["expected_loss_in_year"]["1"]
+    )
+
+
+def test_no_event_yet_is_not_evidence_about_something_irreversible(company):
+    s = company.service
+    final = add_risk(
+        s,
+        "pat",
+        company.platform,
+        "Permanent loss of trust",
+        harm_class="integrity",
+        frequency={"low": 0.01, "high": 0.05},
+        irreversible=True,
+    )
+    other = add_risk(
+        s,
+        "pat",
+        company.platform,
+        "Recoverable lapse",
+        harm_class="integrity",
+        frequency={"low": 0.01, "high": 0.05},
+    )
+    company.store.clock.now += timedelta(days=400)
+    s.tick()
+    assert s.get_risk(agent("pat"), final)["evidence_count"] == 0
+    assert s.get_risk(agent("pat"), other)["evidence_count"] >= 1
+    (row,) = s.get_horizon(agent("pat"), company.platform)["harm_classes"]
+    whole, final_part = row["chance_within"], row["of_which_cannot_be_undone"]
+    assert 0 < final_part["10"] < whole["10"] and final_part["1"] < final_part["10"]
+    flags = {r["title"]: r["irreversible"] for r in s.get_horizon(agent("pat"))["risks"]}
+    assert flags == {"Permanent loss of trust": True, "Recoverable lapse": False}
+
+
+# --- a defence that worsens something else ----------------------------------------
+
+
+def test_a_control_can_make_another_risk_more_likely(company):
+    s = company.service
+    outage, leak = company.risks["outage"], company.risks["leak"]
+    leak_before = s.get_risk(agent("dee"), leak)
+    data_before = int(s.get_scope(agent("dee"), company.data)["eal"])
+    out = s.record_control(
+        agent("pat"),
+        outage,
+        "replicate everything to a second region",
+        "rep",
+        control={
+            "name": "Second region",
+            "factor": "frequency",
+            "reduction": {"low": 0.5, "high": 0.7},
+            "also_affects": [{"risk_id": leak, "frequency_multiplier": 1.5}],
+        },
+    )
+    # The proposal says whose risk it raises before anyone accepts; the figures
+    # go only to someone who may see that scope.
+    (elsewhere,) = out["effect_elsewhere"]
+    assert elsewhere["owner"] == "dee" and "title" not in elsewhere and "eal" not in elsewhere
+    seen = s.record_control(
+        agent("ceo"),
+        outage,
+        "the same, proposed from above",
+        "rep-ceo",
+        control={
+            "name": "Second region (as the CEO sees it)",
+            "factor": "frequency",
+            "reduction": {"low": 0.5, "high": 0.7},
+            "also_affects": [{"risk_id": leak, "frequency_multiplier": 1.5}],
+        },
+    )["effect_elsewhere"][0]
+    assert seen["title"] == "Data leak"
+    assert int(seen["eal"]["after"]) > int(seen["eal"]["before"]) == data_before
+    assert int(out["effect"]["eal"]["after"]) < int(out["effect"]["eal"]["before"])
+    s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "ok:rep")
+    leak_after = s.get_risk(agent("dee"), leak)
+    assert leak_after["events_per_year"] == pytest.approx(
+        1.5 * leak_before["events_per_year"], rel=0.15
+    )
+    # What Dee believes about her risk has not changed; what happens to it has,
+    # and her view of it says why.
+    assert leak_after["estimate"] == leak_before["estimate"]
+    assert leak_after["affected_by_controls"] == [
+        {
+            "control": "Second region",
+            "on_risk": "Regional outage",
+            "owner": "pat",
+            "frequency_multiplier": 1.5,
+            "planned_for": None,
+        }
+    ]
+    assert int(s.get_scope(agent("dee"), company.data)["eal"]) > data_before
+    assert s.verify()["consistent"]
+
+
+def test_a_planned_control_carries_its_side_effect_with_it(company):
+    s = company.service
+    outage, leak = company.risks["outage"], company.risks["leak"]
+    before = s.get_horizon(agent("dee"), company.data)["money"]
+    out = s.record_control(
+        agent("pat"),
+        outage,
+        "planned replication",
+        "rep",
+        control={
+            "name": "Second region",
+            "factor": "frequency",
+            "reduction": {"low": 0.5, "high": 0.7},
+            "planned_for": on(company, days=500),
+            "progress": 0.5,
+            "also_affects": [{"risk_id": leak, "frequency_multiplier": 3.0}],
+        },
+    )
+    s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "ok:rep")
+    after = s.get_horizon(agent("dee"), company.data)["money"]
+    # Half done: half the side effect today (twice as often); all of it later (three times).
+    now = int(after["expected_loss_in_year"]["1"]) / int(before["expected_loss_in_year"]["1"])
+    later = int(after["expected_loss_in_year"]["5"]) / int(before["expected_loss_in_year"]["5"])
+    assert now == pytest.approx(2.0, rel=0.15) and later == pytest.approx(3.0, rel=0.15)
+    assert after["expected_loss_in_year"]["1"] == s.get_scope(agent("dee"), company.data)["eal"]
+
+
+def test_a_side_effect_names_another_real_risk(company):
+    s = company.service
+    base = {"name": "c", "factor": "frequency", "reduction": {"low": 0.4, "high": 0.6}}
+    for effects in (
+        [{"risk_id": company.risks["outage"], "frequency_multiplier": 2}],  # itself
+        [{"risk_id": "risk_nope", "frequency_multiplier": 2}],
+        [{"risk_id": company.risks["leak"], "frequency_multiplier": 0}],
+        [{"risk_id": company.risks["leak"], "frequency_multiplier": 2}] * 2,
+        "leak",
+    ):
+        with pytest.raises(AletheiaError) as e:
+            s.record_control(
+                agent("pat"),
+                company.risks["outage"],
+                "x",
+                "bad",
+                control=base | {"also_affects": effects},
+            )
+        assert "also_affects" in e.value.message

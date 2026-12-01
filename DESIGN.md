@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.18 · 2026-12-01
+Status: draft v0.21 · 2026-12-01
 
 ## 1. Summary
 
@@ -151,6 +151,12 @@ each simulated year the control either works or does not.
   soon outweigh a confident claim.
 - Recording, changing, or removing a control goes to the risk's owner. Test
   results are observations and apply at once.
+- A control can **affect another risk** while it is in place: a defence
+  against one thing can make another more likely. It names the risks it
+  affects and by how much; the effect applies as far as the control is in
+  place, and comes and goes with it. Whoever proposes the control is shown
+  whose risk it changes, and that risk's owner sees the control named on
+  their risk. The owner of the affected risk is told, not asked.
 
 Non-financial harm that the company is willing to price (most reputational and
 regulatory harm) is translated to money through secondary loss. Harm it will
@@ -320,8 +326,10 @@ then; for money, the loss in each of those years and in total.
   measures when the date comes, which the engine records. A control can be
   planned for a date: it lowers nothing today, the horizon counts it from the
   first full year after its date, and its owner records it as in place when it
-  is. A plan whose date has passed without that is overdue: the horizon stops
-  counting it and says so. Both are placed so as not to flatter, the risk at
+  is. A plan can be recorded as part done: that share lowers the risk today,
+  in the 12-month measures too, and the rest counts when the plan is due. A
+  plan whose date has passed without being recorded as in place is overdue:
+  what was done still counts, the rest does not, and the horizon says so. Both are placed so as not to flatter, the risk at
   the earlier edge of its year and the control at the later.
 - **Banked exposure.** For some risks the thing at risk is created before the
   event and stays exposed for years: traffic recorded now and read later. Such
@@ -331,6 +339,13 @@ then; for money, the loss in each of those years and in total.
   two years old on exposure that lasts six covers a third. This holds in the
   12-month measures as well as the horizon. Its effect is that the date such a
   control goes in matters more than its strength.
+- **What cannot be undone.** A risk can be marked irreversible, for something
+  that happens once and stays happened. It is counted at most once; over a
+  horizon it does not recur in a trial after it has happened; and time
+  without it is not counted as evidence, because had it happened nobody
+  would be counting. The horizon reports, for each kind of harm, how much of
+  the chance is of something irreversible. The engine gives irreversibility
+  no extra weight of its own: that is for whoever sets the limit.
 - **Beside the limit.** A yearly limit kept every year still allows more as
   the years add up (a limit of p allows 1 - (1 - p)^n over n years). The view
   shows the chance beside what the limit allows, and marks where the chance is
@@ -742,6 +757,12 @@ those conditions.
   in that same year. This is how dependence that runs through several steps
   reaches the tail, at every level of the roll-up. Influence may not run in a
   circle.
+- **A risk may need its driver.** Usually a driver makes a risk more or less
+  frequent. Some risks cannot happen at all without one: nobody forges a
+  signature with a machine that does not exist. Such a link is marked as
+  required, and the risk's frequency is then its rate in a year when the
+  driver is present. Quiet time is not counted as evidence for such a risk,
+  because it is quiet whenever the driver is absent.
 - **One update reaches everything.** Evidence about a driver moves every risk
   linked to it, directly or through another driver, without anyone repeating
   the judgement risk by risk.

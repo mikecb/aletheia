@@ -87,14 +87,14 @@ those choices. The register is `examples/ai_risk.py`; run it with
    capability over several years, and arrival is permanent: once powerful AI
    exists it stays. The engine redrew each driver every year, and had no view
    past the first.
-2. **One-way events.** It "only has to materialize once." Frequency times
-   magnitude treats a takeover or a permanent autocracy as something that
-   could recur next year. There is no notion of a state you cannot leave, so
-   irreversibility has no weight beyond the probability.
-3. **Defences that worsen other risks.** Care in development trades against
-   the race with autocracies. Arming democracies raises the risk of abuse at
-   home. Surveillance against bio attacks leads toward a surveillance state. A
-   control here only reduces one factor of one risk.
+2. **One-way events** (since addressed; see below). It "only has to
+   materialize once." Frequency times magnitude treated a takeover or a
+   permanent autocracy as something that could recur next year. There was no
+   notion of a state you cannot leave.
+3. **Defences that worsen other risks** (since addressed; see below). Care in
+   development trades against the race with autocracies. Arming democracies
+   raises the risk of abuse at home. Surveillance against bio attacks leads
+   toward a surveillance state. A control only reduced one factor of one risk.
 4. **Risks that cause other risks.** He conditions risks two to five on the
    first being solved, and says economic anger degrades the response to
    everything else. A driver can influence a driver, but a risk that has
@@ -138,16 +138,42 @@ What this does not do: it holds today's estimates and defences fixed, so a
 defence that matures (interpretability) or a capability that grows after
 arrival is not represented. Gap 5 below remains.
 
+## One-way events and side effects, built in response
+
+**A risk can be marked irreversible.** It is counted at most once; over a
+horizon it does not recur in a trial after it has happened; the engine no
+longer counts quiet time as evidence about it; and the horizon reports, for
+each kind of harm, how much of the chance is of something that cannot be
+undone. Here the autonomy and seizure-of-power risks are marked so:
+
+| With arrival permanent | 12 months | 5 years | 10 years |
+|---|---|---|---|
+| Life-and-safety catastrophe | about 1.6% | about 12% | about 26% |
+| Of which cannot be undone (autonomy) | about 1.0% | about 8% | about 18% |
+| Loss of integrity | about 4% | about 23% | about 44% |
+| Of which cannot be undone (seizure of power) | about 2% | about 17% | about 34% |
+
+**A control can affect another risk.** A defence names the other risks it
+makes more or less frequent while it is in place. Entered here: giving
+democracies' defence and intelligence services frontier AI lowers the chance
+of power being seized, from about 3.0% to 2.3% a year, and raises the chance
+of a democracy turning AI on its own people, from about 0.9% to 1.6%. Both
+multipliers are ours. Whoever proposes such a control is shown whose risk it
+raises, and the owner of that risk sees the control named on it.
+
+What these do not do. Irreversibility has no weight of its own: a limit on
+probability treats a recoverable harm and a permanent one alike, and it is for
+whoever sets the limit to set it lower. A side effect is a fixed multiplier,
+not a belief that evidence updates. And the owner of the risk a control
+worsens is told, not asked.
+
 ## What would close the gaps
 
 In rough order of value for the effort:
 
 1. **A horizon view.** Done: see above.
-2. **Irreversible as a property of a risk.** Mark a risk as one-way, report
-   the cumulative chance of ever reaching it, and never let a quiet period be
-   read as headroom.
-3. **Controls with side effects.** Let a control raise a factor of another
-   risk as well as lower its own, so that a trade-off appears as one.
+2. **Irreversible as a property of a risk.** Done: see above.
+3. **Controls with side effects.** Done: see above.
 4. **Reliability that changes with a driver.** Let a control's reliability
    depend on whether a driver is present, so a defence can fail exactly when
    it is needed.

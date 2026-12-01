@@ -220,6 +220,11 @@ class Control(Model):
     # the first full year after its date, and stops counting it once that
     # date has passed without the control being recorded as in place.
     planned_for: datetime | None = None
+    # How much of a planned control is already in place, as a share, and when
+    # that was recorded. The part that is done counts today; the rest counts
+    # when the plan is due.
+    progress: float = Field(default=0.0, ge=0.0, le=1.0)
+    progress_at: datetime | None = None
     # For a control that protects only what is created after it is in place:
     # encrypting new traffic does nothing for traffic already recorded. Its
     # effect then grows as the older, unprotected exposure ages out, over the
@@ -229,13 +234,37 @@ class Control(Model):
     # The share of the risk's exposure the control covers at the moment being
     # simulated. Worked out for each simulation; never stored as anything else.
     covers: float = 1.0
+    # Other risks it makes more or less frequent while it is in place.
+    also_affects: list[SideEffect] = []
 
-    _planned_utc = field_validator("planned_for", "in_place_since")(_in_utc)
+    _planned_utc = field_validator("planned_for", "in_place_since", "progress_at")(_in_utc)
+
+
+class SideEffect(Model):
+    """What a control does to another risk while it is in place: a defence
+    against one thing can make another more likely (or less)."""
+
+    risk_id: str
+    frequency_multiplier: float = Field(gt=0)
 
 
 class DriverLink(Model):
+    """How a risk depends on a driver. Usually the driver makes the risk more
+    (or less) frequent when it is present. With `requires`, the risk cannot
+    happen at all without it, and the risk's frequency is then its rate in a
+    year when the driver is present."""
+
     driver_id: str
-    frequency_multiplier: float = Field(gt=0)
+    frequency_multiplier: float | None = Field(default=None, gt=0)
+    requires: bool = False
+
+    @model_validator(mode="after")
+    def _one_or_the_other(self) -> DriverLink:
+        if self.frequency_multiplier is None:
+            if not self.requires:
+                raise ValueError("a driver link needs a frequency_multiplier, or requires")
+            self.frequency_multiplier = 1.0
+        return self
 
 
 class RiskSpec(Model):
@@ -262,6 +291,10 @@ class RiskSpec(Model):
     # breaks its encryption while its contents still matter. A control marked
     # `from_now_on` protects only what is created after it.
     exposure_lasts_years: float | None = Field(default=None, gt=0, le=100)
+    # For something that happens once and cannot be undone. It is counted at
+    # most once; over a horizon it does not recur after it has happened; and
+    # its not having happened yet is never read as evidence that it will not.
+    irreversible: bool = False
 
     _starts_utc = field_validator("starts_on")(_in_utc)
 

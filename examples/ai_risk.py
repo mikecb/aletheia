@@ -95,6 +95,7 @@ def build():
             harm_class="life_and_safety",
             frequency={"low": 0.0002, "high": 0.005},
             drivers=[ai | {"frequency_multiplier": 30}],
+            irreversible=True,  # HIS: "existential"
         ),
         # 2. "A surprising and terrible empowerment". HIS: millions of deaths;
         # "a serious risk of a major attack" across "millions of people and a
@@ -124,6 +125,19 @@ def build():
                 ai | {"frequency_multiplier": 8},
                 {"driver_id": "drv_autocracy_ahead", "frequency_multiplier": 4},
             ],
+            irreversible=True,  # HIS: a state "from which they can't escape"
+        ),
+        # HIS: arming democracies is necessary, and raises the risk of abuse at
+        # home (the immune-system analogy). MINE: the rate.
+        "domestic": risk(
+            "domestic",
+            "Governments",
+            "states",
+            title="A democracy turns AI on its own people",
+            origin="endogenous",
+            arises_from="surveillance and persuasion tools built for defence",
+            harm_class="integrity",
+            frequency={"low": 0.002, "high": 0.02},
         ),
         # 4. "Player piano". HIS: "half of all entry-level white collar jobs in
         # the next 1-5 years"; labour is worth $60T a year. MINE: treating a
@@ -237,6 +251,30 @@ def main():
         },
     )
     out["2_with_defences_as_stated"] = p_harm(s, "nobody", root)[0]
+
+    # --- a defence that worsens something else ----------------------------------
+    # HIS: democracies need the most capable AI for defence, and the same tools
+    # are what a government would abuse at home. MINE: both numbers.
+    def chance(key):
+        return round(s.get_risk(agent("states"), risks[key])["events_per_year"], 5)
+
+    before = {k: chance(k) for k in ("power", "domestic")}
+    add_control(
+        s,
+        "states",
+        risks["power"],
+        "arm",
+        {
+            "name": "Give democracies' defence and intelligence services frontier AI",
+            "factor": "frequency",
+            "reduction": {"low": 0.2, "high": 0.5},
+            "reliability": {"low": 0.6, "high": 0.9},
+            "also_affects": [{"risk_id": risks["domestic"], "frequency_multiplier": 1.8}],
+        },
+    )
+    out["2b_arming_democracies"] = {
+        k: {"before": before[k], "after": chance(k)} for k in ("power", "domestic")
+    }
 
     # --- evidence he cites, entered as evidence --------------------------------
     # HIS: 36 of 38 synthesis providers filled an order for 1918 flu (MIT).
@@ -369,6 +407,11 @@ def main():
         view = s.get_horizon(agent("nobody"), root)
         horizon[label] = {
             "by_harm": {c["harm_class"]: c["chance_within"] for c in view["harm_classes"]},
+            "cannot_be_undone": {
+                c["harm_class"]: c["of_which_cannot_be_undone"]
+                for c in view["harm_classes"]
+                if "of_which_cannot_be_undone" in c
+            },
             "limit_allows": {
                 c["harm_class"]: c["limit_allows_within"] for c in view["harm_classes"]
             },
