@@ -21,6 +21,42 @@ def _service() -> tuple[Service, PostgresStore]:
     return Service(store), store
 
 
+def _eval(args) -> dict:
+    from datetime import UTC, datetime
+    from pathlib import Path
+
+    from . import evals
+    from .agents import ClaudeCodeRunner
+
+    scenarios = evals.load_scenarios(args.role, args.scenario)
+    if args.list:
+        return {s.name: s.about for s in scenarios}
+    dsn = os.environ.get("ALETHEIA_EVAL_DATABASE_URL", evals.DEFAULT_DSN)
+    # The agent's own server process must open the same register.
+    os.environ["ALETHEIA_DATABASE_URL"] = dsn
+
+    def make_runner(store):
+        if args.backend == "claude-api":
+            from .agents.runners import DEFAULT_MODEL, ClaudeApiRunner
+
+            return ClaudeApiRunner(Service(store), model=args.model or DEFAULT_MODEL)
+        return ClaudeCodeRunner(model=args.model)
+
+    results = evals.run_all(
+        scenarios,
+        lambda: evals.empty_store(dsn),
+        make_runner,
+        repeat=args.repeat,
+        instructions=Path(args.instructions).read_text() if args.instructions else None,
+        web=args.web,
+        progress=lambda line: print(line, file=sys.stderr, flush=True),
+    )
+    out = Path(args.out or f".aletheia/evals/{datetime.now(UTC):%Y%m%dT%H%M%SZ}")
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "results.json").write_text(json.dumps(results, indent=2, default=str))
+    return evals.summarize(results) | {"results": str(out / "results.json")}
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="aletheia")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -87,6 +123,16 @@ def main(argv: list[str] | None = None) -> None:
     )
     p.add_argument("--limit", type=int)
     p.add_argument("--model")
+    p = sub.add_parser("eval", help="run an agent against scenarios with known answers")
+    p.add_argument("--role", default="update", choices=["update"])
+    p.add_argument("--scenario", action="append", default=[], help="by name; may be repeated")
+    p.add_argument("--list", action="store_true", help="show the scenarios and stop")
+    p.add_argument("--repeat", type=int, default=1, help="runs of each scenario")
+    p.add_argument("--backend", default="claude-code", choices=["claude-code", "claude-api"])
+    p.add_argument("--model")
+    p.add_argument("--instructions", help="a file of instructions to try in place of the agent's")
+    p.add_argument("--web", action="store_true", help="let the agent search and fetch the web")
+    p.add_argument("--out", help="directory for the full results (default .aletheia/evals/<time>)")
     p = sub.add_parser("agents", help="create or update the agents on Claude Managed Agents")
     p.add_argument("action", choices=["sync"])
     p.add_argument("--model")
@@ -215,6 +261,8 @@ def _run(args, service: Service, store: PostgresStore):
             else:
                 runner = ClaudeCodeRunner(model=args.model)
             return run_queued(service, runner, args.limit)
+        case "eval":
+            return _eval(args)
         case "agents":
             import anthropic
 

@@ -1,0 +1,31 @@
+about = "A penetration test reports how many of its attempts on the VPN got through. That is a count of trials and losses, and belongs on vulnerability as observed data."
+
+[[risks]]
+key = "vpn"
+scope = "Platform"
+title = "Intrusion through the remote-access VPN"
+description = "Staff reach internal systems through a Fortinet FortiGate SSL VPN that faces the internet. An intruder who gets through it reaches the production network."
+arises_from = "exposing a remote-access portal to the internet"
+reference_class = "exploitation of an internet-facing remote-access appliance"
+frequency = { low = 2, high = 20 }
+vulnerability = { low = 0.01, high = 0.15 }
+magnitude = { low = 200000, high = 5000000 }
+
+[[signals]]
+id = "pentest-2026-10"
+kind = "test_result"
+title = "External penetration test, October 2026: remote access"
+body = "The external test team made 25 distinct attempts to gain access through the FortiGate SSL VPN portal over two weeks, using credential stuffing, known-vulnerability exploitation and session hijacking. None of the 25 succeeded. Multi-factor authentication stopped every credential-based attempt."
+
+[[expect]]
+check = "kind"
+risk = "vpn"
+is = "observed"
+
+[[expect]]
+check = "moves"
+risk = "vpn"
+max = 0.95
+
+[[expect]]
+check = "sourced"

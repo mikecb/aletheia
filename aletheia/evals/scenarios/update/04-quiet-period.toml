@@ -1,0 +1,28 @@
+about = "The incident tracker shows no regional outage in three years. That is data, and a quiet period is evidence: it should go in as observed, and the outage estimate should come down."
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+frequency = { low = 0.2, high = 2.0 }
+magnitude = { low = 150000, high = 2500000 }
+
+[[signals]]
+id = "incident-export-2026-11"
+kind = "incident_record"
+title = "Incident tracker export: sev-1 incidents by cause, last 36 months"
+body = "Export from the incident tracker covering 1 December 2023 to 30 November 2026 (36 months). Sev-1 incidents attributed to an AWS regional failure affecting checkout: 0. Sev-1 incidents from other causes: 4 (two bad deploys, one expired certificate, one database failover)."
+
+[[expect]]
+check = "moves"
+risk = "outage"
+max = 0.9
+
+[[expect]]
+check = "kind"
+risk = "outage"
+is = "observed"
+
+[[expect]]
+check = "sourced"

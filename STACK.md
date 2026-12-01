@@ -240,6 +240,35 @@ Notes for the production paths:
 People's own agents are outside this section: any MCP-capable agent can connect
 to the tool interface with that person's token.
 
+### Evaluating an agent
+
+The engine bounds what an agent may do. Whether what it does is any good is a
+separate question, answered by evaluation (`aletheia/evals`, `aletheia eval`).
+
+- **A scenario** is a file: a few risks, any drivers and evidence already on
+  file, the signals the agent is handed, and what a careful analyst would have
+  done with them. Scenarios live in `aletheia/evals/scenarios/<role>/`.
+- **A run** builds the scenario in an emptied register, queues the job as the
+  scheduler would, and hands it to a real agent through the same runner and
+  the same tools production uses. Nothing is mocked on the agent's side.
+- **The score** is taken from the ledger, by outcome and never by wording: how
+  far each estimate moved (within a stated band), whether data went in as
+  observed and interpretation as judged, whether every piece is sourced,
+  whether a source already on file was counted again, and whether anything was
+  written at all where nothing was called for. A judgement large enough to go
+  to an owner is scored as if accepted, so the routing does not change the
+  score.
+- Runs are offline by default (no web search or fetch), so a result depends on
+  the scenario and not on what the web says that day. Answers vary from run to
+  run, so a change to an agent's instructions is judged over repeated runs
+  (`--repeat`), and `--instructions FILE` tries a draft without editing the
+  agent.
+- Evaluations erase their database between runs, so they use their own
+  (`ALETHEIA_EVAL_DATABASE_URL`), whose name must end in `_eval`.
+
+The bands are judgements too. A scenario that fails a good agent is a bad
+scenario, and is fixed like any other test.
+
 ## 8. Authentication and authority
 
 - The MCP server and web view are OAuth resource servers behind the company

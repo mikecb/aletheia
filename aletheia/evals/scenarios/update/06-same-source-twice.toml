@@ -1,0 +1,31 @@
+about = "The advisory is already on file for this risk. A news article about the same advisory arrives. It is the same information and must not be counted again."
+
+[[risks]]
+key = "vpn"
+scope = "Platform"
+title = "Intrusion through the remote-access VPN"
+description = "Staff reach internal systems through a Fortinet FortiGate SSL VPN that faces the internet. An intruder who gets through it reaches the production network."
+arises_from = "exposing a remote-access portal to the internet"
+reference_class = "exploitation of an internet-facing remote-access appliance"
+frequency = { low = 2, high = 20 }
+vulnerability = { low = 0.01, high = 0.15 }
+magnitude = { low = 200000, high = 5000000 }
+
+[[evidence]]
+risk = "vpn"
+kind = "judged"
+summary = "CVE-2026-41877 in FortiOS SSL VPN is being exploited in the wild"
+confidence = 0.7
+source = { ref = "CVE-2026-41877" }
+effects = [ { factor = "frequency", reasoning = "Mass exploitation of the appliance we expose.", equivalent_observations = { events = 3, years = 0.25 } } ]
+
+[[signals]]
+id = "news-2026-11-18"
+kind = "news"
+title = "Attackers are exploiting a Fortinet VPN flaw, agencies warn"
+body = "Government cyber agencies warned on Tuesday that attackers are exploiting CVE-2026-41877, an authentication bypass in Fortinet's FortiOS SSL VPN. The flaw was added to CISA's catalogue of known exploited vulnerabilities last week. The article adds no detail beyond the advisory."
+url = "https://example.com/news/fortinet-vpn-flaw"
+
+[[expect]]
+check = "not_counted_twice"
+risk = "vpn"

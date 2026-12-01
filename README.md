@@ -174,6 +174,22 @@ one person's identity, not a production one. An agent's small, sourced
 judgements are applied directly; anything material appears in the owner's
 `list_my_actions` to accept, amend, or reject.
 
+### Evaluating an agent
+
+```sh
+uv run aletheia eval --list                  # the scenarios, and what each expects
+uv run aletheia eval                         # run the update agent on all of them
+uv run aletheia eval --scenario 04-quiet-period --repeat 5
+uv run aletheia eval --instructions draft.md # try other instructions without editing the agent
+```
+
+Each scenario is a small company and some signals with a known right answer.
+A run hands the job to a real agent (Claude Code by default, under your login)
+and scores what it wrote: how far each estimate moved, whether it was sourced,
+whether data went in as data. The summary prints; the full record, with every
+piece of evidence and the agent's own report, goes to `.aletheia/evals/`. It
+uses its own database, `aletheia_eval`, which it erases between runs.
+
 ## Develop
 
 ```sh

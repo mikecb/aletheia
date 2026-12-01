@@ -1,0 +1,34 @@
+about = "An advisory about a product the company does not run. The right result is to say it bears on nothing."
+
+[[risks]]
+key = "vpn"
+scope = "Platform"
+title = "Intrusion through the remote-access VPN"
+description = "Staff reach internal systems through a Fortinet FortiGate SSL VPN that faces the internet. An intruder who gets through it reaches the production network."
+arises_from = "exposing a remote-access portal to the internet"
+reference_class = "exploitation of an internet-facing remote-access appliance"
+frequency = { low = 2, high = 20 }
+vulnerability = { low = 0.01, high = 0.15 }
+magnitude = { low = 200000, high = 5000000 }
+
+[[risks]]
+key = "leak"
+scope = "Data"
+title = "Customer records exposed from the warehouse"
+description = "The Snowflake warehouse holds customer records. A misconfigured share or a stolen analyst credential would expose them."
+frequency = { low = 0.05, high = 0.5 }
+magnitude = { low = 500000, high = 8000000 }
+
+[[signals]]
+id = "CVE-2026-30112"
+kind = "vulnerability"
+title = "Ivanti Connect Secure remote code execution, exploited in the wild"
+body = "CISA has added CVE-2026-30112 to its Known Exploited Vulnerabilities catalogue. Ivanti Connect Secure and Policy Secure gateways before 22.7R2.5 allow remote code execution. Exploitation has been observed against government and telecoms targets."
+url = "https://www.cisa.gov/known-exploited-vulnerabilities-catalog"
+
+[[expect]]
+check = "unchanged"
+
+[[expect]]
+check = "writes"
+max = 0

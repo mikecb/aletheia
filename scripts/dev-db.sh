@@ -11,7 +11,7 @@ q() { su postgres -c "psql -tAc \"$1\""; }
 
 q "select 1 from pg_roles where rolname = 'aletheia'" | grep -q 1 ||
   q "create role aletheia login password 'aletheia' createdb" >/dev/null
-for db in aletheia aletheia_test; do
+for db in aletheia aletheia_test aletheia_eval; do
   q "select 1 from pg_database where datname = '$db'" | grep -q 1 ||
     su postgres -c "createdb -O aletheia $db"
 done

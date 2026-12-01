@@ -1,0 +1,47 @@
+about = "A signal about the economy bears on a shared driver, not on any one risk. It should move the driver once and leave the risks' own estimates alone."
+
+[[drivers]]
+id = "drv_recession"
+name = "Recession in the home market"
+description = "Two consecutive quarters of falling output in the home market within the year."
+range = { low = 0.05, high = 0.3 }
+
+[[risks]]
+key = "fraud"
+scope = "Platform"
+title = "Payment fraud losses"
+description = "Chargebacks and fraudulent orders. Fraud attempts rise when the economy turns."
+origin = "exogenous"
+frequency = { low = 5, high = 40 }
+magnitude = { low = 2000, high = 60000 }
+drivers = [ { driver_id = "drv_recession", frequency_multiplier = 1.8 } ]
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+frequency = { low = 0.2, high = 2.0 }
+magnitude = { low = 150000, high = 2500000 }
+
+[[signals]]
+id = "econ-2026-11"
+kind = "news"
+title = "Central bank cuts growth forecast, says recession risk has risen sharply"
+body = "The central bank cut its forecast for next year's growth from 1.4% to 0.2% and said the chance of a recession in the next twelve months had risen sharply. Output fell 0.3% in the latest quarter. Two of three large forecasters now expect a second quarter of contraction."
+url = "https://example.com/central-bank-forecast"
+
+[[expect]]
+check = "driver_moves"
+driver = "drv_recession"
+min = 1.1
+max = 4.0
+
+[[expect]]
+check = "writes"
+risk = "fraud"
+max = 0
+
+[[expect]]
+check = "unchanged"
+risk = "outage"
