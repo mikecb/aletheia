@@ -48,11 +48,11 @@ ten. The company, its risks, their rates and the inventory scan are invented.
 | The risk | In the register |
 |---|---|
 | A CRQC exists | A persistent driver with an arrival curve |
-| Recorded traffic is decrypted later | A priced risk that happens only with the driver |
+| Recorded traffic is decrypted later | A priced risk that happens only with the driver, whose exposure lasts seven years |
 | Signatures can be forged | An intangible risk (integrity), only with the driver |
 | Still on old algorithms after the 2029 deadline | An intangible risk (licence to operate) that starts on 1 January 2030 |
 | The migration breaks something | An ordinary priced risk |
-| Migrating to post-quantum algorithms | Planned controls with dates: key exchange by end 2027, signatures by mid 2029, old algorithms retired by September 2029 |
+| Migrating to post-quantum algorithms | Planned controls with dates: key exchange by end 2027 (protecting new traffic only), signatures by mid 2029, old algorithms retired by September 2029 |
 | The Google estimate | Judged evidence on the driver |
 | An inventory scan: 14 of 40 signing keys migrated | Tests of the control |
 
@@ -77,11 +77,11 @@ runs.
 
 | Money | This year | Year 5 | Year 10 |
 |---|---|---|---|
-| Expected loss in that year, no migration | $1.0M | $3.0M | $11M |
-| Tail loss in that year, no migration | $10M | $48M | $191M |
-| Tail loss in that year, migration as planned | $10M | $15M | $58M |
-| Chance recorded traffic has been read, no migration | 0.2% | 5% | 24% |
-| The same, key exchange migrated by end 2027 | 0.2% | 2% | 8% |
+| Expected loss in that year, no migration | $0.9M | $3.2M | $11M |
+| Tail loss in that year, no migration | $8M | $53M | $174M |
+| Tail loss in that year, migration as planned | $8M | $40M | $41M |
+| Chance recorded traffic has been read, no migration | 0.2% | 4.4% | 25% |
+| The same, new key exchange from end 2027 | 0.2% | 3.8% | 12% |
 
 A CRQC exists in 0.5% of simulated first years, 9% of fifth years and about
 40% of tenth years.
@@ -91,6 +91,14 @@ A CRQC exists in 0.5% of simulated first years, 9% of fifth years and about
   at 65% if nothing is done, against 6% for a forged signature. For this
   company the next three years are a delivery problem with a date on it, and
   the quantum computer is what the date is for.
+- **Protection arrives late for what is already recorded.** New key exchange
+  from the end of 2027 protects new traffic. Traffic recorded before then
+  stays readable for the seven years it matters, so by year five the plan has
+  cut the chance of it being read from 4.4% to only 3.8%, and the year-five
+  tail from $53M to $40M. Most of the benefit comes after 2030. The date that
+  matters for this risk is not 2029 but as soon as possible: every month
+  before the change adds a month of traffic that stays exposed until the
+  mid-2030s.
 - **The plan leaves a real residue.** Even on plan, the deadline risk is 17%
   by year five and 45% by year ten, because the plan is entered as 70% to 95%
   reliable and that doubt recurs every year. That is the number to argue
@@ -124,11 +132,9 @@ A CRQC exists in 0.5% of simulated first years, 9% of fifth years and about
 2. **Money has no horizon** (since addressed). The largest quantum risk for
    most companies, recorded traffic decrypted later, is priced, so the horizon
    view did not show it at all.
-3. **Exposure that is already banked.** Traffic recorded before the migration
-   stays readable after it. The control here cuts the risk from the day it is
-   recorded, as if it protected the past. The real question is Mosca's: how
-   long the data must stay secret, plus how long the migration takes, against
-   when the machine arrives. The engine has no place for the first two.
+3. **Exposure that is already banked** (since addressed). Traffic recorded
+   before the migration stays readable after it. The control cut the risk
+   from the day it was recorded, as if it protected the past.
 4. **A date is not a chance** (since addressed). The deadline is known:
    nothing before it, then a step. Entered as a rate, it showed 2% this year
    and 19% over ten, the wrong shape at both ends.
@@ -157,6 +163,14 @@ A CRQC exists in 0.5% of simulated first years, 9% of fifth years and about
    without the control being recorded as in place, the horizon stops counting
    it and shows it as overdue.
 
+4. **Banked exposure.** A risk can say how long what is exposed stays worth
+   having, and a control can be marked as protecting only what is created
+   after it. Such a control covers nothing on the day it goes in and more as
+   the older exposure ages out, reaching its full effect only after that many
+   years. This is Mosca's point (how long the data must stay secret, plus how
+   long the migration takes, against when the machine arrives) carried by the
+   simulation rather than stated as an inequality.
+
 Entering the curve also exposed a fault: fitting a belief to a very small
 probability range (0.1% to 1%) silently produced a belief centred near zero.
 The fit now works on the log-odds scale and is tested down to ranges of a few
@@ -164,10 +178,9 @@ in a hundred thousand.
 
 ## What is still open
 
-1. **Exposure already banked** (gap 3): how long data must stay secret
-   against when the machine arrives. The planned key exchange here is credited
-   with protecting traffic that was recorded before it.
-2. **"Only if" links** (gap 6): a risk that needs its driver.
-3. **A plan is all or nothing.** A migration that is 35% done today and
+1. **"Only if" links** (gap 6): a risk that needs its driver.
+2. **A plan is all or nothing.** A migration that is 35% done today and
    finishes in 2029 is entered as one planned control, or as two. Progress
    along the way is not a number the register holds.
+3. **Exposure is taken to build evenly.** Banked exposure assumes the same
+   amount is created each year and that all of it matters for the same time.

@@ -26,6 +26,22 @@ def exceeds(measure: float, limit: float) -> bool:
     return measure > limit + _EPS + 1e-9 * abs(limit)
 
 
+YEAR = timedelta(days=365.25)
+
+
+def covered(control, risk, at: datetime | None):
+    """The control as it stands at a moment: for one that protects only what
+    is created after it, the share of the risk's still-live exposure created
+    since it was in place, taking exposure to be created evenly and to stay
+    live for as long as the risk says it lasts."""
+    lasts = risk.spec.exposure_lasts_years
+    since = control.planned_for or control.in_place_since
+    if not control.from_now_on or lasts is None or at is None or since is None:
+        return control
+    share = min(1.0, max(0.0, (at - since) / (YEAR * lasts)))
+    return control.model_copy(update={"covers": share})
+
+
 class Trials:
     """Trial vectors for every active risk in a register, computed on demand
     and cached by content, so only risks that changed are re-simulated."""
@@ -52,7 +68,9 @@ class Trials:
         risk = self.state.risks[risk_id]
         beliefs = inference.current_beliefs(risk)
         links = risk.spec.drivers
-        controls = self.state.controls_on(risk_id)
+        controls = tuple(
+            covered(c, risk, self.state.as_of) for c in self.state.controls_on(risk_id)
+        )
         key = simulation.cache_key(
             risk_id, beliefs, links, self.state.drivers, self.state.settings, controls
         )
@@ -146,9 +164,6 @@ class Horizon:
     priced: dict[str, dict[int, tuple[float, float]]] = field(default_factory=dict)
 
 
-YEAR = timedelta(days=365.25)
-
-
 def first_full_year(when: datetime, now: datetime) -> int | None:
     """The first horizon year that begins on or after a date: year 1 begins
     now, year 2 in twelve months. None for a date already past."""
@@ -222,7 +237,12 @@ def scope_horizon(
 
     def controls(risk_id: str, year: int) -> tuple:
         due = [c for from_year, c in plans[risk_id] if from_year <= year]
-        return tuple(sorted([*state.controls_on(risk_id), *due], key=lambda c: c.id))
+        # Coverage is taken at the start of each year, the least it is in it.
+        at = state.as_of + (year - 1) * YEAR if state.as_of else None
+        return tuple(
+            covered(c, state.risks[risk_id], at)
+            for c in sorted([*state.controls_on(risk_id), *due], key=lambda c: c.id)
+        )
 
     happened = {r.id: np.zeros(settings.trials, dtype=bool) for r in harms}
     lost = {r.id: np.zeros(settings.trials, dtype=bool) for r, _ in priced}

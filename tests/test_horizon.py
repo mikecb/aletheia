@@ -515,3 +515,143 @@ def test_dates_must_make_sense(company):
                 | control,
             )
         assert e.value.code == "invalid_input" and "planned" in e.value.message
+
+
+# --- exposure already banked ---------------------------------------------------
+
+
+def harvest(company, lasts=6.0):
+    arrival(company, persistent=True)
+    return add_risk(
+        company.service,
+        "pat",
+        company.platform,
+        "Recorded traffic is read",
+        origin="exogenous",
+        arises_from=None,
+        frequency={"low": 0.001, "high": 0.004},
+        magnitude={"low": 1_000_000, "high": 50_000_000},
+        drivers=[{"driver_id": "drv_arrival", "frequency_multiplier": 300}],
+        exposure_lasts_years=lasts,
+    )
+
+
+ENCRYPT = {
+    "name": "Encrypt new traffic",
+    "factor": "frequency",
+    "reduction": {"low": 0.97, "high": 0.999},
+    "reliability": {"low": 0.97, "high": 0.999},
+}
+
+
+def record(company, risk_id, key, **control):
+    s = company.service
+    out = s.record_control(agent("pat"), risk_id, "why", key, control=ENCRYPT | control)
+    s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", f"ok:{key}")
+    return out
+
+
+def read_within(company, risk_id):
+    view = company.service.get_horizon(agent("pat"), company.platform)
+    (risk,) = [r for r in view["priced_risks"] if r["risk_id"] == risk_id]
+    return {int(y): p for y, p in risk["chance_of_a_loss_within"].items()}
+
+
+def test_a_control_that_protects_only_what_comes_after_does_nothing_at_first(company):
+    s = company.service
+    risk_id = harvest(company)
+    before = int(s.get_risk(agent("pat"), risk_id)["eal"])
+    bare = read_within(company, risk_id)
+    out = record(company, risk_id, "now", from_now_on=True)
+    # Everything recorded so far is still readable: no effect today.
+    assert out["control"]["covers_share_of_exposure_now"] < 0.01
+    assert out["effect"]["eal"]["after"] == out["effect"]["eal"]["before"]
+    assert int(s.get_risk(agent("pat"), risk_id)["eal"]) == pytest.approx(before, rel=0.01)
+    # It covers more as the old exposure ages out: a sixth a year over six years.
+    company.store.clock.now += timedelta(days=3 * 365.25)
+    s.tick()
+    risk = s.get_risk(agent("pat"), risk_id)
+    (control,) = risk["controls"]
+    assert control["covers_share_of_exposure_now"] == pytest.approx(0.5, abs=0.01)
+    assert control["expected_share_removed"] == pytest.approx(0.49, abs=0.02)
+    assert risk["exposure_lasts_years"] == 6
+    # The same control without the flag would have removed nearly all of it.
+    company.store.clock.now -= timedelta(days=3 * 365.25)
+    assert bare[10] > 0.3
+
+
+def test_the_horizon_shows_protection_arriving_late(company):
+    risk_id = harvest(company)
+    bare = read_within(company, risk_id)
+    record(company, risk_id, "all", name="Protects everything at once")
+    at_once = read_within(company, risk_id)
+    s = company.service
+    (control,) = s.get_risk(agent("pat"), risk_id)["controls"]
+    gone = s.record_control(
+        agent("pat"), risk_id, "x", "rm", control_id=control["control_id"], remove=True
+    )
+    s.decide_proposal(agent("pat"), gone["proposal_id"], "accept", "ok", "ok:rm")
+    record(company, risk_id, "new", from_now_on=True)
+    banked = read_within(company, risk_id)
+    # The first year is hardly protected at all; later years are, and the ten
+    # year figure sits between no control and one that works on the past too.
+    assert banked[1] == pytest.approx(bare[1], abs=0.002)
+    assert at_once[10] < banked[10] < bare[10]
+    assert banked[10] - at_once[10] > 0.05
+    # A longer shelf life keeps the old exposure readable for longer.
+    change = s.propose_risk_change(
+        agent("pat"), risk_id, "data kept longer", "longer", changes={"exposure_lasts_years": 20}
+    )
+    if change.get("proposal_id"):
+        s.decide_proposal(agent("pat"), change["proposal_id"], "accept", "ok", "ok:longer")
+    assert read_within(company, risk_id)[10] > banked[10]
+
+
+def test_a_control_already_in_place_for_a_while_covers_its_share(company):
+    s = company.service
+    risk_id = harvest(company)
+    since = on(company, days=-int(2 * 365.25))
+    out = record(company, risk_id, "old", from_now_on=True, in_place_since=since)
+    assert out["control"]["in_place_since"] == since
+    assert out["control"]["covers_share_of_exposure_now"] == pytest.approx(1 / 3, abs=0.01)
+    # A plan counts from its date, and covers from then.
+    planned_risk = harvest_again = add_risk(
+        s,
+        "pat",
+        company.platform,
+        "Recorded backups are read",
+        origin="exogenous",
+        arises_from=None,
+        frequency={"low": 0.001, "high": 0.004},
+        magnitude={"low": 1_000_000, "high": 50_000_000},
+        drivers=[{"driver_id": "drv_arrival", "frequency_multiplier": 300}],
+        exposure_lasts_years=6,
+    )
+    bare = read_within(company, planned_risk)
+    record(company, harvest_again, "plan", from_now_on=True, planned_for=on(company, days=300))
+    planned = read_within(company, planned_risk)
+    assert planned[1] == bare[1] and planned[5] < bare[5] and planned[10] < bare[10]
+    assert s.verify()["consistent"]
+
+
+def test_banked_exposure_has_to_make_sense(company):
+    s = company.service
+    risk_id = harvest(company)
+    for bad, word in (
+        ({"from_now_on": True, "included_in_estimate": True}, "comes after"),
+        ({"from_now_on": True, "in_place_since": "2999-01-01"}, "future"),
+        ({"in_place_since": "2020-01-01", "planned_for": "2999-01-01"}, "not in place"),
+        ({"in_place_since": "whenever"}, "date"),
+    ):
+        with pytest.raises(AletheiaError) as e:
+            s.record_control(agent("pat"), risk_id, "x", "bad", control=ENCRYPT | bad)
+        assert word in e.value.message
+    with pytest.raises(AletheiaError) as e:
+        s.record_control(
+            agent("pat"),
+            company.risks["outage"],
+            "x",
+            "bad",
+            control=ENCRYPT | {"from_now_on": True},
+        )
+    assert "exposure_lasts_years" in e.value.message

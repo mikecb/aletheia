@@ -84,6 +84,15 @@ def test_the_quantum_stress_test_shows_what_its_write_up_claims():
     )
     # The deadline comes before the machine probably does.
     assert licence("2_horizon_no_migration")["5"] > 5 * bare[5]
+    # New key exchange protects new traffic only: five years on, most of what
+    # was recorded before it is still readable, so the plan has barely helped.
+    read = {
+        k: out[k]["harvested_traffic_read_within"]
+        for k in ("3_horizon_after_the_resource_estimate", "4_horizon_with_migration_as_planned")
+    }
+    unprotected, on_plan = read.values()
+    assert on_plan["5"] > 0.6 * unprotected["5"]
+    assert on_plan["10"] < 0.7 * unprotected["10"]
     # A plan lowers nothing today.
     assert out["4_twelve_months_with_the_plan"]["integrity"] == news[1]
     assert planned[1] == news[1] and planned[10] < news[10]

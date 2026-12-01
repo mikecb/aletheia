@@ -36,6 +36,8 @@ from .model import (
 
 
 class RegisterState(Model):
+    # When the last entry was recorded: the moment the register describes.
+    as_of: datetime | None = None
     settings: Settings = Settings()
     scopes: dict[str, Scope] = {}
     drivers: dict[str, Driver] = {}
@@ -120,6 +122,7 @@ class RegisterState(Model):
 def apply(state: RegisterState, entry: Entry) -> None:
     """Apply one ledger entry to the register."""
     p = entry.payload
+    state.as_of = entry.recorded_at
     match entry.type:
         case "company_bootstrapped":
             state.settings = Settings(**p["settings"])

@@ -73,6 +73,8 @@ def build():
             frequency={"low": 0.00005, "high": 0.0003},
             magnitude={"low": 5e6, "high": 300e6},
             drivers=only_with,
+            # MINE: what is in the traffic stays worth reading for seven years.
+            exposure_lasts_years=7,
         ),
         # Signatures can be forged: software updates, certificates, firmware.
         "forgery": risk(
@@ -166,7 +168,7 @@ def main():
     horizon("3_horizon_after_the_resource_estimate")
 
     # The defence is a plan with dates. MINE: the ranges and the dates.
-    def plan(owner, risk, key, name, planned_for):
+    def plan(owner, risk, key, name, planned_for, **more):
         return add_control(
             s,
             owner,
@@ -178,13 +180,23 @@ def main():
                 "reduction": {"low": 0.9, "high": 0.99},
                 "reliability": {"low": 0.7, "high": 0.95},
                 "planned_for": planned_for,
-            },
+            }
+            | more,
         )
 
     migration = plan(
         "pat", "forgery", "pq-signatures", "Post-quantum signatures everywhere", "2029-06-30"
     )
-    plan("dee", "harvest", "pq-kex", "Post-quantum key exchange on customer traffic", "2027-12-31")
+    # New key exchange protects new traffic. What was recorded before it stays
+    # readable for as long as it matters.
+    plan(
+        "dee",
+        "harvest",
+        "pq-kex",
+        "Post-quantum key exchange on customer traffic",
+        "2027-12-31",
+        from_now_on=True,
+    )
     # Planned with a quarter in hand before the deadline.
     plan("pat", "deadline", "retire", "Old algorithms retired", "2029-09-30")
     out["4_twelve_months_with_the_plan"] = s.get_scope(agent("ceo"), root)["intangible"]
