@@ -423,7 +423,8 @@ def build_server(
         control that lowers the risk), planned_for? (a date, for a control
         that is planned and not yet in place: it lowers nothing today and the
         longer horizon counts it from that date; change it to null when it is
-        in place), from_now_on? (true for a control that protects only what is
+        in place), progress? (for a planned control, the share already done,
+        between 0 and 1: that part counts today), from_now_on? (true for a control that protects only what is
         created after it, on a risk with exposure_lasts_years: it covers
         nothing at first and more as older exposure ages out), in_place_since?
         (a past date, if it has been in place a while), description?}. With

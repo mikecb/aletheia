@@ -220,6 +220,11 @@ class Control(Model):
     # the first full year after its date, and stops counting it once that
     # date has passed without the control being recorded as in place.
     planned_for: datetime | None = None
+    # How much of a planned control is already in place, as a share, and when
+    # that was recorded. The part that is done counts today; the rest counts
+    # when the plan is due.
+    progress: float = Field(default=0.0, ge=0.0, le=1.0)
+    progress_at: datetime | None = None
     # For a control that protects only what is created after it is in place:
     # encrypting new traffic does nothing for traffic already recorded. Its
     # effect then grows as the older, unprotected exposure ages out, over the
@@ -230,7 +235,7 @@ class Control(Model):
     # simulated. Worked out for each simulation; never stored as anything else.
     covers: float = 1.0
 
-    _planned_utc = field_validator("planned_for", "in_place_since")(_in_utc)
+    _planned_utc = field_validator("planned_for", "in_place_since", "progress_at")(_in_utc)
 
 
 class DriverLink(Model):

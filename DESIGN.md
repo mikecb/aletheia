@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.19 · 2026-12-01
+Status: draft v0.20 · 2026-12-01
 
 ## 1. Summary
 
@@ -320,8 +320,10 @@ then; for money, the loss in each of those years and in total.
   measures when the date comes, which the engine records. A control can be
   planned for a date: it lowers nothing today, the horizon counts it from the
   first full year after its date, and its owner records it as in place when it
-  is. A plan whose date has passed without that is overdue: the horizon stops
-  counting it and says so. Both are placed so as not to flatter, the risk at
+  is. A plan can be recorded as part done: that share lowers the risk today,
+  in the 12-month measures too, and the rest counts when the plan is due. A
+  plan whose date has passed without being recorded as in place is overdue:
+  what was done still counts, the rest does not, and the horizon says so. Both are placed so as not to flatter, the risk at
   the earlier edge of its year and the control at the later.
 - **Banked exposure.** For some risks the thing at risk is created before the
   event and stays exposed for years: traffic recorded now and read later. Such

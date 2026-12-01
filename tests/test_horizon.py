@@ -655,3 +655,98 @@ def test_banked_exposure_has_to_make_sense(company):
             control=ENCRYPT | {"from_now_on": True},
         )
     assert "exposure_lasts_years" in e.value.message
+
+
+# --- progress on a plan -----------------------------------------------------------
+
+
+def test_the_part_of_a_plan_that_is_done_counts_today(company):
+    s = company.service
+    arrival(company, persistent=True)
+    risk_id = unsafe(company)
+    year = lambda: s.get_scope(agent("pat"), company.platform)["intangible"]["life_and_safety"]  # noqa: E731
+    before = year()
+    planned(company, risk_id, on(company, days=int(2.5 * 365)))
+    assert year() == before
+    (control,) = s.get_risk(agent("pat"), risk_id)["controls"]
+    assert control["progress"] == 0
+    full = within(s.get_horizon(agent("pat"), company.platform))
+
+    out = s.record_control(
+        agent("pat"),
+        risk_id,
+        "inventory: 40% of systems moved",
+        "p40",
+        control_id=control["control_id"],
+        control={"progress": 0.4},
+    )
+    # Reporting progress lowers exposure, so the owner decides it.
+    assert out["outcome"] == "proposed" and out["control"]["progress"] == 0.4
+    s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "ok:p40")
+    part = year()
+    assert part < before
+    view = s.get_horizon(agent("pat"), company.platform)
+    after = within(view)
+    # Year one is today's position; the plan still completes when it is due.
+    assert after[1] == part and after[5] < full[5]
+    assert after[10] == pytest.approx(full[10] - (full[5] - after[5]), abs=0.03)
+    assert view["dated_changes"][0]["progress"] == 0.4
+
+    # More done, less exposure; none of it is undone when the date passes.
+    more = s.record_control(
+        agent("pat"),
+        risk_id,
+        "80% moved",
+        "p80",
+        control_id=control["control_id"],
+        control={"progress": 0.8},
+    )
+    s.decide_proposal(agent("pat"), more["proposal_id"], "accept", "ok", "ok:p80")
+    assert year() < part
+    company.store.clock.now += timedelta(days=3 * 365)
+    late = s.get_horizon(agent("pat"), company.platform)
+    assert late["dated_changes"][0]["overdue"] is True
+    # Overdue: the 80% still counts in every year, the rest never arrives.
+    stuck = within(late)
+    assert stuck[1] < before and stuck[10] > within(view)[10] - 0.2
+
+    # In place: the whole control counts, and progress has nothing left to say.
+    done = s.record_control(
+        agent("pat"),
+        risk_id,
+        "finished",
+        "done",
+        control_id=control["control_id"],
+        control={"planned_for": None},
+    )
+    s.decide_proposal(agent("pat"), done["proposal_id"], "accept", "ok", "ok:done")
+    (control,) = s.get_risk(agent("pat"), risk_id)["controls"]
+    assert control["progress"] is None and control["planned_for"] is None
+    assert s.verify()["consistent"]
+
+
+def test_progress_is_a_share_of_a_plan(company):
+    s = company.service
+    base = {
+        "name": "c",
+        "factor": "frequency",
+        "reduction": {"low": 0.4, "high": 0.6},
+    }
+    for bad, word in (
+        ({"progress": 0.5}, "planned control"),
+        ({"progress": 1.5, "planned_for": "2999-01-01"}, "between 0 and 1"),
+        ({"progress": "half", "planned_for": "2999-01-01"}, "between 0 and 1"),
+    ):
+        with pytest.raises(AletheiaError) as e:
+            s.record_control(agent("pat"), company.risks["outage"], "x", "bad", control=base | bad)
+        assert word in e.value.message
+    # A plan can be recorded as part done from the start, and it lowers money too.
+    eal = int(s.get_scope(agent("pat"), company.platform)["eal"])
+    out = s.record_control(
+        agent("pat"),
+        company.risks["outage"],
+        "second region half built",
+        "half",
+        control=base | {"progress": 0.5, "planned_for": on(company, days=500)},
+    )
+    assert int(out["effect"]["eal"]["after"]) < eal

@@ -1,5 +1,7 @@
 """The worked examples run, and still show what their write-ups say."""
 
+import pytest
+
 from examples import ai_risk
 
 
@@ -65,10 +67,12 @@ def test_the_quantum_stress_test_shows_what_its_write_up_claims():
     assert int(out["4_horizon_with_migration_as_planned"]["tail_loss_in_year"]["10"]) < int(
         step["tail_loss_in_year"]["10"]
     )
-    # Migration helps; finding it a third done takes much of that back; and
-    # the scan moves the long-run figure more than the news does.
-    assert planned[10] < scanned[10] < bare[10]
-    assert scanned[10] - planned[10] > news[10] - bare[10] > 0
+    # Migration helps, and the part an inventory scan finds already done helps
+    # now, in the 12-month figure, where the plan alone changed nothing.
+    assert planned[10] < bare[10]
+    assert scanned[1] < planned[1] and scanned[5] < planned[5]
+    assert out["5_twelve_months_after_the_inventory_scan"]["integrity"] == scanned[1]
+    assert scanned[10] == pytest.approx(planned[10], abs=0.03)
 
     # The deadline is a date: nothing before it, and the plan to retire the old
     # algorithms is what removes most of it.

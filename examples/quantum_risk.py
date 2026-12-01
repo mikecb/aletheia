@@ -203,17 +203,18 @@ def main():
     out["4_twelve_months_with_the_plan"] = s.get_scope(agent("ceo"), root)["intangible"]
     horizon("4_horizon_with_migration_as_planned")
 
-    # An inventory scan shows the signing migration is a third done, which
-    # says something about how reliably the plan will land. MINE: the scan.
-    s.record_control(
+    # An inventory scan finds 14 of 40 signing keys already migrated: the plan
+    # is 35% done, and that part counts today. MINE: the scan.
+    got = s.record_control(
         agent("pat"),
         risks["forgery"],
-        "Inventory scan of signing keys",
+        "Inventory scan: 14 of 40 signing keys migrated",
         "scan",
         control_id=migration,
-        tests={"tests": 40, "failures": 26},
-        source={"ref": "inventory-2026-11"},
+        control={"progress": 0.35},
     )
+    s.decide_proposal(agent("pat"), got["proposal_id"], "accept", "ok", "scan-ok")
+    out["5_twelve_months_after_the_inventory_scan"] = s.get_scope(agent("ceo"), root)["intangible"]
     horizon("5_horizon_after_the_inventory_scan")
 
     out["dated_changes"] = [

@@ -175,8 +175,8 @@ agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
 {% for y in horizon.years %}<td class="n muted">{{ c.limit_allows_within[y|string]|pct }}</td>{% endfor %}</tr>{% endif %}
 {% endfor %}</table></div>{% endif %}
 {% if horizon.dated_changes %}<p class="muted">Dated changes counted in these figures:
-{% for d in horizon.dated_changes %}{{ d.title }}, {{ "starts" if d.what == "risk starts" else "planned for" }} {{ d.on }}{% if d.overdue %}
- <span class="state breached">(overdue, so not counted)</span>{% else %} (from year {{ d.counted_from_year }}){% endif %}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
+{% for d in horizon.dated_changes %}{{ d.title }}, {{ "starts" if d.what == "risk starts" else "planned for" }} {{ d.on }}{% if d.progress %}, {{ "%.0f"|format(d.progress * 100) }}% done{% endif %}{% if d.overdue %}
+ <span class="state breached">(overdue, so only what is done is counted)</span>{% else %} (from year {{ d.counted_from_year }}){% endif %}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
 {% if horizon.drivers %}<p class="muted">Conditions these depend on, and the chance each is present in that year:
 {% for d in horizon.drivers %}{{ d.name }}{% if d.persistent %} (stays once present){% endif %}
  {{ d.present_in_year["1"]|pct }}, {{ d.present_in_year["5"]|pct }}, {{ d.present_in_year["10"]|pct }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}

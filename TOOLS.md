@@ -1,6 +1,6 @@
 # Aletheia — Tool Interface
 
-Status: draft v0.15 · 2026-12-01 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.16 · 2026-12-01 · companion to [DESIGN.md](DESIGN.md) and
 [STACK.md](STACK.md)
 
 The tool interface is how every agent, a person's or the platform's, works with
@@ -114,7 +114,7 @@ most material item comes first.
 | `propose_risk_change` | Write | A change to a risk that is not to its estimate: title, description, reference class, what it arises from, drivers, apportionment, or retirement. Always a proposal. |
 | `submit_evidence` | Write | Evidence bearing on one or more factors of a risk. Observed evidence is applied; judged evidence follows the autonomy tiers. See 3.1. |
 | `report_loss_event` | Write | A loss or near miss, with date, cost if known, and the risk it belongs to (or none). Held as `pending_confirmation` until a person confirms it, unless a person reported it. |
-| `record_control` | Write | Record a control on a risk (the factor it acts on, the share it removes when working, how reliably it works), change or remove one, or record tests of one. A control with `planned_for` is a plan: it lowers nothing until it is changed to `planned_for: null`, and the longer horizon counts it from its date. A control with `from_now_on` protects only what is created after it is in place, so it covers nothing at first and more as older exposure ages out. Test results apply at once; anything else goes to the risk's owner. |
+| `record_control` | Write | Record a control on a risk (the factor it acts on, the share it removes when working, how reliably it works), change or remove one, or record tests of one. A control with `planned_for` is a plan: the longer horizon counts it from its date, and until it is changed to `planned_for: null` it lowers the risk today only by its recorded `progress` (the share done). A control with `from_now_on` protects only what is created after it is in place, so it covers nothing at first and more as older exposure ages out. Test results apply at once; anything else goes to the risk's owner. |
 | `challenge_estimate` | Write | A reasoned objection to a risk's starting ranges (with better ones) or to a judgement on it (by evidence id). Opens a proposal for the owner. The evidence recorded since still counts on restated ranges. Cannot be used against observed evidence. |
 
 ### 2.4 Owner decisions

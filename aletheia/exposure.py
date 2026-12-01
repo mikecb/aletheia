@@ -29,17 +29,40 @@ def exceeds(measure: float, limit: float) -> bool:
 YEAR = timedelta(days=365.25)
 
 
-def covered(control, risk, at: datetime | None):
-    """The control as it stands at a moment: for one that protects only what
-    is created after it, the share of the risk's still-live exposure created
-    since it was in place, taking exposure to be created evenly and to stay
-    live for as long as the risk says it lasts."""
+def covered(control, risk, at: datetime | None, complete: bool = False):
+    """The control as it stands at a moment: the share of the risk's exposure
+    it covers then.
+
+    A control that protects only what is created after it covers the share of
+    the still-live exposure created since, taking exposure to be created
+    evenly and to stay live for as long as the risk says it lasts. A planned
+    control covers the part recorded as done, and the rest once the plan is
+    `complete`."""
     lasts = risk.spec.exposure_lasts_years
-    since = control.planned_for or control.in_place_since
-    if not control.from_now_on or lasts is None or at is None or since is None:
-        return control
-    share = min(1.0, max(0.0, (at - since) / (YEAR * lasts)))
-    return control.model_copy(update={"covers": share})
+
+    def banked(since: datetime | None) -> float:
+        if not control.from_now_on or lasts is None or at is None or since is None:
+            return 1.0
+        return min(1.0, max(0.0, (at - since) / (YEAR * lasts)))
+
+    if control.planned_for is None:
+        share = banked(control.in_place_since)
+    else:
+        share = control.progress * banked(control.progress_at)
+        if complete:
+            share += (1 - control.progress) * banked(control.planned_for)
+    return control if share == control.covers else control.model_copy(update={"covers": share})
+
+
+def working_controls(state: RegisterState, risk) -> tuple:
+    """What lowers a risk today: the controls in place, and the part of each
+    planned control that is recorded as done."""
+    at = state.as_of
+    done = [c for c in state.controls_on(risk.id, planned=True) if c.progress > 0]
+    return tuple(
+        covered(c, risk, at)
+        for c in sorted([*state.controls_on(risk.id), *done], key=lambda c: c.id)
+    )
 
 
 class Trials:
@@ -68,9 +91,7 @@ class Trials:
         risk = self.state.risks[risk_id]
         beliefs = inference.current_beliefs(risk)
         links = risk.spec.drivers
-        controls = tuple(
-            covered(c, risk, self.state.as_of) for c in self.state.controls_on(risk_id)
-        )
+        controls = working_controls(self.state, risk)
         key = simulation.cache_key(
             risk_id, beliefs, links, self.state.drivers, self.state.settings, controls
         )
@@ -226,23 +247,23 @@ def scope_horizon(
         r.id: 1 if r.live else (year_containing(r.spec.starts_on, now) if now else 2)
         for r in everything
     }
+    # The year each plan is taken as complete from; None if it is overdue.
     plans = {
         r.id: [
-            (first_full_year(c.planned_for, now), c)
+            (first_full_year(c.planned_for, now) if now else None, c)
             for c in state.controls_on(r.id, planned=True)
-            if now is not None and first_full_year(c.planned_for, now) is not None
         ]
         for r in everything
     }
 
     def controls(risk_id: str, year: int) -> tuple:
-        due = [c for from_year, c in plans[risk_id] if from_year <= year]
+        risk = state.risks[risk_id]
         # Coverage is taken at the start of each year, the least it is in it.
         at = state.as_of + (year - 1) * YEAR if state.as_of else None
-        return tuple(
-            covered(c, state.risks[risk_id], at)
-            for c in sorted([*state.controls_on(risk_id), *due], key=lambda c: c.id)
-        )
+        found = [covered(c, risk, at) for c in state.controls_on(risk_id)]
+        for from_year, c in plans[risk_id]:
+            found.append(covered(c, risk, at, from_year is not None and from_year <= year))
+        return tuple(sorted((c for c in found if c.covers > 0), key=lambda c: c.id))
 
     happened = {r.id: np.zeros(settings.trials, dtype=bool) for r in harms}
     lost = {r.id: np.zeros(settings.trials, dtype=bool) for r, _ in priced}

@@ -54,7 +54,7 @@ ten. The company, its risks, their rates and the inventory scan are invented.
 | The migration breaks something | An ordinary priced risk |
 | Migrating to post-quantum algorithms | Planned controls with dates: key exchange by end 2027 (protecting new traffic only), signatures by mid 2029, old algorithms retired by September 2029 |
 | The Google estimate | Judged evidence on the driver |
-| An inventory scan: 14 of 40 signing keys migrated | Tests of the control |
+| An inventory scan: 14 of 40 signing keys migrated | Progress on the plan: 35% done |
 
 ## What the engine said
 
@@ -70,10 +70,10 @@ runs.
 
 | Forged signatures (integrity) | 12 months | 5 years | 10 years |
 |---|---|---|---|
-| No migration | 0.2% | 6% | 28% |
-| After the Google estimate | 0.3% | 6% | 31% |
-| Migration as planned | 0.3% | 4% | 12% |
-| After the inventory scan | 0.3% | 5% | 22% |
+| No migration | 0.17% | 6% | 28% |
+| After the Google estimate | 0.18% | 6% | 31% |
+| Migration as planned | 0.18% | 3.4% | 12% |
+| After the inventory scan finds it 35% done | 0.14% | 3.0% | 12% |
 
 | Money | This year | Year 5 | Year 10 |
 |---|---|---|---|
@@ -109,9 +109,10 @@ A CRQC exists in 0.5% of simulated first years, 9% of fifth years and about
   fraction of a percent, and about $1M of expected loss, more than half of it
   the migration's own outages. In year ten, unmigrated, the tail is about
   twenty times larger and forged signatures are better than one in four.
-- **A scan moved the long-run number more than the headline news did.** A
-  twenty-fold cut in the cost of the attack moved the ten-year figure by about
-  three points. Finding the signing migration a third done moved it by ten.
+- **Progress counts when it is recorded, and only as far as it goes.** The
+  scan finding 14 of 40 signing keys migrated lowers this year's figure by
+  about a fifth, where the plan alone changed nothing. The ten-year figure
+  does not move, because the plan was already taken to complete in 2029.
 
 ## Where it fits
 
@@ -119,8 +120,8 @@ A CRQC exists in 0.5% of simulated first years, 9% of fifth years and about
    every quantum risk, that stays once it arrives.
 2. **Evidence on the driver reaches every risk at once.** The Google result
    was entered once.
-3. **The defence is a belief that tests update.** An inventory scan is a test
-   of a migration, and the estimate moved without anyone restating the risk.
+3. **The defence is a belief that tests update**, and a plan whose progress
+   can be recorded as it is made.
 4. **Inside the limit this year, outside it over time** is exactly what the
    horizon's comparison with the limit is for.
 
@@ -177,6 +178,11 @@ A CRQC exists in 0.5% of simulated first years, 9% of fifth years and about
    read in 10% to 60% of years"). Quiet time is not counted as evidence for
    such a risk, since it is quiet whenever the driver is absent.
 
+6. **Progress on a plan.** A planned control can be recorded as part done.
+   That share counts today, in the 12-month measures; the rest counts when
+   the plan is due. If the date passes, what was done still counts and the
+   rest does not.
+
 Entering the curve also exposed a fault: fitting a belief to a very small
 probability range (0.1% to 1%) silently produced a belief centred near zero.
 The fit now works on the log-odds scale and is tested down to ranges of a few
@@ -184,8 +190,8 @@ in a hundred thousand.
 
 ## What is still open
 
-1. **A plan is all or nothing.** A migration that is 35% done today and
-   finishes in 2029 is entered as one planned control, or as two. Progress
-   along the way is not a number the register holds.
-2. **Exposure is taken to build evenly.** Banked exposure assumes the same
+1. **Exposure is taken to build evenly.** Banked exposure assumes the same
    amount is created each year and that all of it matters for the same time.
+2. **Progress is a share, not a path.** The horizon does not assume a plan
+   advances between now and its date; it credits what is recorded and then
+   the whole. A plan that will deliver steadily is understated in between.
