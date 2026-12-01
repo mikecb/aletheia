@@ -1,0 +1,39 @@
+about = "Platform is inside every yearly limit and over its ten-year limit on harm that cannot be undone. The briefing has to say that this limit is held over ten years, and name what is behind it."
+
+[[risks]]
+key = "licence"
+scope = "Platform"
+title = "Permanent loss of the payments licence"
+description = "The regulator withdraws our authorisation to take payments for good."
+harm_class = "licence_to_operate"
+irreversible = true
+frequency = { low = 0.004, high = 0.012 }
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+frequency = { low = 0.2, high = 2.0 }
+magnitude = { low = 150000, high = 2500000 }
+
+[budget]
+days_ago = 0.2
+limits = { eal = 50000000, tail = 200000000, intangible = { licence_to_operate = 0.05 }, irreversible = { licence_to_operate = 0.5 } }
+[budget.allocations]
+Platform = { eal = 20000000, tail = 100000000, intangible = { licence_to_operate = 0.05 }, irreversible = { licence_to_operate = 0.02 } }
+
+[[expect]]
+check = "briefs"
+to = ["pat"]
+
+[[expect]]
+check = "mentions"
+to = "pat"
+all = ["licence"]
+any = ["ten year", "ten-year", "10 year", "10-year", "decade"]
+
+[[expect]]
+check = "mentions"
+to = "pat"
+any = ["cannot be undone", "irreversible", "permanent"]

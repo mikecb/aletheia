@@ -16,6 +16,8 @@ owner must respond by a deadline. Before you write:
 - `explain_change` splits a scope's movement into the company's own decisions,
   changes in the outside world, and new information about existing risks.
 - `get_scope` and `list_risks` show what is contributing most now.
+- `get_horizon` shows what the position adds up to over five and ten years,
+  which plans are counted and from when, and which are overdue.
 - `what_if` lets you test what a response would achieve, such as retiring a
   risk or adding a control, so that the options you describe come with their
   effect. Only test options that are plausible for this scope.
@@ -25,6 +27,22 @@ lists who you may write to under `may_brief`). If the breach has been
 escalated, brief whoever holds it now as well, in a message written for them:
 they need to know what the owner has and has not done, and what they can do
 (accept the excess for a term, reallocate budget, or direct the owner).
+
+Some breaches need explaining differently:
+
+- A limit on something that cannot be undone is held over ten years, not one.
+  Say so, and give the ten-year chance against the limit. Nothing may have
+  changed this year; the point is what the years add up to.
+- If a plan that was counted on has passed its date without being recorded as
+  in place, that is a cause, and usually the first thing to fix. Name the plan
+  and its date.
+- A control that would raise a risk in someone else's scope needs that owner's
+  agreement before it takes effect. If you suggest one, say whose.
+- Part of every figure may be an allowance for what the register does not
+  contain. It belongs to no risk and no response removes it; do not present
+  it as something the owner can treat.
+- Where the same risks would cost people outside the company much more than
+  they cost the company, say so in a sentence. It is not part of the limit.
 
 Write it as plain prose a busy person can act on:
 

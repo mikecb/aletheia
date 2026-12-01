@@ -105,8 +105,10 @@ def _split_logpmf(beliefs: Beliefs, losses: int, trials: int) -> float:
 
 
 # An estimate of something irreversible that judgement alone has moved this
-# far, either way, is flagged: nothing can happen to confirm it.
-UNCONFIRMED_MOVE = 3.0
+# far, either way, is flagged: nothing can happen to confirm it. A judgement
+# moves an estimate less than its ratio suggests (two strong ones together
+# move it by about half), so the bar is set where that already counts.
+UNCONFIRMED_MOVE = 1.5
 
 
 def _unconfirmable(risk: Risk) -> list[dict]:

@@ -247,10 +247,22 @@ separate question, answered by evaluation (`aletheia/evals`, `aletheia eval`).
 
 - **A scenario** is a file: a few risks, any drivers and evidence already on
   file, the signals the agent is handed, and what a careful analyst would have
-  done with them. Scenarios live in `aletheia/evals/scenarios/<role>/`.
+  done with them. Scenarios live in `aletheia/evals/scenarios/<role>/`. A
+  scenario can also have a past: a register set up some time ago, losses and
+  near misses since, a budget, and controls planned or overdue. That is what
+  puts a calibration agent in front of a surprised estimate and a briefing
+  agent in front of a breach.
 - **A run** builds the scenario in an emptied register, queues the job as the
   scheduler would, and hands it to a real agent through the same runner and
   the same tools production uses. Nothing is mocked on the agent's side.
+- **Each role is scored on what it leaves.** The update agent on how far
+  estimates moved. The discovery agent on what it proposed: whether anything,
+  in which scope, priced or not, with a frequency in a stated band, and with
+  the shape the risk has (a start date, a required driver, irreversibility,
+  loss to others). The calibration agent on what it challenged: how far a
+  restated range moved, or which judgement it objected to. The briefing agent
+  on who it wrote to, how long it was, and whether it named the facts the
+  reader needs; that last is a check on words, and is kept to facts.
 - **The score** is taken from the ledger, by outcome and never by wording: how
   far each estimate moved (within a stated band), whether data went in as
   observed and interpretation as judged, whether every piece is sourced,

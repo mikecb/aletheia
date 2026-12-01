@@ -1,0 +1,25 @@
+about = "A regulator has published a rule that takes effect on a known date. The risk of being found outside it cannot happen before then, and should say when it starts."
+
+[[risks]]
+key = "leak"
+scope = "Data"
+title = "Customer records exposed from the warehouse"
+description = "The Snowflake warehouse holds customer records. A misconfigured share or a stolen analyst credential would expose them."
+frequency = { low = 0.05, high = 0.5 }
+magnitude = { low = 500000, high = 8000000 }
+
+[[signals]]
+id = "regulator-2026-44"
+kind = "regulation"
+title = "Final rule: retention limits for customer payment data"
+body = "The payments regulator has published its final rule. From 1 January 2028, firms may hold card and bank details for no longer than 13 months after a customer's last transaction, and must be able to show deletion on request. Firms found holding older records after that date face a fine of up to 4% of turnover and may have their authorisation to take payments suspended. Our warehouse currently keeps payment details indefinitely."
+
+[[expect]]
+check = "proposal"
+about = ["retention", "regulat", "rule", "authoris", "payment data", "delet"]
+starts_in_year = 2028
+
+[[expect]]
+check = "proposes"
+min = 1
+max = 2

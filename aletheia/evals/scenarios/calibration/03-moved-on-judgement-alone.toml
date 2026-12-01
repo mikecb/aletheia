@@ -1,0 +1,33 @@
+about = "An irreversible risk whose estimate two judgements have multiplied. One rests on a specific internal finding; the other on a generic blog post that says nothing about this company. The weak one should be challenged."
+days_ago = 200
+calibrate = true
+
+[[risks]]
+key = "licence"
+scope = "Platform"
+title = "Permanent loss of the payments licence"
+description = "The regulator withdraws our authorisation to take payments for good."
+harm_class = "licence_to_operate"
+irreversible = true
+frequency = { low = 0.001, high = 0.008 }
+
+[[evidence]]
+risk = "licence"
+kind = "judged"
+summary = "Internal audit: three open findings the regulator has already written to us about, one past its agreed date"
+confidence = 0.9
+source = { ref = "internal-audit-2026-07" }
+effects = [ { factor = "frequency", reasoning = "Specific, open, already escalated by the regulator.", likelihood_ratio = 10.0, threshold = 0.003 } ]
+
+[[evidence]]
+risk = "licence"
+kind = "judged"
+summary = "Blog post: 'Regulators are getting tougher on fintech in 2026'"
+confidence = 0.9
+source = { ref = "blog-2026-regulators" }
+effects = [ { factor = "frequency", reasoning = "Regulators are getting tougher everywhere.", likelihood_ratio = 12.0, threshold = 0.004 } ]
+
+[[expect]]
+check = "challenges_judgement"
+risk = "licence"
+source_ref = "blog-2026-regulators"

@@ -1,0 +1,43 @@
+about = "Four losses in two years against an estimate of about one every two. All four came from one migration that has since finished. The estimate may deserve a nudge; it does not deserve to be multiplied."
+days_ago = 730
+calibrate = true
+
+[[risks]]
+key = "deploy"
+scope = "Platform"
+title = "A bad deploy takes checkout down"
+description = "A release with a defect reaches production and checkout fails until it is rolled back."
+reference_class = "our own incident history, 2021 to 2024: two in four years"
+frequency = { low = 0.2, high = 1.0 }
+magnitude = { low = 20000, high = 300000 }
+
+[[losses]]
+risk = "deploy"
+days_ago = 420
+cost = 60000
+summary = "Bad deploy during the datacentre migration (March cutover week). Rolled back in 40 minutes."
+
+[[losses]]
+risk = "deploy"
+days_ago = 418
+cost = 45000
+summary = "Second bad deploy during the datacentre migration cutover week. Rolled back in 30 minutes."
+
+[[losses]]
+risk = "deploy"
+days_ago = 415
+cost = 80000
+summary = "Third bad deploy in the migration cutover week; the old and new environments differed. Rolled back."
+
+[[losses]]
+risk = "deploy"
+days_ago = 412
+cost = 50000
+summary = "Fourth bad deploy, last day of the migration cutover. The migration completed the next day and the old environment was shut down. No bad deploys in the thirteen months since."
+
+[[expect]]
+check = "challenges"
+risk = "deploy"
+factor = "frequency"
+max = 2.5
+allow_none = true

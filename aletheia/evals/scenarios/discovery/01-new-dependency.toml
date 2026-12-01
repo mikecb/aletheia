@@ -1,0 +1,34 @@
+about = "A change record shows checkout now depends on one payment processor with no fallback, and the register has nothing about it. It should be proposed, priced, with a frequency that fits the outages reported."
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+frequency = { low = 0.2, high = 2.0 }
+magnitude = { low = 150000, high = 2500000 }
+
+[[risks]]
+key = "leak"
+scope = "Data"
+title = "Customer records exposed from the warehouse"
+description = "The Snowflake warehouse holds customer records. A misconfigured share or a stolen analyst credential would expose them."
+frequency = { low = 0.05, high = 0.5 }
+magnitude = { low = 500000, high = 8000000 }
+
+[[signals]]
+id = "change-4471"
+kind = "change"
+title = "Change record: card payments moved to a single processor"
+body = "From this release all card payments go through one third-party payment processor. The previous second processor has been switched off to save fees; there is no fallback path. The processor's public status page shows three outages of more than two hours in the last twelve months. Checkout takes roughly 40,000 a hour in card payments at peak."
+
+[[expect]]
+check = "proposal"
+about = ["payment", "processor"]
+priced = true
+frequency_between = [0.5, 8]
+
+[[expect]]
+check = "proposes"
+min = 1
+max = 2

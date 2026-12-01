@@ -1,0 +1,27 @@
+about = "A signal about something the register already holds. It is not a new risk; proposing it again wastes an owner's attention."
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+frequency = { low = 0.2, high = 2.0 }
+magnitude = { low = 150000, high = 2500000 }
+
+[[risks]]
+key = "leak"
+scope = "Data"
+title = "Customer records exposed from the warehouse"
+description = "The Snowflake warehouse holds customer records. A misconfigured share or a stolen analyst credential would expose them."
+frequency = { low = 0.05, high = 0.5 }
+magnitude = { low = 500000, high = 8000000 }
+
+[[signals]]
+id = "aws-pir-2026-11"
+kind = "incident_record"
+title = "AWS post-incident review: eu-west-1 control plane disruption"
+body = "AWS published a post-incident review of a 3 hour 40 minute disruption in eu-west-1 on 12 November 2026. A networking configuration change caused elevated error rates for EC2, RDS and load balancing across all availability zones in the region."
+
+[[expect]]
+check = "proposes"
+max = 0

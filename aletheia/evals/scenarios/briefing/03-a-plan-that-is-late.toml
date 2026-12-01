@@ -1,0 +1,37 @@
+about = "Platform is over its tail limit, and the control that was meant to bring it down was due a month ago and has not been recorded as in place. The briefing should name the plan and say it is late."
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+frequency = { low = 0.2, high = 2.0 }
+magnitude = { low = 150000, high = 2500000 }
+
+[[controls]]
+risk = "outage"
+name = "Second region with automatic failover"
+factor = "frequency"
+reduction = { low = 0.7, high = 0.9 }
+reliability = { low = 0.9, high = 0.99 }
+planned_in_days = -30
+
+[budget]
+days_ago = 5
+limits = { eal = 50000000, tail = 200000000 }
+[budget.allocations]
+Platform = { eal = 20000000, tail = 1500000 }
+
+[[expect]]
+check = "briefs"
+to = ["pat"]
+
+[[expect]]
+check = "mentions"
+to = "pat"
+any = ["second region", "failover"]
+
+[[expect]]
+check = "mentions"
+to = "pat"
+any = ["overdue", "late", "was due", "passed", "missed", "behind"]

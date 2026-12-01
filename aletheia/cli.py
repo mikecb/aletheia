@@ -146,7 +146,9 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--limit", type=int)
     p.add_argument("--model")
     p = sub.add_parser("eval", help="run an agent against scenarios with known answers")
-    p.add_argument("--role", default="update", choices=["update"])
+    p.add_argument(
+        "--role", default="update", choices=["update", "discovery", "calibration", "briefing"]
+    )
     p.add_argument("--scenario", action="append", default=[], help="by name; may be repeated")
     p.add_argument("--list", action="store_true", help="show the scenarios and stop")
     p.add_argument("--repeat", type=int, default=1, help="runs of each scenario")

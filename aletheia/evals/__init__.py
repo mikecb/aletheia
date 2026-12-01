@@ -17,6 +17,7 @@ from __future__ import annotations
 import dataclasses
 import tomllib
 from dataclasses import dataclass, field
+from datetime import timedelta
 from importlib import resources
 from typing import Any
 
@@ -43,6 +44,17 @@ class Scenario:
     evidence: list[dict] = field(default_factory=list)
     signals: list[dict] = field(default_factory=list)
     expect: list[dict] = field(default_factory=list)
+    # How long ago the register was set up, so that there is a past to have
+    # had losses in, and plans that have fallen due.
+    days_ago: float = 0
+    # Confirmed losses and near misses since: {risk, kind, cost, days_ago, summary}.
+    losses: list[dict] = field(default_factory=list)
+    # Controls: {risk, name, reduction, reliability, planned_in_days, progress, ...}.
+    controls: list[dict] = field(default_factory=list)
+    # A budget: {limits, allocations: {scope name: limits}, days_ago}.
+    budget: dict = field(default_factory=dict)
+    # Whether to score estimates against outcomes, which queues calibration work.
+    calibrate: bool = False
 
 
 def load_scenarios(role: str | None = None, names: list[str] | None = None) -> list[Scenario]:
@@ -83,10 +95,18 @@ class World:
     risks: dict[str, str]
     job_id: str
     before: RegisterState
+    me: str = ""
 
 
 def build(scenario: Scenario, service: Service) -> World:
     s = service
+    clock = s.store.clock
+
+    def back(days: float) -> None:
+        """Do what follows as if it were that many days ago."""
+        s.store.clock = (lambda: clock() - timedelta(days=days)) if days else clock
+
+    back(scenario.days_ago)
     root = s.bootstrap(_person("ceo"), "Acme", "ceo", {"trials": 2000})["scope_id"]
     s.grant_role(_person("ceo"), RISK_FUNCTION, "risk_function")
     scopes = {"Acme": root}
@@ -131,6 +151,45 @@ def build(scenario: Scenario, service: Service) -> World:
         )
         if out.get("proposal_id"):
             s.decide_proposal(owner, out["proposal_id"], "accept", "eval", f"evidence-ok:{i}")
+    for i, c in enumerate(scenario.controls):
+        risk = s.store.read().risks[risks[c["risk"]]]
+        owner = _agent(s.store.read().scopes[risk.scope_id].owner)
+        control = {k: v for k, v in c.items() if k not in ("risk", "planned_in_days")}
+        if "planned_in_days" in c:
+            # Counted from today, so a negative number is a plan now overdue.
+            control["planned_for"] = (clock() + timedelta(days=c["planned_in_days"])).isoformat()
+        out = s.record_control(owner, risk.id, "eval", f"control:{i}", control=control)
+        s.decide_proposal(owner, out["proposal_id"], "accept", "eval", f"control-ok:{i}")
+    if scenario.budget:
+        back(min(scenario.budget.get("days_ago", 5), scenario.days_ago or 5))
+        draft = s.draft_budget_allocation(
+            _agent("ceo"),
+            root,
+            "eval",
+            "budget",
+            limits=scenario.budget["limits"],
+            allocations={
+                scopes[name]: limits
+                for name, limits in (scenario.budget.get("allocations") or {}).items()
+            }
+            or None,
+        )
+        s.commit_draft(_person("ceo"), draft["draft_id"])
+    back(0)
+    for i, e in enumerate(scenario.losses):
+        risk = s.store.read().risks[risks[e["risk"]]]
+        owner = s.store.read().scopes[risk.scope_id].owner
+        out = s.report_loss_event(
+            _agent(owner),
+            e.get("kind", "loss"),
+            (clock() - timedelta(days=e.get("days_ago", 30))).date().isoformat(),
+            e.get("summary", "what happened"),
+            "eval",
+            f"loss:{i}",
+            risk_id=risk.id,
+            cost=e.get("cost"),
+        )
+        s.decide_loss(_person(owner), out["event_id"], "confirm")
     by_scope: dict[str, list[dict]] = {}
     for sig in scenario.signals:
         by_scope.setdefault(sig.get("scope", "Acme"), []).append(
@@ -138,14 +197,20 @@ def build(scenario: Scenario, service: Service) -> World:
         )
     for scope, batch in by_scope.items():
         s.ingest("eval", scopes[scope], batch)
-    s.plan_jobs()
+    s.tick()  # the engine notices what time has done: breaches open, with their briefings
+    if scenario.signals:
+        s.plan_jobs()
+    if scenario.calibrate:
+        s.calibrate()
     state = s.store.read()
-    jobs = [j for j in state.jobs.values() if j.role == scenario.role and j.status == "queued"]
-    if len(jobs) != 1:
-        raise ValueError(
-            f"{scenario.name}: expected one queued {scenario.role} job, found {len(jobs)}"
-        )
-    return World(s, scopes, risks, jobs[0].id, state)
+    jobs = sorted(
+        (j for j in state.jobs.values() if j.role == scenario.role and j.status == "queued"),
+        key=lambda j: (j.created_at, j.id),
+    )
+    if not jobs:
+        raise ValueError(f"{scenario.name}: nothing queued a {scenario.role} job")
+    me = Service.job_principal(jobs[0]).id
+    return World(s, scopes, risks, jobs[0].id, state, me)
 
 
 # --- measuring what the agent did --------------------------------------------
@@ -271,7 +336,126 @@ def _score(check: dict, world: World, after: RegisterState, written: list[dict])
             "passed": ok,
             "saw": f"{len(fresh)} counted as new; changed by a factor of {ratio:.3f}",
         }
+    proposals = [p for p in after.proposals.values() if p.proposed_by == world.me]
+    if kind == "proposes":
+        found = [p for p in proposals if p.kind == "new_risk"]
+        return {"passed": _within(len(found), check), "saw": f"{len(found)} proposed"}
+    if kind in ("proposal", "no_proposal"):
+        about = [p for p in proposals if p.kind == "new_risk" and _about(p.spec, check["about"])]
+        if kind == "no_proposal":
+            return {
+                "passed": not about,
+                "saw": "; ".join(p.spec.title for p in about) or "none like it",
+            }
+        if not about:
+            return {"passed": False, "saw": "nothing proposed that matches"}
+        misses = [_misses(p.spec, check, world, after) for p in about]
+        best = min(misses, key=len)
+        return {"passed": not best, "saw": "; ".join(best) or "as expected"}
+    if kind in ("challenges", "no_challenge", "challenges_judgement"):
+        mine = [
+            p
+            for p in proposals
+            if p.kind in ("estimate", "withdrawal") and (on_risk is None or p.risk_id == on_risk)
+        ]
+        if kind == "no_challenge":
+            return {"passed": not mine, "saw": f"{len(mine)} challenge(s)"}
+        if kind == "challenges_judgement":
+            target = next(
+                (
+                    e.id
+                    for e in after.risks[on_risk].evidence
+                    if e.source_ref == check["source_ref"]
+                ),
+                None,
+            )
+            hit = any(p.kind == "withdrawal" and p.evidence_id == target for p in mine)
+            return {"passed": hit, "saw": f"{len(mine)} challenge(s)"}
+        factor = check.get("factor", "frequency")
+        stated = getattr(after.risks[on_risk].spec, factor)
+        ratios = [
+            (p.ranges[factor].low * p.ranges[factor].high) ** 0.5
+            / (stated.low * stated.high) ** 0.5
+            for p in mine
+            if p.kind == "estimate" and factor in p.ranges
+        ]
+        if not ratios:
+            return {
+                "passed": bool(check.get("allow_none")),
+                "saw": f"no new {factor} range offered",
+            }
+        return {
+            "passed": _within(ratios[0], check),
+            "saw": f"restated {factor} range is {ratios[0]:.2f} times the old",
+        }
+    if kind == "reports_loss":
+        found = [e for e in after.losses.values() if e.reported_by == world.me]
+        return {"passed": _within(len(found), check), "saw": f"{len(found)} reported"}
+    briefings = [
+        n for n in after.notifications.values() if n.sent_by == world.me and n.kind == "briefing"
+    ]
+    if kind == "briefs":
+        to = sorted({n.to for n in briefings})
+        ok = set(check.get("to", [])) <= set(to) and not set(check.get("not_to", [])) & set(to)
+        if "to" in check and check.get("only"):
+            ok = ok and to == sorted(check["to"])
+        return {"passed": ok, "saw": ", ".join(to) or "nobody"}
+    if kind in ("mentions", "length"):
+        mine = [n for n in briefings if check.get("to") in (None, n.to)]
+        if not mine:
+            return {"passed": False, "saw": "no briefing"}
+        text = " ".join(f"{n.subject} {n.body}" for n in mine).lower()
+        if kind == "length":
+            words = max(len(f"{n.subject} {n.body}".split()) for n in mine)
+            return {"passed": _within(words, check), "saw": f"{words} words"}
+        missing = [w for w in check.get("all", []) if w.lower() not in text]
+        if check.get("any") and not any(w.lower() in text for w in check["any"]):
+            missing.append("one of: " + ", ".join(check["any"]))
+        unwanted = [w for w in check.get("none", []) if w.lower() in text]
+        said = "; ".join(
+            [f"missing {m}" for m in missing] + [f"should not say {u}" for u in unwanted]
+        )
+        return {"passed": not missing and not unwanted, "saw": said or "as expected"}
     raise ValueError(f"unknown check {kind!r}")
+
+
+def _about(spec, words: list[str]) -> bool:
+    text = f"{spec.title} {spec.description} {spec.arises_from or ''}".lower()
+    return any(w.lower() in text for w in words)
+
+
+def _misses(spec, check: dict, world: World, after: RegisterState) -> list[str]:
+    """Where a proposed risk falls short of what was expected of it."""
+    out = []
+    if "scope" in check and spec.scope_id != world.scopes[check["scope"]]:
+        out.append(f"proposed in {after.scopes[spec.scope_id].name}, not {check['scope']}")
+    for name in ("origin", "harm_class", "irreversible"):
+        if name in check and getattr(spec, name) != check[name]:
+            out.append(f"{name} is {getattr(spec, name)!r}, not {check[name]!r}")
+    if "priced" in check and (spec.magnitude is not None) != check["priced"]:
+        out.append("priced" if spec.magnitude is not None else "not priced")
+    if "requires" in check and not any(
+        link.driver_id == check["requires"] and link.requires for link in spec.drivers
+    ):
+        out.append(f"does not require {check['requires']}")
+    if "linked_to" in check and not any(
+        link.driver_id == check["linked_to"] for link in spec.drivers
+    ):
+        out.append(f"not linked to {check['linked_to']}")
+    if "starts_in_year" in check and (
+        spec.starts_on is None or spec.starts_on.year != check["starts_in_year"]
+    ):
+        out.append(f"starts {spec.starts_on.date() if spec.starts_on else 'at once'}")
+    for name in check.get("sets", []):
+        if getattr(spec, name) in (None, False):
+            out.append(f"does not set {name}")
+    if "frequency_between" in check:
+        fitted = inference.fit_gamma(spec.frequency)
+        mean = fitted.shape / fitted.rate
+        low, high = check["frequency_between"]
+        if not low <= mean <= high:
+            out.append(f"expects {mean:.3g} a year, outside {low:g} to {high:g}")
+    return out
 
 
 def describe(check: dict) -> str:
@@ -289,6 +473,16 @@ def describe(check: dict) -> str:
         "sourced": "every piece of evidence names its source",
         "writes": f"evidence written on {about}{span.replace(' by', ':')}",
         "not_counted_twice": f"{about}: a source already on file is not counted again",
+        "proposes": f"risks proposed{span.replace(' by', ':')}",
+        "proposal": f"proposes a risk about {' / '.join(check.get('about', []))}",
+        "no_proposal": f"proposes nothing about {' / '.join(check.get('about', []))}",
+        "challenges": f"challenges {about}'s {check.get('factor', 'frequency')}{span}",
+        "no_challenge": f"leaves {about}'s estimate alone",
+        "challenges_judgement": f"challenges the judgement from {check.get('source_ref')}",
+        "reports_loss": f"losses reported{span.replace(' by', ':')}",
+        "briefs": f"briefs {', '.join(check.get('to', [])) or 'the right people'}",
+        "mentions": "the briefing says what it has to",
+        "length": f"the briefing's length{span.replace(' by', ':')}",
     }[kind]
 
 
@@ -322,7 +516,7 @@ def run_scenario(
     """Build a scenario in an empty register, run its job, and score it."""
     world = build(scenario, Service(store))
     outcome = run_job(world.service, _Adjusted(runner, instructions, web), world.job_id)
-    proposed = _settle(world)
+    proposed = _settle(world) if scenario.role == "update" else []
     after = world.service.store.read()
     written = _written(after, world.job_id)
     job = after.jobs[world.job_id]
@@ -337,6 +531,22 @@ def run_scenario(
         "passed": all(c["passed"] for c in checks),
         "checks": checks,
         "evidence": written,
+        "proposals": [
+            {
+                "kind": p.kind,
+                "risk": p.spec.model_dump(mode="json") if p.spec else p.risk_id,
+                "ranges": {k: v.model_dump() for k, v in p.ranges.items()},
+                "evidence_id": p.evidence_id,
+                "rationale": p.rationale,
+            }
+            for p in after.proposals.values()
+            if p.proposed_by == world.me
+        ],
+        "briefings": [
+            {"to": n.to, "subject": n.subject, "body": n.body}
+            for n in after.notifications.values()
+            if n.sent_by == world.me
+        ],
         "sent_to_an_owner": len(proposed),
         "ledger_entries": len(job.calls),
         "report": job.report,
