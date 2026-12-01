@@ -30,3 +30,33 @@ def test_the_ai_risk_stress_test_shows_what_its_write_up_claims():
     stays = out["8_horizon"]["arrival_is_permanent"]["by_harm"]["life_and_safety"]
     assert fresh["1"] == stays["1"] == evidenced
     assert stays["10"] > 1.5 * fresh["10"]
+
+
+def test_the_quantum_stress_test_shows_what_its_write_up_claims():
+    from examples import quantum_risk
+
+    out = quantum_risk.main()
+
+    def integrity(step):
+        return {int(y): p for y, p in out[step]["by_harm"]["integrity"].items()}
+
+    bare, news = (
+        integrity("2_horizon_no_migration"),
+        integrity("3_horizon_after_the_resource_estimate"),
+    )
+    planned, scanned = (
+        integrity("4_horizon_with_migration_as_planned"),
+        integrity("5_horizon_after_the_inventory_scan"),
+    )
+    # Small this year, large over ten.
+    assert bare[1] < 0.03 and bare[10] > 0.25
+    # The machine, once it exists, goes on existing; ten years match the survey.
+    exists = out["2_horizon_no_migration"]["crqc_exists_in_year"]
+    assert 0.28 < exists["10"] < 0.49
+    # Migration helps; finding it a third done takes much of that back; and
+    # the scan moves the long-run figure more than the news does.
+    assert planned[10] < scanned[10] < bare[10]
+    assert scanned[10] - planned[10] > news[10] - bare[10] > 0
+    # Inside one limit this year is not the whole story for the other.
+    assert out["6_against_limits"]["state_this_year"]["intangible:licence_to_operate"] == "within"
+    assert out["6_against_limits"]["over_what_the_limit_allows"]["integrity"]["10"] is True

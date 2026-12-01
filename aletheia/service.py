@@ -1071,6 +1071,7 @@ class Service:
         return {
             "mean": _p(belief.a / (belief.a + belief.b)),
             "p5": _p(dist.ppf(0.05)),
+            "p50": _p(dist.ppf(0.5)),
             "p95": _p(dist.ppf(0.95)),
             "evidence_weight_years": round(belief.a + belief.b, 2),
         }
