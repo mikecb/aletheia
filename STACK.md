@@ -340,6 +340,12 @@ scripts, so each mark carries its value as a tooltip and every number is also
 in a table. Limits, waiting items and drafts are shown in plain words and by
 scope name; a draft's exact record stays one click away.
 
+Each risk has a page of its own, linked from its scope: what it adds up to,
+the estimate and what it rests on, the conditions it depends on, its controls
+and where each stands (in place, planned, part done), any control elsewhere
+that changes it, what kind of risk it is where it is not an ordinary one, and
+its evidence.
+
 ## 10. Deployment and operations
 
 - One container image, run as `server` and `worker`, plus a managed Postgres.

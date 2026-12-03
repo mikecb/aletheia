@@ -145,7 +145,7 @@ agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
 <li>{{ swatch("s2") }} Expected annual loss</li></ul>
 <div class="wrap"><table><tr><th>Risk</th><th>Arises</th><th></th><th class="n">Expected</th>
 <th class="n">In the tail</th><th class="n">Share of tail</th></tr>
-{% for r in s.top_contributors %}<tr><td>{{ r.title }}</td><td>{{ r.origin|origin }}</td>
+{% for r in s.top_contributors %}<tr><td><a href="/risk/{{ r.risk_id }}">{{ r.title }}</a></td><td>{{ r.origin|origin }}</td>
 <td>{{ pair(r.tail_contribution, r.eal, risk_scale) }}</td><td class="n">{{ r.eal|money }}</td>
 <td class="n">{{ r.tail_contribution|money }}</td>
 <td class="n">{{ "%.0f"|format(r.tail_share * 100) }}%</td></tr>{% endfor %}</table></div>
@@ -171,8 +171,9 @@ agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
 <tr><td class="muted">Expected loss in total by then</td>{% for y in horizon.years %}<td class="n muted">{{ horizon.money.expected_loss_to_date[y|string]|money }}</td>{% endfor %}</tr>
 {% if horizon.loss_to_others %}<tr><td>Expected loss to others in that year</td>{% for y in horizon.years %}<td class="n">{{ horizon.loss_to_others.expected_loss_in_year[y|string]|money }}</td>{% endfor %}</tr>
 <tr><td>Tail loss to others in that year</td>{% for y in horizon.years %}<td class="n">{{ horizon.loss_to_others.tail_loss_in_year[y|string]|money }}</td>{% endfor %}</tr>{% endif %}
-</table></div>{% if horizon.money.yearly_limits %}<p class="muted">Figures in red are over the yearly limit
- ({{ horizon.money.yearly_limits.eal|money }} expected, {{ horizon.money.yearly_limits.tail|money }} tail).</p>{% endif %}{% endif %}
+</table></div>{% if horizon.money.yearly_limits %}<p class="muted">The yearly limits are
+ {{ horizon.money.yearly_limits.eal|money }} expected and {{ horizon.money.yearly_limits.tail|money }} tail{% if over_money %};
+ figures in red are over them{% endif %}.</p>{% endif %}{% endif %}
 {% if horizon.harm_classes %}<p class="muted">The chance of each kind of harm happening at least once. A yearly limit,
  kept every year, still allows more as the years add up; the second line of each pair shows how much.</p>
 <div class="wrap"><table><tr><th>Harm</th><th></th><th class="n">12 months</th>
@@ -180,7 +181,9 @@ agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
 {% for c in horizon.harm_classes %}<tr><td>{{ c.harm_class|replace("_", " ")|capitalize }}</td><td>Chance</td>
 {% for y in horizon.years %}<td class="n{% if c.over_what_the_limit_allows and c.over_what_the_limit_allows[y|string] %} state breached{% endif %}">{{ c.chance_within[y|string]|pct }}</td>{% endfor %}</tr>
 {% if c.of_which_cannot_be_undone %}<tr><td></td><td>Of which cannot be undone</td>
-{% for y in horizon.years %}<td class="n">{{ c.of_which_cannot_be_undone[y|string]|pct }}</td>{% endfor %}</tr>{% endif %}
+{% for y in horizon.years %}<td class="n{% if y == 10 and c.ten_year_limit_on_what_cannot_be_undone is defined and c.of_which_cannot_be_undone["10"] > c.ten_year_limit_on_what_cannot_be_undone %} state breached{% endif %}">{{ c.of_which_cannot_be_undone[y|string]|pct }}</td>{% endfor %}</tr>
+{% if c.ten_year_limit_on_what_cannot_be_undone is defined %}<tr><td></td><td class="muted">Its ten-year limit</td>
+{% for y in horizon.years %}<td class="n muted">{% if y == 10 %}{{ c.ten_year_limit_on_what_cannot_be_undone|pct }}{% endif %}</td>{% endfor %}</tr>{% endif %}{% endif %}
 {% if c.limit_allows_within %}<tr><td></td><td class="muted">The limit allows</td>
 {% for y in horizon.years %}<td class="n muted">{{ c.limit_allows_within[y|string]|pct }}</td>{% endfor %}</tr>{% endif %}
 {% endfor %}</table></div>{% endif %}
@@ -193,8 +196,55 @@ agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
 {% endif %}
 {% if s.intangible_risks %}<h2>Intangible risks</h2><div class="wrap"><table>
 <tr><th>Risk</th><th>Class</th><th class="n">Chance in a year</th></tr>
-{% for r in s.intangible_risks %}<tr><td>{{ r.title }}</td><td>{{ r.harm_class|replace("_", " ") }}</td>
+{% for r in s.intangible_risks %}<tr><td><a href="/risk/{{ r.risk_id }}">{{ r.title }}</a></td><td>{{ r.harm_class|replace("_", " ") }}</td>
 <td class="n">{{ "%.2f"|format(r.probability * 100) }}%</td></tr>{% endfor %}</table></div>{% endif %}
+{% endblock %}""",
+    "risk.html": """{% extends "base.html" %}{% block main %}<h1>{{ r.title }}</h1>
+<p class="muted"><a href="/scope/{{ r.scope_id }}">{{ scope }}</a> · owner {{ r.owner }} ·
+ {{ r.origin|origin|lower }}{% if r.arises_from %}: {{ r.arises_from }}{% endif %}{% if r.status != "active" %} · {{ r.status }}{% endif %}</p>
+{% if r.untrusted_description %}<p>{{ r.untrusted_description }}</p>{% endif %}
+{% if facts %}<ul>{% for f in facts %}<li>{{ f }}</li>{% endfor %}</ul>{% endif %}
+<h2>What it adds up to</h2><div class="wrap"><table>
+<tr><th>Measure</th><th class="n">Now</th></tr>
+<tr><td>Loss events a year</td><td class="n">{{ "%.3g"|format(r.events_per_year) }}</td></tr>
+<tr><td>Chance of at least one in a year</td><td class="n">{{ r.probability_of_any_event|pct }}</td></tr>
+{% if r.eal is defined %}<tr><td>Expected annual loss</td><td class="n">{{ r.eal|money }}</td></tr>
+<tr><td>Tail loss</td><td class="n">{{ r.tail|money }}</td></tr>{% endif %}
+{% if r.loss_to_others %}<tr><td>Expected annual loss to people outside the company</td>
+<td class="n">{{ r.loss_to_others.eal|money }}</td></tr>{% endif %}</table></div>
+<h2>The estimate</h2><div class="wrap"><table>
+<tr><th>Factor</th><th class="n">Low</th><th class="n">Middle</th><th class="n">High</th><th>Rests on</th></tr>
+{% for name, e in r.estimate.items() %}<tr><td>{{ name|capitalize }} <span class="muted">({{ e.unit }})</span></td>
+<td class="n">{{ e.p5|figure(name) }}</td><td class="n">{{ e.p50|figure(name) }}</td><td class="n">{{ e.p95|figure(name) }}</td>
+<td>{{ history[name] }}</td></tr>{% endfor %}
+{% if r.loss_to_others %}<tr><td>Loss to others <span class="muted">(per event)</span></td>
+<td class="n">{{ r.loss_to_others.per_event_now.p5|money }}</td><td class="n">{{ r.loss_to_others.per_event_now.p50|money }}</td>
+<td class="n">{{ r.loss_to_others.per_event_now.p95|money }}</td>
+<td>the stated range{% if r.loss_to_others.losses_it_rests_on %} and {{ r.loss_to_others.losses_it_rests_on }} confirmed loss(es){% endif %}</td></tr>{% endif %}
+</table></div><p class="muted">Low and high are the 5th and 95th percentiles of what is now believed.
+ Estimated by {{ r.calibration.estimated_by }}.</p>
+{% for f in r.calibration.flags %}<p class="note">{{ f.reason|capitalize }}.</p>{% endfor %}
+{% if r.drivers %}<h2>Conditions it depends on</h2><div class="wrap"><table>
+<tr><th>Driver</th><th>Effect when present</th></tr>
+{% for d in r.drivers %}<tr><td>{{ driver_names.get(d.driver_id, d.driver_id) }}</td>
+<td>{% if d.requires %}cannot happen without it{% else %}{{ "%g"|format(d.frequency_multiplier) }} times as often{% endif %}</td></tr>{% endfor %}
+</table></div>{% endif %}
+{% if r.controls %}<h2>Controls</h2><div class="wrap"><table>
+<tr><th>Control</th><th>Acts on</th><th>Standing</th><th class="n">Works</th><th class="n">Removes</th></tr>
+{% for c in r.controls %}<tr><td>{{ c.name }}{% if c.also_affects %}
+ <span class="muted">(also affects {{ c.also_affects|length }} other risk{{ "s" if c.also_affects|length > 1 }})</span>{% endif %}</td>
+<td>{{ c.acts_on }}</td><td>{{ c|standing }}</td>
+<td class="n">{{ "%.0f"|format(c.reliability.now * 100) }}%</td>
+<td class="n">{{ "%.0f"|format(c.expected_share_removed * 100) }}%</td></tr>{% endfor %}</table></div>
+<p class="muted">"Works" is the chance it works in a year, after {{ r.controls|sum(attribute="reliability.tests_recorded")|int }} recorded test(s).
+ "Removes" is the share of its factor it is expected to remove today.</p>{% endif %}
+{% if r.affected_by_controls %}<h2>Changed by controls on other risks</h2><ul>
+{% for a in r.affected_by_controls %}<li>{{ a.control }} (on {{ a.on_risk }}, owner {{ a.owner }}) makes this
+ {{ "%g"|format(a.frequency_multiplier) }} times as frequent{% if a.planned_for %}, once in place (planned for {{ a.planned_for }}){% endif %}.</li>{% endfor %}</ul>{% endif %}
+{% if evidence %}<h2>Evidence</h2><div class="wrap"><table>
+<tr><th>When</th><th>Factor</th><th>Kind</th><th>What</th><th>Source</th></tr>
+{% for e in evidence %}<tr><td>{{ e.recorded_at[:10] }}</td><td>{{ e.factor }}</td><td>{{ e.kind }}</td>
+<td>{{ e.untrusted_summary }}</td><td>{{ e.source_ref or "" }}</td></tr>{% endfor %}</table></div>{% endif %}
 {% endblock %}""",
     "approvals.html": """{% extends "base.html" %}{% block main %}<h1>Approvals</h1>
 <p class="muted">These take effect only when you commit them here, yourself. Committing needs a
@@ -356,6 +406,53 @@ def _draft_view(draft: dict) -> dict:
     }
 
 
+def _figure(value, factor: str) -> str:
+    """One number of an estimate, as its factor is read: money for a size, a
+    percentage for a chance, a plain rate for a frequency."""
+    if factor == "magnitude":
+        return _money(value)
+    if factor == "vulnerability":
+        return f"{float(value) * 100:.1f}%"
+    return f"{float(value):.3g}"
+
+
+def _standing(control: dict) -> str:
+    """Where a control stands: in place, planned, or part done."""
+    if control.get("planned_for"):
+        done = control.get("progress") or 0
+        part = f", {done * 100:.0f}% done" if done else ""
+        return f"planned for {control['planned_for']}{part}"
+    if control.get("from_now_on"):
+        return (
+            f"in place since {control.get('in_place_since')}, covering "
+            f"{control.get('covers_share_of_exposure_now', 0) * 100:.0f}% of what is exposed"
+        )
+    return "in place"
+
+
+def _risk_facts(r: dict) -> list[str]:
+    """What kind of risk this is, where it is not an ordinary one."""
+    facts = []
+    if r.get("harm_class"):
+        facts.append(f"Not priced: a harm to {_words(r['harm_class'])}.")
+    if r.get("irreversible"):
+        facts.append("It could not be undone.")
+    if r.get("starts_on"):
+        facts.append(
+            f"It cannot happen before {r['starts_on']}"
+            + (" (now passed)." if r.get("live") else ", so it is not yet in the 12-month figures.")
+        )
+    if r.get("exposure_lasts_years"):
+        facts.append(f"What is exposed stays worth having for {r['exposure_lasts_years']:g} years.")
+    if r.get("precursor"):
+        p = r["precursor"]
+        facts.append(
+            f"Watched for beforehand: {p['description']} "
+            f"(expected {p['frequency']['low']:g} to {p['frequency']['high']:g} times a year)."
+        )
+    return facts
+
+
 def _in_words(dist: dict) -> str:
     """The loss curve in a sentence, saying so plainly where most years have
     no loss at all."""
@@ -439,6 +536,7 @@ def create_app(
     env.filters["money"] = _money
     env.filters |= {"limit": _limit, "amount": _amount, "action": _action}
     env.filters["pct"] = lambda v: f"{float(v) * 100:.1f}%" if float(v) >= 0.001 else _percent(v)
+    env.filters |= {"figure": _figure, "standing": _standing}
     env.filters["origin"] = lambda o: ORIGINS.get(o, o)
     env.globals |= {"meter": charts.meter, "pair": charts.pair, "swatch": charts.swatch}
     env.filters["pretty"] = lambda v: json.dumps(v, indent=2, ensure_ascii=False)
@@ -640,6 +738,11 @@ def create_app(
             s=view,
             horizon=horizon,
             # Money over the years is worth showing only where something changes.
+            over_money=any(
+                over
+                for by in ((horizon["money"] or {}).get("over_the_yearly_limit") or {}).values()
+                for over in by.values()
+            ),
             moving=bool(horizon["dated_changes"])
             or any(d["persistent"] or d["chance_changes_by_year"] for d in horizon["drivers"]),
             loss=_loss_view(dist, view["limits"]),
@@ -651,6 +754,32 @@ def create_app(
             origin_chart=charts.split(
                 [(o["label"], float(o["tail_contribution"]), o["cls"]) for o in origins]
             ),
+        )
+
+    @signed_in
+    async def risk(request: Request):
+        who = request.state.who
+        view = service.get_risk(who, request.path_params["risk_id"])
+        history, evidence = {}, []
+        for factor in view["estimate"]:
+            chain = service.get_estimate_history(who, view["risk_id"], factor)["chain"]
+            steps = [step for step in chain if step["step"] == "evidence"]
+            evidence += [step | {"factor": factor} for step in steps]
+            history[factor] = "the stated range" + (
+                f" and {len(steps)} piece(s) of evidence" if steps else ""
+            )
+        scope_view = service.get_scope(who, view["scope_id"])
+        drivers = {d["driver_id"]: d["name"] for d in service.list_drivers(who)["drivers"]}
+        return page(
+            request,
+            "risk.html",
+            title=view["title"],
+            r=view,
+            scope=scope_view["scope"]["name"],
+            facts=_risk_facts(view),
+            history=history,
+            evidence=sorted(evidence, key=lambda e: e.get("recorded_at", "")),
+            driver_names=drivers,
         )
 
     def waiting(who: Principal):
@@ -705,6 +834,7 @@ def create_app(
         routes=[
             Route("/", home),
             Route("/scope/{scope_id}", scope),
+            Route("/risk/{risk_id}", risk),
             Route("/approvals", approvals),
             Route("/approvals/{draft_id}", decide_draft, methods=["POST"]),
             Route("/losses/{event_id}", decide_loss, methods=["POST"]),

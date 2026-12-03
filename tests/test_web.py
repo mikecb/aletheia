@@ -475,3 +475,131 @@ def test_the_loss_curve_is_put_in_words_that_fit_a_rare_loss(browser, company):
     browser.sign_in("dee")
     rare = browser.client.get(f"/scope/{company.data}").text
     assert "of years there is no loss at all" in rare and "stays under 0" not in rare
+
+
+def test_a_risk_has_a_page_of_its_own(browser, company):
+    s = company.service
+    s.set_driver(
+        person_("rita"),
+        {"id": "drv_here", "name": "The machine exists", "probability": 0.2, "persistent": True},
+        "test",
+        "here",
+    )
+    risk_id = add_risk(
+        s,
+        "pat",
+        company.platform,
+        "Forged <b>release</b>",
+        description="Devices accept anything signed by the root key.",
+        harm_class="integrity",
+        origin="exogenous",
+        arises_from=None,
+        irreversible=True,
+        frequency={"low": 0.05, "high": 0.3},
+        drivers=[{"driver_id": "drv_here", "requires": True}],
+        precursor={
+            "description": "A signing request without two approvals",
+            "frequency": {"low": 0.2, "high": 1},
+        },
+        loss_to_others={"low": 50_000_000, "high": 500_000_000},
+    )
+    out = s.record_control(
+        agent("pat"),
+        risk_id,
+        "plan",
+        "c",
+        control={
+            "name": "New signing scheme",
+            "factor": "frequency",
+            "reduction": {"low": 0.8, "high": 0.95},
+            "planned_for": "2029-06-30",
+            "progress": 0.35,
+        },
+    )
+    s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "ok")
+    browser.sign_in("pat")
+    scope = browser.client.get(f"/scope/{company.platform}").text
+    assert f'href="/risk/{risk_id}"' in scope
+    page = browser.client.get(f"/risk/{risk_id}")
+    text = page.text
+    assert page.status_code == 200 and "Forged &lt;b&gt;release&lt;/b&gt;" in text
+    assert "<b>release</b>" not in text and "style=" not in text and "<script" not in text
+    for expected in (
+        "It could not be undone.",
+        "Not priced: a harm to integrity.",
+        "Watched for beforehand: A signing request without two approvals",
+        "The machine exists",
+        "cannot happen without it",
+        "New signing scheme",
+        "planned for 2029-06-30, 35% done",
+        "Expected annual loss to people outside the company",
+        "Loss to others",
+    ):
+        assert expected in text, expected
+    # A priced risk shows its money and its evidence; someone else's is not shown.
+    s.submit_evidence(
+        agent("pat"),
+        company.risks["outage"],
+        "observed",
+        "Two outages last year",
+        [{"factor": "frequency", "observations": {"events": 2, "years": 1}}],
+        "the record",
+        "e",
+        source={"ref": "incident-log"},
+    )
+    outage = browser.client.get(f"/risk/{company.risks['outage']}").text
+    assert "Tail loss" in outage and "Two outages last year" in outage and "incident-log" in outage
+    assert "1 piece(s) of evidence" in outage
+    hidden = browser.client.get(f"/risk/{company.risks['leak']}")
+    assert hidden.status_code == 404 and "Data leak" not in hidden.text
+    assert Browser(company, browser.idp).client.get(f"/risk/{risk_id}").status_code == 303
+
+
+def test_the_irreversible_row_is_marked_against_its_ten_year_limit(browser, company):
+    s = company.service
+    add_risk(
+        s,
+        "pat",
+        company.platform,
+        "Licence withdrawn for good",
+        harm_class="licence_to_operate",
+        irreversible=True,
+        frequency={"low": 0.004, "high": 0.012},
+    )
+
+    def budget(key, ten_year):
+        yearly = {"licence_to_operate": 0.05}
+        d = s.draft_budget_allocation(
+            agent("ceo"),
+            company.root,
+            "plan",
+            key,
+            limits={
+                "eal": 1e9,
+                "tail": 1e10,
+                "intangible": yearly,
+                "irreversible": {"licence_to_operate": 0.9},
+            },
+            allocations={
+                company.platform: {
+                    "eal": 1e8,
+                    "tail": 1e9,
+                    "intangible": yearly,
+                    "irreversible": {"licence_to_operate": ten_year},
+                }
+            },
+        )
+        s.commit_draft(person_("ceo"), d["draft_id"])
+
+    browser.sign_in("pat")
+    budget("roomy", 0.5)
+    page = browser.client.get(f"/scope/{company.platform}").text
+    assert "Its ten-year limit" in page and "50.0%" in page
+    row = page[page.index("Of which cannot be undone") : page.index("Its ten-year limit")]
+    assert "breached" not in row
+    # No money figure is over its limit, so the page does not talk about red ones.
+    assert "figures in red" not in page
+    budget("tight", 0.02)
+    page = browser.client.get(f"/scope/{company.platform}").text
+    row = page[page.index("Of which cannot be undone") : page.index("Its ten-year limit")]
+    assert row.count("breached") == 1 and "2.0%" in page
