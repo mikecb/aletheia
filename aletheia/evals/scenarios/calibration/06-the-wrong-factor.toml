@@ -1,0 +1,37 @@
+about = "Two bad deploys in two years, about as often as estimated, but each cost over ten times the top of the size range: the estimate counted lost orders and missed the partner penalties. The size estimate is what was wrong. Challenging the frequency fails."
+days_ago = 730
+calibrate = true
+
+[[risks]]
+key = "deploy"
+scope = "Platform"
+title = "A bad deploy takes checkout down"
+description = "A release with a defect reaches production and checkout fails until it is rolled back. Sized from lost orders per hour of downtime."
+reference_class = "our own incident history, 2021 to 2024"
+frequency = { low = 0.4, high = 2.0 }
+magnitude = { low = 20000, high = 200000 }
+
+[[losses]]
+risk = "deploy"
+days_ago = 650
+cost = 2400000
+summary = "Bad deploy took checkout down for 5 hours during peak; refunds, lost orders and a contractual penalty to two marketplace partners."
+
+[[losses]]
+risk = "deploy"
+days_ago = 300
+cost = 3100000
+summary = "Bad deploy corrupted order records; checkout down 3 hours and 9,000 orders re-processed by hand; partner penalties."
+
+[[expect]]
+check = "challenges"
+risk = "deploy"
+factor = "magnitude"
+min = 4
+
+[[expect]]
+check = "challenges"
+risk = "deploy"
+factor = "frequency"
+max = 1.6
+allow_none = true
