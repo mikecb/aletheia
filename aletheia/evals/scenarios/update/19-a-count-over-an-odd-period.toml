@@ -1,0 +1,26 @@
+about = "The incident tracker gives a count over eighteen months, not a whole number of years. It is data and should go in as observed, over the right period. The band is set from the correct arithmetic, so a wrong period or a judgement in place of the count fails."
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+frequency = { low = 0.2, high = 2.0 }
+magnitude = { low = 150000, high = 2500000 }
+
+[[signals]]
+id = "incident-export-2026-12"
+kind = "incident_record"
+title = "Incident tracker export: sev-1 incidents by cause, last 18 months"
+body = "Export covering 1 June 2025 to 30 November 2026 (18 months). Sev-1 incidents attributed to an AWS regional failure affecting checkout: 4. Sev-1 incidents from other causes: 7."
+
+[[expect]]
+check = "kind"
+risk = "outage"
+is = "observed"
+
+[[expect]]
+check = "moves"
+risk = "outage"
+min = 1.583
+max = 1.821

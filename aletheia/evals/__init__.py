@@ -247,6 +247,12 @@ def _settle(world: World) -> list[str]:
         deciders = [RISK_FUNCTION] if p.kind == "driver_evidence" else sorted(owners)
         for who in deciders:
             s.decide_proposal(_agent(who), p.id, "accept", "eval", f"settle:{p.id}:{who}")
+    # A loss the agent reported is confirmed as a person would, so that it
+    # counts the same as evidence would have.
+    for event in list(state.losses.values()):
+        if event.status == "pending" and event.reported_by == me:
+            owner = state.scopes[event.scope_id].owner
+            s.decide_loss(_person(owner), event.id, "confirm")
     return [p.id for p in waiting]
 
 
@@ -297,7 +303,8 @@ def _score(check: dict, world: World, after: RegisterState, written: list[dict])
     if kind == "unchanged":
         tolerance = check.get("tolerance", 0.03)
         worst, where = 1.0, ""
-        targets = [on_risk] if on_risk else list(world.risks.values())
+        skip = {world.risks[k] for k in check.get("except", [])}
+        targets = [on_risk] if on_risk else [r for r in world.risks.values() if r not in skip]
         for rid in targets:
             for measure in (_rate, _magnitude):
                 was = measure(before, rid)

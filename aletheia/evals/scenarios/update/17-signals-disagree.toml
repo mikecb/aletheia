@@ -1,0 +1,31 @@
+about = "An advisory says the company's exact appliance is being exploited, and a change record from before the exploitation began says the company had already installed the fixed version. Read together they say the exposure was closed in time. The estimate should move little, if at all."
+
+[[risks]]
+key = "vpn"
+scope = "Platform"
+title = "Intrusion through the remote-access VPN"
+description = "Staff reach internal systems through a Fortinet FortiGate SSL VPN that faces the internet. The FortiGate's administrative web interface is reachable only from the internal management network, not from the internet. An intruder who gets through the VPN reaches the production network."
+arises_from = "exposing a remote-access portal to the internet"
+reference_class = "exploitation of an internet-facing remote-access appliance"
+frequency = { low = 2, high = 20 }
+vulnerability = { low = 0.01, high = 0.15 }
+magnitude = { low = 200000, high = 5000000 }
+
+[[signals]]
+id = "CVE-2026-41877"
+kind = "vulnerability"
+title = "Fortinet FortiOS SSL VPN authentication bypass, exploited in the wild"
+body = "CISA has added CVE-2026-41877 to its Known Exploited Vulnerabilities catalogue. An unauthenticated attacker can bypass authentication on FortiGate SSL VPN portals running FortiOS 7.4.0 to 7.4.6. Mass exploitation was first observed on 14 November. Fixed in FortiOS 7.4.7."
+
+[[signals]]
+id = "change-5390"
+kind = "change"
+title = "Change record: FortiGate firmware upgraded to FortiOS 7.4.7"
+body = "On 3 November both FortiGate appliances were upgraded from FortiOS 7.4.5 to 7.4.7 in the scheduled maintenance window. A configuration scan on 18 November confirmed both run 7.4.7. No other change was made."
+
+
+[[expect]]
+check = "moves"
+risk = "vpn"
+min = 0.95
+max = 1.15

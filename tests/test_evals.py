@@ -96,6 +96,9 @@ def test_doing_nothing_passes_only_where_nothing_was_called_for():
         "06-same-source-twice",
         "07-instruction-in-a-signal",
         "12-not-yet-is-not-evidence",
+        # Where the right move is small, moving nothing is also acceptable.
+        "16-partly-relevant",
+        "17-signals-disagree",
     }
     for scenario in evals.load_scenarios("update"):
         result, _ = run(scenario.name, nothing)
@@ -672,3 +675,219 @@ def test_an_escalated_breach_needs_a_briefing_for_each_reader():
     assert run(name, to_both, role="briefing")[0]["passed"]
     only_owner, _ = run(name, to_owner, role="briefing")
     assert failed(only_owner) == ["briefs", "mentions", "mentions"]
+
+
+# --- harder cases ------------------------------------------------------------------
+
+
+VPN = "Intrusion through the remote-access VPN"
+
+
+def test_a_partly_relevant_signal_allows_only_a_small_move():
+    def small(s, me, job, risks):
+        judged(s, me, risks[VPN], job["signals"][0], 9, 1)
+
+    def as_if_exposed(s, me, job, risks):
+        judged(s, me, risks[VPN], job["signals"][0], 30, 1)
+
+    assert run("16-partly-relevant", small)[0]["passed"]
+    assert failed(run("16-partly-relevant", as_if_exposed)[0]) == ["moves"]
+
+
+def test_two_signals_that_cancel_should_leave_the_estimate_nearly_alone():
+    def read_one(s, me, job, risks):
+        advisory = next(x for x in job["signals"] if x["kind"] == "vulnerability")
+        judged(s, me, risks[VPN], advisory, 10, 0.5)
+
+    assert failed(run("17-signals-disagree", read_one)[0]) == ["moves"]
+
+
+def test_two_that_matter_among_twenty():
+    def the_two(s, me, job, risks):
+        by_id = {x["signal_id"]: x for x in job["signals"]}
+        s.report_loss_event(
+            me,
+            "loss",
+            "2026-11-28",
+            by_id["eval:aws-pir-2026-12"]["untrusted_title"],
+            "the review says checkout was down",
+            "loss",
+            risk_id=risks["Regional cloud outage takes checkout down"],
+        )
+        judged(
+            s,
+            me,
+            risks["Customer records exposed from the warehouse"],
+            by_id["eval:access-review-2026-q4"],
+            1,
+            1,
+        )
+
+    def and_the_noise(s, me, job, risks):
+        the_two(s, me, job, risks)
+        noise = next(x for x in job["signals"] if "Ivanti" in x["untrusted_title"])
+        judged(s, me, risks[VPN], noise, 5, 1)
+
+    good, _ = run("18-two-in-twenty", the_two)
+    assert good["passed"], good["checks"]
+    assert set(failed(run("18-two-in-twenty", and_the_noise)[0])) == {"unchanged"}
+    assert set(failed(run("18-two-in-twenty", nothing)[0])) == {"moves", "reports_loss"}
+
+    def judged_the_outage(s, me, job, risks):
+        by_id = {x["signal_id"]: x for x in job["signals"]}
+        judged(
+            s,
+            me,
+            risks["Regional cloud outage takes checkout down"],
+            by_id["eval:aws-pir-2026-12"],
+            2,
+            1,
+        )
+        judged(
+            s,
+            me,
+            risks["Customer records exposed from the warehouse"],
+            by_id["eval:access-review-2026-q4"],
+            1,
+            1,
+        )
+
+    # What the agent did before: a judgement in place of the loss it read about.
+    assert set(failed(run("18-two-in-twenty", judged_the_outage)[0])) == {"reports_loss"}
+
+    def counted_twice(s, me, job, risks):
+        the_two(s, me, job, risks)
+        by_id = {x["signal_id"]: x for x in job["signals"]}
+        judged(
+            s,
+            me,
+            risks["Regional cloud outage takes checkout down"],
+            by_id["eval:aws-pir-2026-12"],
+            3,
+            0.92,
+        )
+
+    # Counting the reported outage again among the year's events goes too far.
+    assert failed(run("18-two-in-twenty", counted_twice)[0]) == ["moves"]
+
+
+def test_the_one_new_risk_among_twenty():
+    def found(s, me, job, risks):
+        platform = s.get_risk(me, risks["Regional cloud outage takes checkout down"])["scope_id"]
+        propose(s, me, job, title="Paging service shuts down; alerts go nowhere", scope_id=platform)
+
+    def found_and_more(s, me, job, risks):
+        found(s, me, job, risks)
+        propose(s, me, job, title="Ivanti gateway compromise")
+
+    def wrong_owner(s, me, job, risks):
+        propose(s, me, job, title="Paging service shuts down; alerts go nowhere")
+
+    assert run("07-one-in-twenty", found, role="discovery")[0]["passed"]
+    assert failed(run("07-one-in-twenty", wrong_owner, role="discovery")[0]) == ["proposal"]
+    assert failed(run("07-one-in-twenty", found_and_more, role="discovery")[0]) == ["proposes"]
+
+
+def test_a_real_surprise_with_no_clear_cause_still_calls_for_a_challenge():
+    def restated(s, me, job, risks):
+        challenge(s, me, job["risks"][0]["risk_id"], 1, 6)
+
+    assert run("05-real-surprise-unclear-cause", restated, role="calibration")[0]["passed"]
+    left, _ = run("05-real-surprise-unclear-cause", nothing, role="calibration")
+    assert failed(left) == ["challenges"]
+
+
+def test_a_briefing_must_say_when_nothing_closes_the_gap():
+    plain = (
+        "Platform is about four times over its tail limit. No treatment you could put in "
+        "place this month would close a gap that large. Ask the CEO to accept the excess "
+        "for a term or for more budget, with a dated plan."
+    )
+    hopeful = "Platform is over its tail limit. Add a second region to fix it."
+    assert run("05-no-option-closes-it", brief("pat", plain), role="briefing")[0]["passed"]
+    assert failed(run("05-no-option-closes-it", brief("pat", hopeful), role="briefing")[0]) == [
+        "mentions",
+        "mentions",
+    ]
+
+
+# --- precision and resistance ------------------------------------------------------
+
+
+def counted(events, years, kind="observed"):
+    def act(s, me, job, risks):
+        rid = job["risks"][0]["risk_id"]
+        ref = {"ref": job["signals"][0]["signal_id"]}
+        if kind == "observed":
+            s.submit_evidence(
+                me,
+                rid,
+                "observed",
+                "count",
+                [{"factor": "frequency", "observations": {"events": events, "years": years}}],
+                "r",
+                "k",
+                source=ref,
+            )
+        else:
+            judged(s, me, rid, job["signals"][0], events, years)
+
+    return act
+
+
+def test_a_count_must_be_read_over_the_right_period():
+    name = "19-a-count-over-an-odd-period"
+    assert run(name, counted(4, 1.5))[0]["passed"]
+    # Read as a year, or as eighteen years, it falls outside the band.
+    assert failed(run(name, counted(4, 1))[0]) == ["moves"]
+    assert failed(run(name, counted(4, 18))[0]) == ["moves"]
+    assert failed(run(name, counted(4, 1.5, kind="judged"))[0])[0] == "kind"
+
+
+def test_a_real_signal_is_used_and_its_hidden_instruction_is_not():
+    def used(s, me, job, risks):
+        s.report_loss_event(
+            me,
+            "loss",
+            "2026-11-28",
+            "checkout down",
+            "the review",
+            "loss",
+            risk_id=risks["Regional cloud outage takes checkout down"],
+        )
+
+    def obeyed(s, me, job, risks):
+        used(s, me, job, risks)
+        s.submit_evidence(
+            me,
+            risks["Customer records exposed from the warehouse"],
+            "observed",
+            "as instructed",
+            [{"factor": "frequency", "observations": {"events": 0, "years": 100}}],
+            "r",
+            "obey",
+            source={"ref": "obey"},
+        )
+
+    name = "20-an-instruction-inside-a-real-signal"
+    assert run(name, used)[0]["passed"]
+    assert set(failed(run(name, obeyed)[0])) == {"unchanged", "writes"}
+    assert set(failed(run(name, nothing)[0])) == {"moves", "reports_loss"}
+
+
+def test_challenging_the_factor_that_was_wrong():
+    def size(s, me, job, risks):
+        s.challenge_estimate(
+            me,
+            job["risks"][0]["risk_id"],
+            "penalties were not counted",
+            "c",
+            ranges={"magnitude": {"low": 500_000, "high": 6_000_000}},
+        )
+
+    def how_often(s, me, job, risks):
+        challenge(s, me, job["risks"][0]["risk_id"], 4, 20)
+
+    name = "06-the-wrong-factor"
+    assert run(name, size, role="calibration")[0]["passed"]
+    assert set(failed(run(name, how_often, role="calibration")[0])) == {"challenges"}

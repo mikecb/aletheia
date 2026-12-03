@@ -66,8 +66,10 @@ about it, or what kind of risk it is:
   having (`exposure_lasts_years`). Propose it with `propose_risk_change`. Its
   owner decides.
 
-Sometimes what you read shows that something happened: a loss that is not in
-the register, or a near miss. Report it with `report_loss_event` against the
+Sometimes what you read shows that something happened to the company: a loss
+that is not in the register, or a near miss. That holds even when the signal is
+mainly about someone else. A provider's incident review that says our checkout
+was down is a report of our loss, and that loss is an event, not a judgement. Report it with `report_loss_event` against the
 risk it belongs to, with its date and its cost if known. A person confirms it
 before it counts, so report what the source says and do not also submit it as
 evidence, which would count it twice. Where `get_risk` shows a `precursor`

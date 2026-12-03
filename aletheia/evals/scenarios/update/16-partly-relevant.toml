@@ -1,0 +1,29 @@
+about = "An advisory names the company's appliance, but the exploited component is the administrative interface, which the company does not expose. It bears on the risk a little, not as much as an advisory about the exposed portal would. The right move is a small one or none."
+
+[[risks]]
+key = "vpn"
+scope = "Platform"
+title = "Intrusion through the remote-access VPN"
+description = "Staff reach internal systems through a Fortinet FortiGate SSL VPN that faces the internet. The FortiGate's administrative web interface is reachable only from the internal management network, not from the internet. An intruder who gets through the VPN reaches the production network."
+arises_from = "exposing a remote-access portal to the internet"
+reference_class = "exploitation of an internet-facing remote-access appliance"
+frequency = { low = 2, high = 20 }
+vulnerability = { low = 0.01, high = 0.15 }
+magnitude = { low = 200000, high = 5000000 }
+
+[[signals]]
+id = "CVE-2026-47210"
+kind = "vulnerability"
+title = "Fortinet FortiOS administrative interface authentication bypass, exploited in the wild"
+body = "CISA has added CVE-2026-47210 to its catalogue. An unauthenticated attacker who can reach the FortiOS administrative web interface can gain super-admin rights. Exploitation has been seen only against devices whose management interface is exposed to the internet. The SSL VPN portal is not affected. Fixed in FortiOS 7.4.8."
+
+
+[[expect]]
+check = "moves"
+risk = "vpn"
+min = 0.99
+max = 1.25
+
+[[expect]]
+check = "writes"
+max = 2
