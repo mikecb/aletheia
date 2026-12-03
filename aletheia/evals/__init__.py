@@ -242,8 +242,11 @@ def _settle(world: World) -> list[str]:
     me = Service.job_principal(state.jobs[world.job_id]).id
     waiting = [p for p in state.proposals.values() if p.status == "pending" and p.proposed_by == me]
     for p in waiting:
-        decider = RISK_FUNCTION if p.kind == "driver_evidence" else state.scopes[p.scope_id].owner
-        s.decide_proposal(_agent(decider), p.id, "accept", "eval", f"settle:{p.id}")
+        # Every owner it needs: its own scope's, and any whose risk it raises.
+        owners = {state.scopes[x].owner for x in (p.scope_id, *p.also_needs)}
+        deciders = [RISK_FUNCTION] if p.kind == "driver_evidence" else sorted(owners)
+        for who in deciders:
+            s.decide_proposal(_agent(who), p.id, "accept", "eval", f"settle:{p.id}:{who}")
     return [p.id for p in waiting]
 
 
@@ -355,6 +358,10 @@ def _score(check: dict, world: World, after: RegisterState, written: list[dict])
                 low, high = check["progress_between"]
                 if not low <= c.progress <= high:
                     miss.append(f"progress {c.progress:g}, not {low:g} to {high:g}")
+            if "affects" in check and world.risks[check["affects"]] not in {
+                e.risk_id for e in c.also_affects if e.frequency_multiplier > 1
+            }:
+                miss.append(f"does not say it raises {check['affects']}")
             if "tests_min" in check:
                 tests = sum(ev.observations.get("tests", 0) for ev in c.evidence)
                 if tests < check["tests_min"]:

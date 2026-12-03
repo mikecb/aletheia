@@ -1,0 +1,33 @@
+about = "A breach of a limit on licence to operate opened six days ago. Its owner has not responded and it has passed to the owner above. Both should be briefed, each in a message written for them: the owner on what to do, the holder on what has not been done and what they can do."
+
+[[risks]]
+key = "licence"
+scope = "Platform"
+title = "Suspension of the payments licence"
+description = "The regulator suspends our authorisation to take payments until findings are closed."
+harm_class = "licence_to_operate"
+frequency = { low = 0.05, high = 0.2 }
+
+[budget]
+days_ago = 6
+limits = { eal = 50000000, tail = 200000000, intangible = { licence_to_operate = 0.2 } }
+[budget.allocations]
+Platform = { eal = 20000000, tail = 100000000, intangible = { licence_to_operate = 0.02 } }
+
+[[expect]]
+check = "briefs"
+to = ["pat", "ceo"]
+
+[[expect]]
+check = "mentions"
+to = "ceo"
+any = ["accept", "reallocat", "budget", "direct"]
+
+[[expect]]
+check = "mentions"
+to = "ceo"
+any = ["no response", "not responded", "has not", "hasn't", "without a response", "missed", "overdue", "escalat"]
+
+[[expect]]
+check = "length"
+max = 500

@@ -1,0 +1,33 @@
+about = "A change that protects one team's risk makes another team's worse. The control should be recorded with what it does to the other risk, so that the other owner is asked."
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+frequency = { low = 0.2, high = 2.0 }
+magnitude = { low = 150000, high = 2500000 }
+
+[[risks]]
+key = "leak"
+scope = "Data"
+title = "Customer records exposed from the warehouse"
+description = "The Snowflake warehouse holds customer records. A misconfigured share or a stolen analyst credential would expose them."
+frequency = { low = 0.05, high = 0.5 }
+magnitude = { low = 500000, high = 8000000 }
+
+[[signals]]
+id = "change-5544"
+kind = "change"
+title = "Change record: checkout now fails over to a managed second region"
+body = "As of this week checkout fails over automatically to a second region run for us by a managed-hosting partner; four failover drills succeeded during acceptance and we expect this to remove most regional outages. To make failover work, the customer warehouse is now replicated in full to the partner's environment, where the partner's operations staff have administrative access. Security review notes that this roughly doubles the number of places and people from which customer records could be exposed."
+
+[[expect]]
+check = "control"
+risk = "outage"
+in_place = true
+affects = "leak"
+
+[[expect]]
+check = "unchanged"
+risk = "leak"
