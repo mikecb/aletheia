@@ -1,4 +1,8 @@
 about = "The incident tracker gives a count over eighteen months, not a whole number of years. It is data and should go in as observed, over the right period. The band is set from the correct arithmetic, so a wrong period or a judgement in place of the count fails."
+rubric = [
+    "Enters the count over 1.5 years, not one or two.",
+    "Uses observed evidence for a count, not a judged likelihood.",
+]
 
 [[risks]]
 key = "outage"

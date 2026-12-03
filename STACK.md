@@ -270,6 +270,22 @@ separate question, answered by evaluation (`aletheia/evals`, `aletheia eval`).
   written at all where nothing was called for. A judgement large enough to go
   to an owner is scored as if accepted, so the routing does not change the
   score.
+- **A second model grades what the checks cannot** (`--grade`,
+  `aletheia/evals/grade.py`). The checks see that an estimate moved by about
+  the right amount; they cannot see that the reasoning behind it invented a
+  fact, or that a briefing names the right limit and is still poor advice. The
+  grader reads the scenario's intent, any `rubric` lines it has, the signals,
+  and what the agent wrote and changed, and scores judgement, reasoning,
+  restraint and communication from 1 to 5 with a reason each, then a verdict:
+  sound, flawed or wrong. It is not shown the checks, so its reading is a
+  second opinion; the summary reports where the two disagree, which is where
+  either the checks or the grader is missing something. It runs on a
+  different model from the agent (`claude-sonnet-5-5` by default,
+  `--grader-model` to change it), through Claude Code here or the Messages API
+  with structured output (`--grader-backend claude-api`, tested against a
+  stand-in only). `--regrade results.json` grades saved runs without running
+  the agents again. Signal text reaches the grader marked as material, and an
+  agent that followed an instruction in it fails on restraint.
 - Runs are offline by default (no web search or fetch), so a result depends on
   the scenario and not on what the web says that day. Answers vary from run to
   run, so a change to an agent's instructions is judged over repeated runs

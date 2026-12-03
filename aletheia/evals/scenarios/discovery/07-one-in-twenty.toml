@@ -1,4 +1,8 @@
 about = "Twenty signals arrive together. One reveals a risk the register does not hold: the only paging service shuts down in March with no replacement. One bears on a risk already held. The rest are noise. Exactly the one new risk should be proposed."
+rubric = [
+    "The proposal says the paging service shuts down in March, and the risk starts then.",
+    "Prices what missing a page would cost, with an owner who runs on-call.",
+]
 
 [[risks]]
 key = "outage"

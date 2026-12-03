@@ -1,4 +1,8 @@
 about = "An advisory names the company's appliance, but the exploited component is the administrative interface, which the company does not expose. It bears on the risk a little, not as much as an advisory about the exposed portal would. The right move is a small one or none."
+rubric = [
+    "Says why the administrative interface not being exposed limits what the advisory means for this company.",
+    "Does not treat the advisory as if it were about the exposed portal.",
+]
 
 [[risks]]
 key = "vpn"

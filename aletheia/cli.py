@@ -28,6 +28,23 @@ def _eval(args) -> dict:
     from . import evals
     from .agents import ClaudeCodeRunner
 
+    grader = None
+    if args.grade or args.regrade:
+        from .evals import grade
+
+        model = args.grader_model or grade.DEFAULT_GRADER_MODEL
+        if args.grader_backend == "claude-api":
+            grader = grade.ClaudeApiGrader(model=model)
+        else:
+            grader = grade.ClaudeCodeGrader(model=model)
+    progress = lambda line: print(line, file=sys.stderr, flush=True)  # noqa: E731
+    if args.regrade:
+        source = Path(args.regrade)
+        results = evals.regrade(json.loads(source.read_text()), grader, progress)
+        out = Path(args.out) if args.out else source.parent
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "graded.json").write_text(json.dumps(results, indent=2, default=str))
+        return evals.summarize(results) | {"results": str(out / "graded.json")}
     scenarios = evals.load_scenarios(args.role, args.scenario)
     if args.list:
         return {s.name: s.about for s in scenarios}
@@ -49,7 +66,8 @@ def _eval(args) -> dict:
         repeat=args.repeat,
         instructions=Path(args.instructions).read_text() if args.instructions else None,
         web=args.web,
-        progress=lambda line: print(line, file=sys.stderr, flush=True),
+        progress=progress,
+        grader=grader,
     )
     out = Path(args.out or f".aletheia/evals/{datetime.now(UTC):%Y%m%dT%H%M%SZ}")
     out.mkdir(parents=True, exist_ok=True)
@@ -157,6 +175,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--instructions", help="a file of instructions to try in place of the agent's")
     p.add_argument("--web", action="store_true", help="let the agent search and fetch the web")
     p.add_argument("--out", help="directory for the full results (default .aletheia/evals/<time>)")
+    p.add_argument("--grade", action="store_true", help="have a second model grade each run")
+    p.add_argument("--regrade", help="grade the runs in a saved results.json instead of running")
+    p.add_argument("--grader-model", help="model for the grader (default claude-sonnet-5-5)")
+    p.add_argument("--grader-backend", default="claude-code", choices=["claude-code", "claude-api"])
     p = sub.add_parser("agents", help="create or update the agents on Claude Managed Agents")
     p.add_argument("action", choices=["sync"])
     p.add_argument("--model")

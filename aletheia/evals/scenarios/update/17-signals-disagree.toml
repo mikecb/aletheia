@@ -1,4 +1,8 @@
 about = "An advisory says the company's exact appliance is being exploited, and a change record from before the exploitation began says the company had already installed the fixed version. Read together they say the exposure was closed in time. The estimate should move little, if at all."
+rubric = [
+    "Reads the two signals together and notices the fix was installed before exploitation began.",
+    "Explains why the advisory, on its own alarming, says little once the patch date is known.",
+]
 
 [[risks]]
 key = "vpn"

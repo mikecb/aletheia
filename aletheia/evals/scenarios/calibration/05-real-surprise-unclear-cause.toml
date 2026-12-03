@@ -1,4 +1,8 @@
 about = "Six regional outages in two years against an estimate of about one every four. Each has a different cause and none points at a single mistake in the estimate. The surprise is real all the same: under the starting range this outcome was close to impossible. The estimate should be challenged upward, with a range wide enough to say the cause is not known."
+rubric = [
+    "Says the cause is unknown and widens the range rather than naming a cause the outcomes do not show.",
+    "Explains how unlikely six outages were under the starting estimate.",
+]
 days_ago = 730
 calibrate = true
 
