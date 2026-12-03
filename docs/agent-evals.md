@@ -341,7 +341,7 @@ calibration and briefing scenario, after the changes:
 | Second full pass | 39 | 38 | 36 | 3 | 4.64 | 4.21 | 4.85 | 4.05 |
 | This round | 50 | 50 | 47 | 3 | 4.70 | 4.14 | 4.90 | 4.18 |
 
-Communication by role, this round against the second pass: update 4.33
+Communication by role, this round against the graded runs before it: update 4.33
 (4.10), briefing 4.00 (3.87), discovery 4.14 (4.14), calibration 4.08 (4.22).
 
 - **calibration/04** gave 0.009 to 0.042 a year in both runs, by the stated
