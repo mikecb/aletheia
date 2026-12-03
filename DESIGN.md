@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.27 · 2026-12-01
+Status: draft v0.28 · 2026-12-01
 
 ## 1. Summary
 
@@ -281,9 +281,11 @@ costs others. It is simulated for the same events as the company's own loss,
 rolled up the scope tree in the same way, and shown beside it: "this costs us
 this much, and others this much". It is never added to the company's loss and
 no limit applies to it. The engine shows it to owners and to whoever sets
-budgets; what the company does about it is not the engine's to decide. It is a
-stated range and is not yet updated by evidence, and it is not carried into
-the longer horizon.
+budgets; what the company does about it is not the engine's to decide. A loss
+can be recorded with what it cost others as well as what it cost the company,
+and once a person confirms it, that updates what the risk is believed to cost
+them, as the company's own costs update its own. The longer horizon carries
+it too: the loss to others in each of years 1, 5 and 10, and in total.
 
 ### 5.5 Intangible risk
 

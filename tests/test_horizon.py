@@ -1038,3 +1038,49 @@ def test_coverage_follows_when_the_exposure_was_created(company):
     assert s.verify()["consistent"]
     with pytest.raises(AletheiaError):
         covers({2022: -1}, "bad")
+
+
+# --- loss to others over the horizon ----------------------------------------------
+
+
+def test_loss_to_others_is_carried_over_the_horizon(company):
+    s = company.service
+    assert s.get_horizon(agent("pat"), company.platform)["loss_to_others"] is None
+    arrival(company, persistent=True)
+    add_risk(
+        s,
+        "pat",
+        company.platform,
+        "Recorded traffic is read",
+        origin="exogenous",
+        arises_from=None,
+        frequency={"low": 0.1, "high": 0.6},
+        magnitude={"low": 1_000_000, "high": 5_000_000},
+        drivers=[{"driver_id": "drv_arrival", "requires": True}],
+        loss_to_others={"low": 20_000_000, "high": 200_000_000},
+    )
+    add_risk(
+        s,
+        "pat",
+        company.platform,
+        "A forged release cannot be recalled",
+        harm_class="integrity",
+        irreversible=True,
+        frequency={"low": 0.01, "high": 0.03},
+        loss_to_others={"low": 50_000_000, "high": 500_000_000},
+    )
+    view = s.get_horizon(agent("pat"), company.platform)
+    others = view["loss_to_others"]
+    year = {int(y): int(v) for y, v in others["expected_loss_in_year"].items()}
+    tail = {int(y): int(v) for y, v in others["tail_loss_in_year"].items()}
+    total = {int(y): int(v) for y, v in others["expected_loss_to_date"].items()}
+    # The first year is what the scope shows today.
+    scope = s.get_scope(agent("pat"), company.platform)["loss_to_others"]
+    assert str(year[1]) == scope["eal"] and str(tail[1]) == scope["tail"]
+    # It grows as the condition it waits on arrives, and it adds up.
+    assert year[10] > 2 * year[1] and tail[10] > tail[1]
+    assert total[1] == year[1] and total[10] > total[5] > total[1]
+    # It is beside the company's own figures and under no limit.
+    own = {int(y): int(v) for y, v in view["money"]["expected_loss_in_year"].items()}
+    assert year[10] > own[10]
+    assert "over_the_yearly_limit" not in others

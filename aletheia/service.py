@@ -820,6 +820,32 @@ class Service:
         }
 
     @staticmethod
+    def _risk_others(state: RegisterState, risk: Risk, events) -> dict | None:
+        """What one risk would cost people outside the company: as stated, and
+        as now believed after what confirmed losses cost them."""
+        if risk.spec.loss_to_others is None:
+            return None
+        belief = exp.others_belief(state, risk)
+        seen = [
+            e.cost_to_others
+            for e in state.losses.values()
+            if e.risk_id == risk.id and e.status == "confirmed" and e.cost_to_others
+        ]
+        spread = math.sqrt(belief.sigma2 + belief.tau2)
+        return {
+            "per_event": risk.spec.loss_to_others.model_dump(),
+            "per_event_now": {
+                "p5": _money(math.exp(belief.mu - 1.6448536269514722 * spread)),
+                "p50": _money(math.exp(belief.mu)),
+                "p95": _money(math.exp(belief.mu + 1.6448536269514722 * spread)),
+            },
+            "losses_it_rests_on": len(seen),
+            "eal": _money(
+                simulation.simulate_others(risk.id, events, belief, state.settings).mean()
+            ),
+        }
+
+    @staticmethod
     def _others_view(state: RegisterState, e) -> dict | None:
         """What a scope's risks would cost people outside the company. Shown
         beside the company's own loss; never part of it, and under no limit."""
@@ -1097,6 +1123,21 @@ class Service:
             "first full year after its date, and not at all once overdue.",
             "dated_changes": sorted(dated, key=lambda d: d["on"]),
             "money": money,
+            # What the same risks would cost people outside the company, in
+            # each of those years and in total. Under no limit.
+            "loss_to_others": (
+                {
+                    "expected_loss_in_year": {
+                        str(y): _money(h.others_in_year[y][0]) for y in h.years
+                    },
+                    "tail_loss_in_year": {str(y): _money(h.others_in_year[y][1]) for y in h.years},
+                    "expected_loss_to_date": {
+                        str(y): _money(h.others_cumulative[y][0]) for y in h.years
+                    },
+                }
+                if h.others_in_year
+                else None
+            ),
             "priced_risks": [
                 {
                     "risk_id": rid,
@@ -1213,18 +1254,7 @@ class Service:
             "exposure_lasts_years": risk.spec.exposure_lasts_years,
             "exposure_by_year": risk.spec.exposure_by_year,
             "precursor": risk.spec.precursor.model_dump() if risk.spec.precursor else None,
-            "loss_to_others": (
-                {
-                    "per_event": risk.spec.loss_to_others.model_dump(),
-                    "eal": _money(
-                        simulation.simulate_others(
-                            risk.id, own.events, risk.spec.loss_to_others, state.settings
-                        ).mean()
-                    ),
-                }
-                if risk.spec.loss_to_others
-                else None
-            ),
+            "loss_to_others": self._risk_others(state, risk, own.events),
             # Controls on other risks that change how often this one happens.
             "affected_by_controls": [
                 {
@@ -3172,6 +3202,7 @@ class Service:
             "risk": state.risks[e.risk_id].spec.title if e.risk_id else None,
             "occurred_at": e.occurred_at.isoformat(),
             "cost": _money(e.cost) if e.cost else None,
+            "cost_to_others": _money(e.cost_to_others) if e.cost_to_others else None,
             "untrusted_summary": e.summary,
             "reported_by": e.reported_by,
             "decided_by": e.decided_by,
@@ -3236,9 +3267,17 @@ class Service:
         risk_id: str | None = None,
         scope_id: str | None = None,
         cost: float | None = None,
+        cost_to_others: float | None = None,
     ) -> dict:
         if kind not in ("loss", "near_miss"):
             raise AletheiaError("invalid_input", "kind is loss or near_miss")
+        if cost_to_others is not None and (
+            not isinstance(cost_to_others, (int, float))
+            or isinstance(cost_to_others, bool)
+            or cost_to_others <= 0
+            or kind == "near_miss"
+        ):
+            raise AletheiaError("invalid_input", "cost_to_others is a positive amount, for a loss")
         if cost is not None and (
             not isinstance(cost, (int, float)) or isinstance(cost, bool) or cost <= 0
         ):
@@ -3278,6 +3317,7 @@ class Service:
                 risk_id=risk_id,
                 occurred_at=occurred,
                 cost=float(cost) if cost is not None else None,
+                cost_to_others=float(cost_to_others) if cost_to_others is not None else None,
                 summary=summary or "",
                 reported_by=principal.id,
                 status="confirmed" if confirmed else "pending",

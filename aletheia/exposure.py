@@ -87,6 +87,17 @@ def working_controls(state: RegisterState, risk) -> tuple:
     )
 
 
+def others_belief(state: RegisterState, risk):
+    """A risk's loss to others as now believed: its stated range, updated by
+    what its confirmed losses cost people outside the company."""
+    costs = [
+        e.cost_to_others
+        for e in sorted(state.losses.values(), key=lambda e: (e.occurred_at, e.id))
+        if e.risk_id == risk.id and e.status == "confirmed" and e.cost_to_others
+    ]
+    return inference.others_belief(risk.spec.loss_to_others, costs, state.settings)
+
+
 def spillover(state: RegisterState, risk_id: str, controls_on) -> float:
     """What controls on other risks multiply this risk's rate by. Each counts
     as far as it is in effect: `controls_on(risk_id)` gives the controls
@@ -195,7 +206,7 @@ def scope_exposure(state: RegisterState, trials: Trials, scope_id: str) -> Expos
             )
             if part_of > 0:
                 theirs = part_of * simulation.simulate_others(
-                    risk.id, trials.risk(risk.id).events, risk.spec.loss_to_others, settings
+                    risk.id, trials.risk(risk.id).events, others_belief(state, risk), settings
                 )
                 outside += theirs
                 outside_parts[risk.id] = float(theirs.mean())
@@ -264,6 +275,10 @@ class Horizon:
     cumulative: dict[int, tuple[float, float]] = field(default_factory=dict)
     # priced risk id -> years -> (chance of a loss by then, expected loss in that year)
     priced: dict[str, dict[int, tuple[float, float]]] = field(default_factory=dict)
+    # Loss to people outside the company: years -> (expected, tail) in that
+    # year alone, and summed over the years to then.
+    others_in_year: dict[int, tuple[float, float]] = field(default_factory=dict)
+    others_cumulative: dict[int, tuple[float, float]] = field(default_factory=dict)
 
 
 def first_full_year(when: datetime, now: datetime) -> int | None:
@@ -360,9 +375,14 @@ def scope_horizon(
         priced={r.id: {} for r, _ in priced},
     )
 
-    def losses(risk, year: int) -> np.ndarray:
-        """One priced risk's loss in each trial of one year, cached by
-        everything that determines it."""
+    theirs = {
+        r.id: others_belief(state, r) for r in everything if r.spec.loss_to_others is not None
+    }
+    others_running = np.zeros(settings.trials)
+
+    def losses(risk, year: int):
+        """One priced risk's trials for one year, cached by everything that
+        determines them."""
         links, in_place = risk.spec.drivers, controls(risk.id, year)
         pushed = spillover(state, risk.id, lambda rid: controls(rid, year))
         once = risk.spec.irreversible
@@ -387,7 +407,7 @@ def scope_horizon(
             )
             if cache:
                 cache.put_trials(key, trials)
-        return trials.loss
+        return trials
 
     for year in range(1, max(years) + 1):
         now: dict[str, np.ndarray] = {}
@@ -401,6 +421,7 @@ def scope_horizon(
                 present.get(driver_id),
             )
         present = now
+        outside = np.zeros(settings.trials)
         for r in harms:
             if year < starts[r.id]:
                 continue
@@ -413,7 +434,12 @@ def scope_horizon(
                 controls(r.id, year),
                 year,
                 spillover(state, r.id, lambda rid, year=year: controls(rid, year)),
+                r.spec.irreversible,
             )
+            if r.spec.irreversible:
+                events = np.where(happened[r.id], 0, events)
+            if r.id in theirs:
+                outside += simulation.simulate_others(r.id, events, theirs[r.id], settings, year)
             happened[r.id] |= events > 0
         total = np.zeros(settings.trials)
         this_year: dict[str, float] = {}
@@ -421,15 +447,31 @@ def scope_horizon(
             if year < starts[r.id]:
                 this_year[r.id] = 0.0
                 continue
-            loss = losses(r, year) * share
+            trials_now = losses(r, year)
+            loss, events = trials_now.loss * share, trials_now.events
             if r.spec.irreversible:
                 # Once it has happened in a trial it does not happen again.
                 loss = np.where(lost[r.id], 0.0, loss)
+                events = np.where(lost[r.id], 0, events)
+            if r.id in theirs:
+                outside += share * simulation.simulate_others(
+                    r.id, events, theirs[r.id], settings, year
+                )
             lost[r.id] |= loss > 0
             this_year[r.id] = float(loss.mean())
             total += loss
         running += total
+        others_running += outside
         if year in years:
+            if theirs:
+                out.others_in_year[year] = (
+                    simulation.expected_loss(outside) * more,
+                    simulation.tail_loss(outside, settings) * more,
+                )
+                out.others_cumulative[year] = (
+                    simulation.expected_loss(others_running) * more,
+                    simulation.tail_loss(others_running, settings) * more,
+                )
             for harm_class in HARM_CLASSES:
                 any_event = np.zeros(settings.trials, dtype=bool)
                 for r in harms:

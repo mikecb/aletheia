@@ -172,6 +172,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--risk")
     p.add_argument("--scope")
     p.add_argument("--cost", type=float)
+    p.add_argument("--cost-to-others", type=float, help="what it cost people outside the company")
     p = sub.add_parser("losses", help="loss events you can see")
     p.add_argument("--as", dest="who", required=True)
     p.add_argument("--status", choices=["pending", "confirmed", "rejected"])
@@ -324,6 +325,7 @@ def _run(args, service: Service, store: PostgresStore):
                 args.risk,
                 args.scope,
                 args.cost,
+                args.cost_to_others,
             )
         case "losses":
             return service.list_losses(person(), args.status)

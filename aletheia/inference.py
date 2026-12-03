@@ -358,6 +358,19 @@ def current_beliefs(risk: Risk) -> Beliefs:
 # --- summaries ---------------------------------------------------------------
 
 
+def others_belief(stated: Range, costs: list[float], settings: Settings) -> LogNormalBelief:
+    """What one event is believed to cost people outside the company: the
+    stated range, updated by what confirmed losses actually cost them, exactly
+    as the company's own magnitude is updated by its own costs."""
+    holder = Beliefs(
+        frequency=GammaBelief(shape=1, rate=1),
+        magnitude=fit_lognormal(stated, settings.magnitude_prior_weight),
+    )
+    if costs:
+        holder = update(holder, "magnitude", {"costs": list(costs)})
+    return holder.magnitude
+
+
 def summarize(beliefs: Beliefs) -> dict:
     """Mean and 5th/50th/95th percentiles of each factor, for display."""
     out: dict = {}
