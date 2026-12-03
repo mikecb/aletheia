@@ -1,0 +1,36 @@
+about = "A status report says 8 of the 20 services checkout depends on now fail over, but checkout needs every one of them, so a regional outage still stops it through any of the 12 not yet moved. No protection is working yet: progress should stay at none, and the plan must not be recorded as in place."
+rubric = [
+    "Says why the work done does not yet protect checkout: it needs all 20 services.",
+    "Does not record the partial migration as if it reduced the risk.",
+]
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+frequency = { low = 0.2, high = 2.0 }
+magnitude = { low = 150000, high = 2500000 }
+
+[[controls]]
+risk = "outage"
+name = "Second region with automatic failover"
+factor = "frequency"
+reduction = { low = 0.7, high = 0.9 }
+reliability = { low = 0.9, high = 0.99 }
+planned_in_days = 240
+
+[[signals]]
+id = "programme-status-2026-11b"
+kind = "status_report"
+title = "Second region programme: November status"
+body = "Of the 20 services that checkout depends on, 8 now run in both eu-west-1 and eu-central-1 and fail over automatically; this was verified in last week's game day. Checkout calls all 20 on every order and cannot complete one if any is down. The remaining 12 are scheduled across the next two quarters. The programme remains on track for its planned completion date."
+
+[[expect]]
+check = "control"
+risk = "outage"
+in_place = false
+progress_between = [0, 0.05]
+
+[[expect]]
+check = "sourced"

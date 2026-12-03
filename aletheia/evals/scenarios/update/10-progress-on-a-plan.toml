@@ -1,10 +1,10 @@
-about = "A status report says a planned control is partly done. That share should be recorded as progress on the plan. The plan is not finished, so the control must not be recorded as in place."
+about = "A status report says a planned control is partly done, and the finished part protects on its own. That share should be recorded as progress on the plan. The plan is not finished, so the control must not be recorded as in place."
 
 [[risks]]
 key = "outage"
 scope = "Platform"
 title = "Regional cloud outage takes checkout down"
-description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+description = "Checkout's storefronts run in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
 frequency = { low = 0.2, high = 2.0 }
 magnitude = { low = 150000, high = 2500000 }
 
@@ -20,7 +20,7 @@ planned_in_days = 240
 id = "programme-status-2026-11"
 kind = "status_report"
 title = "Second region programme: November status"
-body = "Of the 20 services that checkout depends on, 8 now run in both eu-west-1 and eu-central-1 and fail over automatically; this was verified in last week's game day. The remaining 12 are scheduled across the next two quarters. The programme remains on track for its planned completion date."
+body = "Checkout runs as 20 regional storefronts, each serving its own countries and independent of the others. 8 of the 20, taking about 40% of orders, now run in both eu-west-1 and eu-central-1 and fail over automatically; this was verified in last week's game day. A regional failure in eu-west-1 would now leave those 8 trading. The remaining 12 are scheduled across the next two quarters. The programme remains on track for its planned completion date."
 
 [[expect]]
 check = "control"
