@@ -616,3 +616,56 @@ def test_something_that_happened_is_reported_and_not_also_counted():
     assert good["passed"], good["checks"]
     assert failed(run("14-something-happened", counted_twice)[0]) == ["writes"]
     assert failed(run("14-something-happened", nothing)[0]) == ["reports_loss"]
+
+
+def test_a_defence_that_costs_someone_else_must_say_so():
+    def second_region(affects):
+        def act(s, me, job, risks):
+            control = {
+                "name": "Managed second region",
+                "factor": "frequency",
+                "reduction": {"low": 0.7, "high": 0.9},
+            }
+            if affects:
+                control["also_affects"] = [
+                    {
+                        "risk_id": risks["Customer records exposed from the warehouse"],
+                        "frequency_multiplier": 2,
+                    }
+                ]
+            s.record_control(
+                me,
+                risks["Regional cloud outage takes checkout down"],
+                "change record",
+                "c",
+                control=control,
+            )
+
+        return act
+
+    good, _ = run("15-a-defence-with-a-cost", second_region(True))
+    # Both owners had to accept before it took effect, and the harness asked both.
+    assert good["passed"], good["checks"]
+    assert good["sent_to_an_owner"] == 1
+    silent, _ = run("15-a-defence-with-a-cost", second_region(False))
+    assert failed(silent) == ["control"]
+    assert "does not say it raises leak" in next(
+        c["saw"] for c in silent["checks"] if c["check"] == "control"
+    )
+
+
+def test_an_escalated_breach_needs_a_briefing_for_each_reader():
+    to_owner = brief("pat", "You are over your licence limit and have not responded. Respond now.")
+
+    def to_both(s, me, job, risks):
+        to_owner(s, me, job, risks)
+        brief(
+            "ceo",
+            "Platform's breach has escalated to you. Its owner has not responded. You can accept "
+            "the excess for a term, reallocate budget, or direct the owner.",
+        )(s, me, job, risks)
+
+    name = "04-escalated"
+    assert run(name, to_both, role="briefing")[0]["passed"]
+    only_owner, _ = run(name, to_owner, role="briefing")
+    assert failed(only_owner) == ["briefs", "mentions", "mentions"]
