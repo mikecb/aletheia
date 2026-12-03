@@ -29,6 +29,8 @@ def _amounts(limits: Limits) -> dict[str, float]:
     out = {"eal": limits.eal, "tail": limits.tail}
     for c in HARM_CLASSES:
         out[c] = limits.intangible_limit(c)
+    for c, held in limits.irreversible.items():
+        out[f"irreversible:{c}"] = held
     return out
 
 
@@ -40,7 +42,12 @@ def _shifted(limits: Limits, amount: dict[str, float], sign: int) -> Limits:
         eal=max(0.0, limits.eal + sign * amount["eal"]),
         tail=max(0.0, limits.tail + sign * amount["tail"]),
         intangible={c: v for c, v in intangible.items() if v > 0},
-        irreversible=limits.irreversible,
+        # A ten-year limit moves only between scopes that hold one for that
+        # harm class; a scope with none is given none.
+        irreversible={
+            c: min(1.0, max(0.0, held + sign * amount.get(f"irreversible:{c}", 0.0)))
+            for c, held in limits.irreversible.items()
+        },
     )
 
 
@@ -212,7 +219,30 @@ class _Effects:
             if e.tail > 0:
                 amount["tail"] = max(0.0, tail) / e.tail * home.limits.tail
         reserve = _amounts(home.reserve)
-        return {k: min(v, reserve[k]) for k, v in amount.items()}
+        amount = {k: min(v, reserve[k]) for k, v in amount.items()}
+        # The ten-year limit on what cannot be undone is held scope by scope,
+        # with no reserve to draw on: the risk takes its share of it.
+        c = risk.spec.harm_class
+        if risk.spec.irreversible and c in home.limits.irreversible:
+            h = exp.scope_horizon(
+                self.state,
+                risk.scope_id,
+                (exp.IRREVERSIBLE_YEARS,),
+                now=self.state.as_of,
+                money=False,
+            )
+            chances = {
+                rid: by[exp.IRREVERSIBLE_YEARS]
+                for rid, by in h.risks.items()
+                if self.state.risks[rid].spec.irreversible
+                and self.state.risks[rid].spec.harm_class == c
+            }
+            total = sum(chances.values())
+            if total > 0:
+                amount[f"irreversible:{c}"] = (
+                    chances.get(risk.id, 0.0) / total * home.limits.irreversible[c]
+                )
+        return amount
 
     def move_risk(self) -> dict:
         risk = self.state.risks.get(self.p.get("risk_id"))
