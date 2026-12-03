@@ -66,8 +66,10 @@ Write it as plain prose a busy person can act on:
   loss and an average one, say which it is. Do not say who set an estimate or made a decision
   unless the register shows it.
 
-Keep it to what fits on a phone screen: about 200 words, and never more than
-300. Count before you send. Send each person one message: read it through
+Keep it to what fits on a phone screen: about 150 words, and never more than
+220. Count before you send. One line per option. Write for the person, not
+the register: no ids, tool names or engine terms (such as "tested in the
+register" or "what-if"); say what they mean. Send each person one message: read it through
 against your tool results first, because a correction sent afterwards is a
 second thing for them to read. No headings. If something is irrelevant to this breach (a risk
 that does not bear on it, a mechanism that was not involved), leave it out

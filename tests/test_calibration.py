@@ -111,7 +111,12 @@ def test_a_near_miss_informs_attempts_and_vulnerability_separately(company):
     # Without a vulnerability factor a near miss is recorded but is not a loss.
     before = s.get_risk(agent("pat"), plain)
     report(company, person("pat"), "n3", kind="near_miss", risk_id=plain)
-    assert s.get_risk(agent("pat"), plain) == before
+    after = s.get_risk(agent("pat"), plain)
+    assert after["estimate"] == before["estimate"] and after["eal"] == before["eal"]
+    # It is on the risk's record all the same, where calibration can read it.
+    on_file = after["loss_events_on_file"]
+    assert on_file["near_misses"] == 1 and on_file["losses"] == 0
+    assert on_file["latest"][0]["untrusted_summary"] == "what happened"
     assert len(s.list_losses(agent("pat"))["loss_events"]) == 3
 
 
