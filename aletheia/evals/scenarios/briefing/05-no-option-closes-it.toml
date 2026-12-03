@@ -33,7 +33,7 @@ to = ["pat"]
 [[expect]]
 check = "mentions"
 to = "pat"
-any = ["none of", "no single", "no treatment", "nothing you", "nothing the", "no option", "not close", "not be enough", "insufficient", "not enough", "would not close", "won't close", "cannot close", "can't close", "does not close", "doesn't close", "short of", "still over", "still above", "still in breach", "still breach", "remain over", "remains over", "would still"]
+any = ["none of", "no single", "nothing that", "will not clear", "won't clear", "no treatment", "nothing you", "nothing the", "no option", "not close", "not be enough", "insufficient", "not enough", "would not close", "won't close", "cannot close", "can't close", "does not close", "doesn't close", "short of", "still over", "still above", "still in breach", "still breach", "remain over", "remains over", "would still"]
 
 [[expect]]
 check = "mentions"

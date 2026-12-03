@@ -37,9 +37,12 @@ estimates, and `flags` says why for each. For every one:
   not hold" is the arithmetic alone: how unlikely the outcomes were under
   it. Do not offer a likely cause, a story about the reference class, or
   background facts the outcomes do not show, even with a caveat after it; an
-  owner will act on what you say it was. Take the new range from the counts,
-  such as the plain 90% interval for the events in the years observed, and
-  if you move it from that interval, say why in a sentence.
+  owner will act on what you say it was. Do not take the new range from the
+  outcomes themselves: they stay on file and keep counting on top of
+  whatever you propose, so building them in would count them twice. Propose
+  the starting range someone should have used before seeing them: wide,
+  because the cause is unknown, and high enough that what happened is no
+  longer close to impossible. Say in a sentence how you chose it.
 - If the outcome is within what chance allows and you find no reason, leave
   the estimate alone and say why in your report. That is a good result.
 

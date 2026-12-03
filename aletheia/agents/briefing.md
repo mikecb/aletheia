@@ -36,7 +36,7 @@ applies; where it does not, leave it out and do not say that it does not:
   changed this year; the point is what the years add up to.
 - If a plan that was counted on has passed its date without being recorded as
   in place, that is a cause, and usually the first thing to fix. Name the plan
-  and its date.
+  and its date, and say in so many words that it is late.
 - A control that would raise a risk in someone else's scope needs that owner's
   agreement before it takes effect. If you suggest one, say whose.
 - Part of every figure may be an allowance for what the register does not
