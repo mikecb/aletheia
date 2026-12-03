@@ -205,3 +205,20 @@ def test_the_grader_sees_what_a_job_did_to_controls():
     assert control["after"]["planned_for"] is None
     assert control["tests_recorded"] == [{"tests": 4, "failures": 0}]
     assert "controls_before_and_after" in grade.material(s, result)
+
+
+def test_the_grader_sees_the_fields_a_proposal_would_change():
+    def who_bears_it(s, me, job, risks):
+        s.propose_risk_change(
+            me,
+            job["risks"][0]["risk_id"],
+            "finance paper",
+            "c",
+            changes={"loss_to_others": {"low": 180e6, "high": 1.1e9}},
+        )
+
+    s = scenario("13-who-bears-it")
+    result, _ = run(s.name, who_bears_it)
+    (proposal,) = result["proposals"]
+    assert proposal["change"]["loss_to_others"]["low"] == 180e6
+    assert "loss_to_others" in grade.material(s, result)

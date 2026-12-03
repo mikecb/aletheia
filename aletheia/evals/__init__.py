@@ -635,6 +635,9 @@ def run_scenario(
                 "kind": p.kind,
                 "risk": p.spec.model_dump(mode="json") if p.spec else p.risk_id,
                 "ranges": {k: v.model_dump() for k, v in p.ranges.items()},
+                "change": p.change,
+                "control": p.control,
+                "evidence": [e.model_dump(mode="json") for e in p.evidence],
                 "evidence_id": p.evidence_id,
                 "rationale": p.rationale,
             }
