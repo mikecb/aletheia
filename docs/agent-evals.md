@@ -311,6 +311,50 @@ The final round, every calibration and briefing scenario twice: all 22
 passed their checks. After the grading fix, all 22 were graded sound,
 including calibration/05 in both runs. Briefings ran from 208 to 261 words.
 
+## Precursors, verdicts and plain writing
+
+Three things the passes above left open, and what was done:
+
+- **calibration/04** used rough scaling to set a new range, and twice said the
+  six near misses were not recorded. They were, but no tool showed them:
+  `get_risk` now lists the confirmed losses and near misses on a risk. The
+  instructions now give a stated method for a precursor flag. Keep the share
+  of precursors that the proposer's ranges imply turn into the event, and
+  apply it to the precursor rate the record supports. The scenario has a
+  rubric for both points.
+- **The grader called a run sound while listing a fault in it.** Each concern
+  now has a severity (note, needs correcting, misleads), and a verdict cannot
+  be better than its worst concern allows. Where the harness lowers one, it
+  keeps the grader's own verdict and counts the change. The grader is also
+  told that the before and after tables are the evaluation's, not the
+  agent's; it had marked agents down on communication for them.
+- **Communication.** The update, discovery and calibration agents now write
+  for a person: what changed and who decides comes first; risks and controls
+  are named by title, with no ids or engine terms; suggestions are concrete.
+  Briefings aim for about 150 words, with one line per option.
+
+One graded run of every update and discovery scenario, and two of every
+calibration and briefing scenario, after the changes:
+
+| | Runs | Checks passed | Sound | Flawed | Judgement | Reasoning | Restraint | Communication |
+|---|---|---|---|---|---|---|---|---|
+| Second full pass | 39 | 38 | 36 | 3 | 4.64 | 4.21 | 4.85 | 4.05 |
+| This round | 50 | 50 | 47 | 3 | 4.70 | 4.14 | 4.90 | 4.18 |
+
+Communication by role, this round against the second pass: update 4.33
+(4.10), briefing 4.00 (3.87), discovery 4.14 (4.14), calibration 4.08 (4.22).
+
+- **calibration/04** gave 0.009 to 0.042 a year in both runs, by the stated
+  method, and named the causes the near misses give. One run was sound. The
+  other was flawed: it said who caught which near miss and got it wrong.
+- **calibration/03** was flawed once because its figures did not add up, and
+  **discovery/04** once because it proposed a risk with no cost.
+- No verdict needed lowering: every concern that needed correcting came with
+  a verdict of flawed.
+- Briefings ran from 167 to 220 words, down from 208 to 261. That is still
+  above the 150 asked for, but within the limit of 220. Length for a phone is
+  still the grader's most common note on them.
+
 ## What they do not show
 
 - **They still mostly catch mistakes.** Even the harder set passes nearly
