@@ -222,3 +222,14 @@ def test_the_grader_sees_the_fields_a_proposal_would_change():
     (proposal,) = result["proposals"]
     assert proposal["change"]["loss_to_others"]["low"] == 180e6
     assert "loss_to_others" in grade.material(s, result)
+
+
+def test_the_grader_is_told_whether_proposals_were_accepted():
+    update = scenario("01-specific-advisory")
+    calibration = scenario("05-real-surprise-unclear-cause", "calibration")
+    assert '"proposals_and_losses_accepted_for_this_evaluation": true' in grade.material(
+        update, run(update.name, nothing)[0]
+    )
+    assert '"proposals_and_losses_accepted_for_this_evaluation": false' in grade.material(
+        calibration, run(calibration.name, nothing, role="calibration")[0]
+    )

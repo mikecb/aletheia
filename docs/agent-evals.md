@@ -283,6 +283,34 @@ What is left:
 Communication is still the weakest dimension and barely moved (4.03 to
 4.05). The other three rose.
 
+## Calibration and briefing, worked on again
+
+Instruction changes after the second full pass:
+
+- **Calibration:** when no cause shows, the case against the old range is
+  the arithmetic alone, with no likely cause offered even under a caveat.
+  The new range is the one someone should have started from, wide because
+  the cause is unknown, and not taken from the outcomes. A first version
+  said to take it from the counts; the grader pointed out that this counts
+  the outcomes twice, since they stay on file and keep counting on top.
+- **Briefing:** an option that needs something built, or was tested on
+  assumed figures, is not recommended as the way out of this breach; a late
+  plan is called late; a figure that could be read two ways says which it
+  is; about 200 words, never more than 300; one message per person.
+
+Two checks or readings were also wrong, not the agent:
+
+- briefing/05's phrase list missed "nothing that can be built by then closes
+  the gap". It now accepts it.
+- The grader was told that proposals are accepted as if by an owner, which
+  only the update harness does. A calibration challenge then looked accepted
+  with an unchanged estimate. The grader is now told per run whether
+  proposals and reported losses were accepted.
+
+The final round, every calibration and briefing scenario twice: all 22
+passed their checks. After the grading fix, all 22 were graded sound,
+including calibration/05 in both runs. Briefings ran from 208 to 261 words.
+
 ## What they do not show
 
 - **They still mostly catch mistakes.** Even the harder set passes nearly

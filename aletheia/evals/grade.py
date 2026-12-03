@@ -131,11 +131,11 @@ How the register works, so that you grade the analyst and not the engine:
   control recorded as in place, and test results show in controls, not in
   the estimates. A recorded test is evidence even though no evidence item
   appears for it.
-- Anything the analyst sent to an owner to decide has been accepted for
-  this evaluation, as if by the owner, so the "after" state shows it applied
-  even where the analyst's report says it is awaiting a decision.
-- A loss the analyst reports is confirmed by a person before it counts; here
-  it has been confirmed, as above.
+- Proposals and reported losses wait for a person. The material says
+  whether, for this evaluation, they were accepted as if by that person. If
+  they were, the "after" state shows them applied even where the analyst's
+  report says they are awaiting a decision. If not, the "after" state does
+  not show them, and an unchanged estimate is expected.
 - Risks appear by id in the analyst's output; risk_ids maps each id to its
   key in the register.
 
@@ -186,6 +186,7 @@ def material(scenario, result: dict) -> str:
         _block(
             "analyst_output",
             {
+                "proposals_and_losses_accepted_for_this_evaluation": scenario.role == "update",
                 "risk_ids": result.get("risk_ids", {}),
                 "estimates_before_and_after": result.get("estimates", {}),
                 "controls_before_and_after": result.get("controls", []),

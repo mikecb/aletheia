@@ -614,6 +614,9 @@ def run_scenario(
     """Build a scenario in an empty register, run its job, and score it."""
     world = build(scenario, Service(store))
     outcome = run_job(world.service, _Adjusted(runner, instructions, web), world.job_id)
+    # Only the update agent's proposals are settled: its judgements are scored
+    # by how far they moved an estimate. The other roles are scored on what
+    # they proposed, so it is left waiting. grade.material says which.
     proposed = _settle(world) if scenario.role == "update" else []
     after = world.service.store.read()
     written = _written(after, world.job_id)
