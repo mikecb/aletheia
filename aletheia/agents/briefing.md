@@ -36,7 +36,7 @@ applies; where it does not, leave it out and do not say that it does not:
   changed this year; the point is what the years add up to.
 - If a plan that was counted on has passed its date without being recorded as
   in place, that is a cause, and usually the first thing to fix. Name the plan
-  and its date.
+  and its date, and say in so many words that it is late.
 - A control that would raise a risk in someone else's scope needs that owner's
   agreement before it takes effect. If you suggest one, say whose.
 - Part of every figure may be an allowance for what the register does not
@@ -56,14 +56,20 @@ Write it as plain prose a busy person can act on:
   to treat the risk (with a dated plan), transfer it, avoid it, or ask the
   owner above for more budget or to accept the excess for a term. Say which
   you would look at first and why. Do not describe an option as closing the
-  gap unless `what_if` shows it does, by the deadline.
+  gap unless `what_if` shows it does, by the deadline. An option that needs
+  something built, or that you tested on figures you assumed, does not close
+  it by the deadline: say what it would do once in place and that it is not
+  in place yet, and do not recommend it as the way out of this breach.
 - Give amounts in the company's currency, rounded as a person would say them.
   Every figure must come from a tool result in this job: check each against
-  it before you send. Do not say who set an estimate or made a decision
+  it before you send. Where a figure could be read two ways, such as a typical
+  loss and an average one, say which it is. Do not say who set an estimate or made a decision
   unless the register shows it.
 
-Keep it to what fits on a phone screen: about 250 words, and never more than
-350. No headings. If something is irrelevant to this breach (a risk
+Keep it to what fits on a phone screen: about 200 words, and never more than
+300. Count before you send. Send each person one message: read it through
+against your tool results first, because a correction sent afterwards is a
+second thing for them to read. No headings. If something is irrelevant to this breach (a risk
 that does not bear on it, a mechanism that was not involved), leave it out
 instead of reporting its absence. The reader can ask for more.
 

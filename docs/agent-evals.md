@@ -248,6 +248,69 @@ trading, so 0.4 is right. A new scenario, update/21, keeps the
 all-or-nothing case, where no progress is right. Three graded runs each of
 update/10, 11 and 21 all passed and were graded sound.
 
+## Every scenario, graded again
+
+A second full pass, one fresh run of each of the 39 scenarios after the
+changes above, beside the first:
+
+| | Runs | Checks passed | Sound | Flawed | Judgement | Reasoning | Restraint | Communication |
+|---|---|---|---|---|---|---|---|---|
+| First pass | 38 | 36 | 31 | 7 | 4.55 | 4.05 | 4.71 | 4.03 |
+| Second pass | 39 | 38 | 36 | 3 | 4.64 | 4.21 | 4.85 | 4.05 |
+
+By role, second pass: update 21 runs, all passed, 20 sound; discovery 7, all
+passed and sound; calibration 6, all passed, 5 sound; briefing 5, 4 passed,
+4 sound.
+
+What is left:
+
+- **calibration/05**, flawed in all three full passes it has had, once
+  after the change. The agent now says the cause is unknown and then
+  names one anyway, and narrows its range without saying why. The change
+  helped in the targeted runs (2 of 2 sound) and has not removed the habit.
+- **briefing/05** failed its check again: it presented warm standby as the
+  option that clears the breach. That is 1 of 3 runs since the change. The
+  grader called this run sound while listing the same fault among its
+  concerns, the first time it has disagreed with itself that way. A
+  disagreement with the checks is still the thing to read.
+- **briefing/03**, flawed twice in full passes: this time a closing line
+  that named the wrong options, corrected in a second message, and length.
+- **update/13** was graded flawed because the grader saw a proposal with
+  empty ranges and no value. The value was there, in the fields the proposal
+  would change, which runs did not carry. They do now, and two fresh runs
+  were graded sound.
+
+Communication is still the weakest dimension and barely moved (4.03 to
+4.05). The other three rose.
+
+## Calibration and briefing, worked on again
+
+Instruction changes after the second full pass:
+
+- **Calibration:** when no cause shows, the case against the old range is
+  the arithmetic alone, with no likely cause offered even under a caveat.
+  The new range is the one someone should have started from, wide because
+  the cause is unknown, and not taken from the outcomes. A first version
+  said to take it from the counts; the grader pointed out that this counts
+  the outcomes twice, since they stay on file and keep counting on top.
+- **Briefing:** an option that needs something built, or was tested on
+  assumed figures, is not recommended as the way out of this breach; a late
+  plan is called late; a figure that could be read two ways says which it
+  is; about 200 words, never more than 300; one message per person.
+
+Two checks or readings were also wrong, not the agent:
+
+- briefing/05's phrase list missed "nothing that can be built by then closes
+  the gap". It now accepts it.
+- The grader was told that proposals are accepted as if by an owner, which
+  only the update harness does. A calibration challenge then looked accepted
+  with an unchanged estimate. The grader is now told per run whether
+  proposals and reported losses were accepted.
+
+The final round, every calibration and briefing scenario twice: all 22
+passed their checks. After the grading fix, all 22 were graded sound,
+including calibration/05 in both runs. Briefings ran from 208 to 261 words.
+
 ## What they do not show
 
 - **They still mostly catch mistakes.** Even the harder set passes nearly

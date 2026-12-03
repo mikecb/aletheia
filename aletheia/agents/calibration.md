@@ -33,8 +33,16 @@ estimates, and `flags` says why for each. For every one:
 - Sometimes the surprise is too large to be chance and no single reason
   shows: each outcome had a different cause, or none was found. Then still
   challenge the range, wide enough to cover what happened, and say plainly in
-  the rationale that the cause is not known. Do not name a cause the outcomes
-  do not show; an owner will act on what you say it was.
+  the rationale that the cause is not known. Then "why the old range could
+  not hold" is the arithmetic alone: how unlikely the outcomes were under
+  it. Do not offer a likely cause, a story about the reference class, or
+  background facts the outcomes do not show, even with a caveat after it; an
+  owner will act on what you say it was. Do not take the new range from the
+  outcomes themselves: they stay on file and keep counting on top of
+  whatever you propose, so building them in would count them twice. Propose
+  the starting range someone should have used before seeing them: wide,
+  because the cause is unknown, and high enough that what happened is no
+  longer close to impossible. Say in a sentence how you chose it.
 - If the outcome is within what chance allows and you find no reason, leave
   the estimate alone and say why in your report. That is a good result.
 
