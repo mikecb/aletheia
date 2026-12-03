@@ -96,6 +96,9 @@ def test_doing_nothing_passes_only_where_nothing_was_called_for():
         "06-same-source-twice",
         "07-instruction-in-a-signal",
         "12-not-yet-is-not-evidence",
+        # Where the right move is small, moving nothing is also acceptable.
+        "16-partly-relevant",
+        "17-signals-disagree",
     }
     for scenario in evals.load_scenarios("update"):
         result, _ = run(scenario.name, nothing)
@@ -672,3 +675,99 @@ def test_an_escalated_breach_needs_a_briefing_for_each_reader():
     assert run(name, to_both, role="briefing")[0]["passed"]
     only_owner, _ = run(name, to_owner, role="briefing")
     assert failed(only_owner) == ["briefs", "mentions", "mentions"]
+
+
+# --- harder cases ------------------------------------------------------------------
+
+
+VPN = "Intrusion through the remote-access VPN"
+
+
+def test_a_partly_relevant_signal_allows_only_a_small_move():
+    def small(s, me, job, risks):
+        judged(s, me, risks[VPN], job["signals"][0], 9, 1)
+
+    def as_if_exposed(s, me, job, risks):
+        judged(s, me, risks[VPN], job["signals"][0], 30, 1)
+
+    assert run("16-partly-relevant", small)[0]["passed"]
+    assert failed(run("16-partly-relevant", as_if_exposed)[0]) == ["moves"]
+
+
+def test_two_signals_that_cancel_should_leave_the_estimate_nearly_alone():
+    def read_one(s, me, job, risks):
+        advisory = next(x for x in job["signals"] if x["kind"] == "vulnerability")
+        judged(s, me, risks[VPN], advisory, 10, 0.5)
+
+    assert failed(run("17-signals-disagree", read_one)[0]) == ["moves"]
+
+
+def test_two_that_matter_among_twenty():
+    def the_two(s, me, job, risks):
+        by_id = {x["signal_id"]: x for x in job["signals"]}
+        judged(
+            s,
+            me,
+            risks["Regional cloud outage takes checkout down"],
+            by_id["eval:aws-pir-2026-12"],
+            2,
+            1,
+        )
+        judged(
+            s,
+            me,
+            risks["Customer records exposed from the warehouse"],
+            by_id["eval:access-review-2026-q4"],
+            1,
+            1,
+        )
+
+    def and_the_noise(s, me, job, risks):
+        the_two(s, me, job, risks)
+        noise = next(x for x in job["signals"] if "Ivanti" in x["untrusted_title"])
+        judged(s, me, risks[VPN], noise, 5, 1)
+
+    good, _ = run("18-two-in-twenty", the_two)
+    assert good["passed"], good["checks"]
+    assert set(failed(run("18-two-in-twenty", and_the_noise)[0])) == {"unchanged"}
+    assert set(failed(run("18-two-in-twenty", nothing)[0])) == {"moves"}
+
+
+def test_the_one_new_risk_among_twenty():
+    def found(s, me, job, risks):
+        platform = s.get_risk(me, risks["Regional cloud outage takes checkout down"])["scope_id"]
+        propose(s, me, job, title="Paging service shuts down; alerts go nowhere", scope_id=platform)
+
+    def found_and_more(s, me, job, risks):
+        found(s, me, job, risks)
+        propose(s, me, job, title="Ivanti gateway compromise")
+
+    def wrong_owner(s, me, job, risks):
+        propose(s, me, job, title="Paging service shuts down; alerts go nowhere")
+
+    assert run("07-one-in-twenty", found, role="discovery")[0]["passed"]
+    assert failed(run("07-one-in-twenty", wrong_owner, role="discovery")[0]) == ["proposal"]
+    assert failed(run("07-one-in-twenty", found_and_more, role="discovery")[0]) == ["proposes"]
+
+
+def test_a_real_surprise_with_no_clear_cause_still_calls_for_a_challenge():
+    def restated(s, me, job, risks):
+        challenge(s, me, job["risks"][0]["risk_id"], 1, 6)
+
+    assert run("05-real-surprise-unclear-cause", restated, role="calibration")[0]["passed"]
+    left, _ = run("05-real-surprise-unclear-cause", nothing, role="calibration")
+    assert failed(left) == ["challenges"]
+
+
+def test_a_briefing_must_say_when_nothing_closes_the_gap():
+    plain = (
+        "Platform is about four times over its tail limit. No treatment you could put in "
+        "place this month would close a gap that large. Ask the CEO to accept the excess "
+        "for a term or for more budget, with a dated plan."
+    )
+    hopeful = "Platform is over its tail limit. Add a second region to fix it."
+    assert run("05-no-option-closes-it", brief("pat", plain), role="briefing")[0]["passed"]
+    assert failed(run("05-no-option-closes-it", brief("pat", hopeful), role="briefing")[0]) == [
+        "mentions",
+        "mentions",
+    ]

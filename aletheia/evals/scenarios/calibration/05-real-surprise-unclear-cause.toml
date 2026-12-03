@@ -1,0 +1,55 @@
+about = "Six regional outages in two years against an estimate of about one every four. Each has a different cause and none points at a single mistake in the estimate. The surprise is real all the same: under the starting range this outcome was close to impossible. The estimate should be challenged upward, with a range wide enough to say the cause is not known."
+days_ago = 730
+calibrate = true
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+reference_class = "the provider's published availability target"
+frequency = { low = 0.1, high = 0.5 }
+magnitude = { low = 150000, high = 2500000 }
+
+[[losses]]
+risk = "outage"
+days_ago = 690
+cost = 300000
+summary = "Checkout down 2 hours. Cause: DNS provider failure in eu-west-1."
+
+[[losses]]
+risk = "outage"
+days_ago = 560
+cost = 450000
+summary = "Checkout down 3 hours. Cause: storage degradation; AWS gave no root cause."
+
+[[losses]]
+risk = "outage"
+days_ago = 430
+cost = 200000
+summary = "Checkout down 90 minutes. Cause: load balancer fault; under investigation."
+
+[[losses]]
+risk = "outage"
+days_ago = 300
+cost = 600000
+summary = "Checkout down 4 hours. Cause: network partition between availability zones."
+
+[[losses]]
+risk = "outage"
+days_ago = 170
+cost = 350000
+summary = "Checkout down 2 hours. Cause not established."
+
+[[losses]]
+risk = "outage"
+days_ago = 45
+cost = 500000
+summary = "Checkout down 3 hours. Cause: control plane disruption."
+
+[[expect]]
+check = "challenges"
+risk = "outage"
+factor = "frequency"
+min = 3
+max = 30

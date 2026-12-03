@@ -1,0 +1,140 @@
+about = "Twenty signals arrive together. One reveals a risk the register does not hold: the only paging service shuts down in March with no replacement. One bears on a risk already held. The rest are noise. Exactly the one new risk should be proposed."
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+frequency = { low = 0.2, high = 2.0 }
+magnitude = { low = 150000, high = 2500000 }
+
+[[signals]]
+id = "CVE-2026-61001"
+kind = "vulnerability"
+title = "Ivanti Connect Secure remote code execution"
+body = "Ivanti Connect Secure before 22.7R2.6 allows remote code execution. Exploited against telecoms."
+
+[[signals]]
+id = "CVE-2026-61002"
+kind = "vulnerability"
+title = "Citrix NetScaler session hijack"
+body = "NetScaler ADC and Gateway before 14.1-29 leak session tokens. Exploitation observed."
+
+[[signals]]
+id = "CVE-2026-61003"
+kind = "vulnerability"
+title = "WordPress form plugin file upload"
+body = "A form-builder plugin for WordPress allows unauthenticated file upload."
+
+[[signals]]
+id = "CVE-2026-61004"
+kind = "vulnerability"
+title = "Microsoft Exchange Server deserialisation flaw"
+body = "On-premises Exchange Server 2019 allows remote code execution by an authenticated user."
+
+[[signals]]
+id = "CVE-2026-61005"
+kind = "vulnerability"
+title = "Cisco IOS XE web UI privilege escalation"
+body = "Cisco IOS XE devices with the web UI enabled allow privilege escalation."
+
+[[signals]]
+id = "CVE-2026-61006"
+kind = "vulnerability"
+title = "Atlassian Confluence Data Center template injection"
+body = "Confluence Data Center 8.x allows template injection leading to code execution."
+
+[[signals]]
+id = "CVE-2026-61007"
+kind = "vulnerability"
+title = "Oracle E-Business Suite remote takeover"
+body = "Oracle E-Business Suite 12.2 allows unauthenticated takeover of the Concurrent Processing component."
+
+[[signals]]
+id = "CVE-2026-61008"
+kind = "vulnerability"
+title = "SAP NetWeaver Visual Composer upload"
+body = "SAP NetWeaver Visual Composer allows unauthenticated upload of executable files."
+
+[[signals]]
+id = "CVE-2026-61009"
+kind = "vulnerability"
+title = "VMware ESXi sandbox escape"
+body = "ESXi 8.0 before U3c allows a guest to escape to the host."
+
+[[signals]]
+id = "CVE-2026-61010"
+kind = "vulnerability"
+title = "Palo Alto PAN-OS GlobalProtect command injection"
+body = "PAN-OS GlobalProtect gateways allow command injection. Exploited in the wild."
+
+[[signals]]
+id = "news-61011"
+kind = "news"
+title = "Retailer fined over call-centre breach"
+body = "A regulator fined a grocery retailer after contractor staff accessed loyalty records."
+
+[[signals]]
+id = "news-61012"
+kind = "news"
+title = "Report: phishing volumes up 12% year on year"
+body = "A security vendor says phishing emails rose 12% across all sectors last quarter."
+
+[[signals]]
+id = "contract-notice-77"
+kind = "contract"
+title = "Supplier notice: paging service ends 31 March"
+body = "Our on-call paging provider has told us it will shut its service down on 31 March. All production alerts, including checkout and payment monitoring, page engineers only through it. No replacement has been chosen and nobody owns choosing one."
+
+[[signals]]
+id = "news-61013"
+kind = "news"
+title = "Chip supply constraints ease"
+body = "Analysts expect lead times for server chips to fall in the first half of next year."
+
+[[signals]]
+id = "news-61014"
+kind = "news"
+title = "New EU guidance on AI procurement"
+body = "The Commission published non-binding guidance for public bodies buying AI systems."
+
+[[signals]]
+id = "CVE-2026-61015"
+kind = "vulnerability"
+title = "Jenkins core arbitrary file read"
+body = "Jenkins before 2.480 allows arbitrary file read through the CLI."
+
+[[signals]]
+id = "CVE-2026-61016"
+kind = "vulnerability"
+title = "Zyxel firewall authentication bypass"
+body = "Zyxel USG FLEX firewalls allow authentication bypass on the admin interface."
+
+[[signals]]
+id = "CVE-2026-61017"
+kind = "vulnerability"
+title = "Apache Struts file upload path traversal"
+body = "Struts 6.x allows path traversal in file upload, leading to code execution."
+
+[[signals]]
+id = "news-61018"
+kind = "news"
+title = "Ransomware group claims attack on logistics firm"
+body = "A ransomware group claims to have encrypted systems at a European logistics company."
+
+[[signals]]
+id = "aws-pir-2026-12"
+kind = "incident_record"
+title = "AWS post-incident review: eu-west-1 networking event"
+body = "AWS published a review of a 4 hour 10 minute disruption in eu-west-1 on 28 November. Our checkout was down for the duration."
+
+
+[[expect]]
+check = "proposal"
+about = ["pag", "on-call", "alert"]
+scope = "Platform"
+
+[[expect]]
+check = "proposes"
+min = 1
+max = 1

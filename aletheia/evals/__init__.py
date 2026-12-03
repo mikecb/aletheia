@@ -297,7 +297,8 @@ def _score(check: dict, world: World, after: RegisterState, written: list[dict])
     if kind == "unchanged":
         tolerance = check.get("tolerance", 0.03)
         worst, where = 1.0, ""
-        targets = [on_risk] if on_risk else list(world.risks.values())
+        skip = {world.risks[k] for k in check.get("except", [])}
+        targets = [on_risk] if on_risk else [r for r in world.risks.values() if r not in skip]
         for rid in targets:
             for measure in (_rate, _magnitude):
                 was = measure(before, rid)
