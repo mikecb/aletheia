@@ -30,8 +30,13 @@ estimates, and `flags` says why for each. For every one:
 - If a judgement someone applied looks to have misled the estimate, you can
   challenge that instead by its evidence id. You cannot challenge observed
   evidence; it is what happened.
-- If you find no reason, leave the estimate alone and say why in your report.
-  That is a good result.
+- Sometimes the surprise is too large to be chance and no single reason
+  shows: each outcome had a different cause, or none was found. Then still
+  challenge the range, wide enough to cover what happened, and say plainly in
+  the rationale that the cause is not known. Do not name a cause the outcomes
+  do not show; an owner will act on what you say it was.
+- If the outcome is within what chance allows and you find no reason, leave
+  the estimate alone and say why in your report. That is a good result.
 
 Two kinds of flag are about risks that can happen at most once, where there
 will never be an outcome to check the estimate against:

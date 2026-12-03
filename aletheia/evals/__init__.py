@@ -554,6 +554,39 @@ def _estimates(world: World, after: RegisterState) -> dict:
     return out
 
 
+def _controls(world: World, after: RegisterState) -> list[dict]:
+    """Each control on a scenario risk, before and after, and the tests the
+    job recorded on it. Controls act on a risk apart from its estimates, so
+    without these a reader cannot see what a control's update changed."""
+    keys = {rid: key for key, rid in world.risks.items()}
+
+    def snapshot(c) -> dict:
+        return {
+            "status": c.status,
+            "planned_for": c.planned_for,
+            "progress": c.progress,
+            "in_place_since": c.in_place_since,
+            "reliability": round((w := inference.control_reliability(c)).a / (w.a + w.b), 3),
+        }
+
+    out = []
+    for c in after.controls.values():
+        if c.risk_id not in keys:
+            continue
+        old = world.before.controls.get(c.id)
+        out.append(
+            {
+                "risk": keys[c.risk_id],
+                "name": c.name,
+                "factor": c.factor,
+                "before": snapshot(old) if old else None,
+                "after": snapshot(c),
+                "tests_recorded": [e.observations for e in c.evidence if e.job_id == world.job_id],
+            }
+        )
+    return out
+
+
 class _Adjusted:
     """A runner with the agent's definition changed for the evaluation: other
     instructions to try, and no web access unless asked for, so that a result
@@ -615,6 +648,7 @@ def run_scenario(
         ],
         "estimates": _estimates(world, after),
         "risk_ids": {rid: key for key, rid in world.risks.items()},
+        "controls": _controls(world, after),
         "losses_reported": [
             {"risk": e.risk_id, "kind": e.kind, "cost": e.cost, "summary": e.summary}
             for e in after.losses.values()

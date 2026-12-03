@@ -51,8 +51,12 @@ about it, or what kind of risk it is:
 
 - A control. `get_risk` lists the controls on a risk, including ones that are
   planned and not yet in place. If a signal reports progress on a plan, record
-  it with `record_control` on that control: `progress` is the share done, and
-  that part counts from now. If it shows the control is fully in place, change
+  it with `record_control` on that control: `progress` is the share of the
+  control's protection that is working now, and that part counts from now.
+  Usually that is the share of the work done. Where nothing protects until
+  the whole is finished, as when an outage would still get through any part
+  not yet moved, it is none until then: leave progress alone and say why in
+  your report. If it shows the control is fully in place, change
   it to `planned_for: null`. If it reports tests of a control, record them as
   `tests`. Do not record a control as in place because a plan says it will be.
 - A control that protects only what comes after it, such as encrypting new
@@ -76,6 +80,11 @@ evidence, which would count it twice. Where `get_risk` shows a `precursor`
 for the risk, an occurrence of that precursor is reported the same way, as a
 near miss; for a risk that can happen at most once it is the only thing its
 estimate can be checked against.
+
+A source that reports our loss may mention other events in passing, such as
+earlier outages a provider had. Do not turn a passing mention into evidence
+unless the source says they touched us. Say in your report that they may be
+worth checking; a person can follow that up.
 
 A reported loss with no cost gives the person confirming it nothing to
 work from. Where the source gives no cost but gives what is needed to work

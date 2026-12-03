@@ -99,6 +99,8 @@ def test_doing_nothing_passes_only_where_nothing_was_called_for():
         # Where the right move is small, moving nothing is also acceptable.
         "16-partly-relevant",
         "17-signals-disagree",
+        # Where the work done protects nothing yet, there is nothing to record.
+        "21-nothing-protects-until-done",
     }
     for scenario in evals.load_scenarios("update"):
         result, _ = run(scenario.name, nothing)
@@ -536,6 +538,12 @@ def test_progress_on_a_plan_is_scored_as_progress():
     assert run("10-progress-on-a-plan", progress(0.4))[0]["passed"]
     for act in (progress(0.9), declared_done, nothing):
         assert failed(run("10-progress-on-a-plan", act)[0]) == ["control"]
+
+    # Where nothing protects until the whole is done, the share of work done
+    # is not progress.
+    assert run("21-nothing-protects-until-done", nothing)[0]["passed"]
+    for act in (progress(0.4), declared_done):
+        assert failed(run("21-nothing-protects-until-done", act)[0]) == ["control"]
 
 
 def test_a_finished_plan_is_recorded_as_in_place_with_its_tests():

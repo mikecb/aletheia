@@ -182,6 +182,72 @@ what it needed. It did not invent one.
 The grader is one model's opinion and has been run once per case. It is a
 reviewer, not a referee: a disagreement is a reason to read the run.
 
+## Every scenario, graded
+
+One fresh run of each of the 38 scenarios, after the two instruction lines
+above, with the grader on. 36 of 38 passed their checks. The grader called 31
+sound and 7 flawed, and none wrong. Mean scores: judgement 4.55, restraint
+4.71, reasoning 4.05, communication 4.03.
+
+| Role | Runs | Checks passed | Sound | Flawed |
+|---|---|---|---|---|
+| update | 20 | 19 | 17 | 3 |
+| discovery | 7 | 7 | 7 | 0 |
+| calibration | 6 | 6 | 5 | 1 |
+| briefing | 5 | 4 | 2 | 3 |
+
+**Where the checks failed** (the grader agreed both times):
+
+- **update/10.** The agent recorded no progress on the plan, though a game
+  day verified 8 of 20 services, because it judged the protection to be
+  nothing yet. That is its own view in place of the reported share of work
+  done. It passed in every earlier run.
+- **briefing/05.** It led with an option said to close the gap, which cannot
+  happen this month, and put the caveat later. It is the second time this
+  scenario has drawn this from the agent.
+
+**Where the checks passed and the grader doubted:**
+
+- **calibration/05** and **update/18**, for the same reasons as in the first
+  graded run: naming a cause the outcomes do not show, and adding judged
+  evidence for events the review mentions only in passing beside the loss it
+  reports. Seen twice each, these are the agent's habits, not chance.
+- **briefing/03 and 04.** Figures that do not match the register, or claims
+  it does not support (who set a starting range, that a risk was recorded
+  today), and messages too long for a phone. Briefings are where the
+  agent's weakest dimension, communication, shows most.
+- **update/11.** The grader said the agent claimed test results the record
+  did not show. The agent was right: the grader was not shown what a job
+  does to controls. Runs now carry each control before and after and the
+  tests recorded, the grading prompt explains that the harness accepts
+  proposals as an owner would, and two fresh runs of update/11 were graded
+  sound.
+
+Those three changes were then made to the instructions:
+
+- **Calibration:** when a surprise is too large for chance and no single
+  reason shows, challenge the range and say the cause is not known.
+- **Update:** do not turn events a source mentions in passing into evidence
+  unless it says they touched us.
+- **Briefing:** say first when nothing closes the gap; claim an option closes
+  it only where `what_if` shows it; check every figure against a tool result;
+  keep to about 250 words.
+
+Graded again, twice each (every calibration and briefing scenario, and
+update 14, 18 and 20), all 30 runs passed their checks and were graded
+sound. calibration/05 and update/18 no longer drew the faults seen twice
+before. Briefings came in at 236 to 304 words.
+
+**update/10 was the scenario's fault.** It failed three runs in a row. The
+agent recorded no progress because checkout needs all 20 services and an
+outage still gets through the 12 not yet moved, so the 8 moved protect
+nothing. The engine counts progress as protection working today, so the
+agent was right. The instructions now define progress that way. update/10
+now describes 20 independent storefronts, where the 8 that fail over keep
+trading, so 0.4 is right. A new scenario, update/21, keeps the
+all-or-nothing case, where no progress is right. Three graded runs each of
+update/10, 11 and 21 all passed and were graded sound.
+
 ## What they do not show
 
 - **They still mostly catch mistakes.** Even the harder set passes nearly
