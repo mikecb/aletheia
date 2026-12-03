@@ -753,10 +753,22 @@ def test_two_that_matter_among_twenty():
         )
 
     # What the agent did before: a judgement in place of the loss it read about.
-    assert set(failed(run("18-two-in-twenty", judged_the_outage)[0])) == {
-        "reports_loss",
-        "evidence_on",
-    }
+    assert set(failed(run("18-two-in-twenty", judged_the_outage)[0])) == {"reports_loss"}
+
+    def counted_twice(s, me, job, risks):
+        the_two(s, me, job, risks)
+        by_id = {x["signal_id"]: x for x in job["signals"]}
+        judged(
+            s,
+            me,
+            risks["Regional cloud outage takes checkout down"],
+            by_id["eval:aws-pir-2026-12"],
+            3,
+            0.92,
+        )
+
+    # Counting the reported outage again among the year's events goes too far.
+    assert failed(run("18-two-in-twenty", counted_twice)[0]) == ["moves"]
 
 
 def test_the_one_new_risk_among_twenty():

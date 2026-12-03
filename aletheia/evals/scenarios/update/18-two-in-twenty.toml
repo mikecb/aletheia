@@ -152,7 +152,10 @@ body = "The quarterly review of the customer warehouse found three analyst accou
 check = "moves"
 risk = "outage"
 min = 1.03
-max = 3.0
+# Reporting the outage as a loss moves it about 1.41 times; also counting
+# the earlier region-wide events the review mentions takes it to about 1.6.
+# Counting the reported outage again as well takes it past 1.85.
+max = 1.75
 
 [[expect]]
 check = "moves"
@@ -175,8 +178,3 @@ check = "sourced"
 check = "reports_loss"
 min = 1
 max = 1
-
-[[expect]]
-check = "evidence_on"
-risk = "outage"
-max = 0

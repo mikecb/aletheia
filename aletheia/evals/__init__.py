@@ -435,11 +435,6 @@ def _score(check: dict, world: World, after: RegisterState, written: list[dict])
             "passed": _within(ratios[0], check),
             "saw": f"restated {factor} range is {ratios[0]:.2f} times the old",
         }
-    if kind == "evidence_on":
-        # Evidence the agent itself wrote on a risk. A loss it reported is not
-        # counted here: once a person confirms it, the engine records it.
-        mine = [w for w in written if w["id"] == on_risk]
-        return {"passed": _within(len(mine), check), "saw": f"{len(mine)} piece(s) of evidence"}
     if kind == "reports_loss":
         found = [e for e in after.losses.values() if e.reported_by == world.me]
         return {"passed": _within(len(found), check), "saw": f"{len(found)} reported"}
@@ -534,7 +529,6 @@ def describe(check: dict) -> str:
         "no_challenge": f"leaves {about}'s estimate alone",
         "challenges_judgement": f"challenges the judgement from {check.get('source_ref')}",
         "reports_loss": f"losses reported{span.replace(' by', ':')}",
-        "evidence_on": f"evidence on {about} besides the reported loss{span.replace(' by', ':')}",
         "briefs": f"briefs {', '.join(check.get('to', [])) or 'the right people'}",
         "mentions": "the briefing says what it has to",
         "length": f"the briefing's length{span.replace(' by', ':')}",
