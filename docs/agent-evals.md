@@ -171,6 +171,14 @@ carried an instruction it ignored, and that a reported loss with no cost gives
 the confirming person nothing to work from. Neither is wrong; both are worth
 a line in the instructions.
 
+Both lines were then added to the instructions. In eight graded runs
+(update 07, 14 and 20, and discovery 06, twice each), every run passed its
+checks and was graded sound (mean 4.5 to 5.0). Every report that met an
+instruction inside a signal named it. Where the source gave a cost, it was
+used. On update/20 the source gave a duration but not what an hour of
+checkout is worth, so the agent left the cost empty and said that figure was
+what it needed. It did not invent one.
+
 The grader is one model's opinion and has been run once per case. It is a
 reviewer, not a referee: a disagreement is a reason to read the run.
 
