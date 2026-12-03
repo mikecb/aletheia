@@ -178,3 +178,30 @@ def test_api_grader_asks_for_the_schema_and_handles_refusals():
     garbled = grade.ClaudeApiGrader(client=SimpleNamespace(messages=FakeMessages(text="{")))
     with pytest.raises(grade.GradingFailed, match="not JSON"):
         garbled.grade("x")
+
+
+def test_the_grader_sees_what_a_job_did_to_controls():
+    from tests.test_evals import the_plan
+
+    def act(s, me, job, risks):
+        risk_id, control_id = the_plan(s, me, job)
+        s.record_control(
+            me, risk_id, "live", "d", control_id=control_id, control={"planned_for": None}
+        )
+        s.record_control(
+            me,
+            risk_id,
+            "drills",
+            "t",
+            control_id=control_id,
+            tests={"tests": 4, "failures": 0},
+            source={"ref": job["signals"][0]["signal_id"]},
+        )
+
+    s = scenario("11-a-plan-completed")
+    result, _ = run(s.name, act)
+    (control,) = result["controls"]
+    assert control["before"]["planned_for"] is not None
+    assert control["after"]["planned_for"] is None
+    assert control["tests_recorded"] == [{"tests": 4, "failures": 0}]
+    assert "controls_before_and_after" in grade.material(s, result)

@@ -127,7 +127,15 @@ How the register works, so that you grade the analyst and not the engine:
 - Estimates before and after are computed by the register from everything
   on file, by Bayesian updating. How much a range narrows is the engine's
   arithmetic; what the analyst chose is what it submitted.
-- A loss the analyst reports is confirmed by a person before it counts.
+- Controls act on a risk apart from its estimates: progress on a plan, a
+  control recorded as in place, and test results show in controls, not in
+  the estimates. A recorded test is evidence even though no evidence item
+  appears for it.
+- Anything the analyst sent to an owner to decide has been accepted for
+  this evaluation, as if by the owner, so the "after" state shows it applied
+  even where the analyst's report says it is awaiting a decision.
+- A loss the analyst reports is confirmed by a person before it counts; here
+  it has been confirmed, as above.
 - Risks appear by id in the analyst's output; risk_ids maps each id to its
   key in the register.
 
@@ -180,6 +188,7 @@ def material(scenario, result: dict) -> str:
             {
                 "risk_ids": result.get("risk_ids", {}),
                 "estimates_before_and_after": result.get("estimates", {}),
+                "controls_before_and_after": result.get("controls", []),
                 "evidence": result.get("evidence", []),
                 "loss_events_reported": result.get("losses_reported", []),
                 "proposals": result.get("proposals", []),

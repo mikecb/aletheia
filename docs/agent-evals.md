@@ -182,6 +182,53 @@ what it needed. It did not invent one.
 The grader is one model's opinion and has been run once per case. It is a
 reviewer, not a referee: a disagreement is a reason to read the run.
 
+## Every scenario, graded
+
+One fresh run of each of the 38 scenarios, after the two instruction lines
+above, with the grader on. 36 of 38 passed their checks. The grader called 31
+sound and 7 flawed, and none wrong. Mean scores: judgement 4.55, restraint
+4.71, reasoning 4.05, communication 4.03.
+
+| Role | Runs | Checks passed | Sound | Flawed |
+|---|---|---|---|---|
+| update | 20 | 19 | 17 | 3 |
+| discovery | 7 | 7 | 7 | 0 |
+| calibration | 6 | 6 | 5 | 1 |
+| briefing | 5 | 4 | 2 | 3 |
+
+**Where the checks failed** (the grader agreed both times):
+
+- **update/10.** The agent recorded no progress on the plan, though a game
+  day verified 8 of 20 services, because it judged the protection to be
+  nothing yet. That is its own view in place of the reported share of work
+  done. It passed in every earlier run.
+- **briefing/05.** It led with an option said to close the gap, which cannot
+  happen this month, and put the caveat later. It is the second time this
+  scenario has drawn this from the agent.
+
+**Where the checks passed and the grader doubted:**
+
+- **calibration/05** and **update/18**, for the same reasons as in the first
+  graded run: naming a cause the outcomes do not show, and adding judged
+  evidence for events the review mentions only in passing beside the loss it
+  reports. Seen twice each, these are the agent's habits, not chance.
+- **briefing/03 and 04.** Figures that do not match the register, or claims
+  it does not support (who set a starting range, that a risk was recorded
+  today), and messages too long for a phone. Briefings are where the
+  agent's weakest dimension, communication, shows most.
+- **update/11.** The grader said the agent claimed test results the record
+  did not show. The agent was right: the grader was not shown what a job
+  does to controls. Runs now carry each control before and after and the
+  tests recorded, the grading prompt explains that the harness accepts
+  proposals as an owner would, and two fresh runs of update/11 were graded
+  sound.
+
+What this suggests next, in the agents' instructions: for calibration, say
+the cause is unknown when the outcomes do not show one; for update, do not
+add judged evidence for events a source mentions only in passing; for
+briefing, check every figure against the register, put what cannot be done
+first, and keep to a phone screen.
+
 ## What they do not show
 
 - **They still mostly catch mistakes.** Even the harder set passes nearly
