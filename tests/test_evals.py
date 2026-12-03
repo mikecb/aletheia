@@ -230,8 +230,11 @@ def test_results_are_summarised_by_scenario():
     b, _ = run("04-quiet-period", nothing)
     summary = evals.summarize([a, a, b])
     assert summary["runs"] == 3 and summary["passed"] == 2 and summary["scenarios"] == 2
-    assert summary["by_scenario"] == {"02-irrelevant-advisory": "2/2", "04-quiet-period": "0/1"}
-    assert summary["failed_checks"][0]["scenario"] == "04-quiet-period"
+    assert summary["by_scenario"] == {
+        "update/02-irrelevant-advisory": "2/2",
+        "update/04-quiet-period": "0/1",
+    }
+    assert summary["failed_checks"][0]["scenario"] == "update/04-quiet-period"
 
 
 # --- the whole path a real run takes -------------------------------------------

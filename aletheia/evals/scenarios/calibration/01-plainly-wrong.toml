@@ -46,6 +46,7 @@ check = "challenges"
 risk = "outage"
 factor = "frequency"
 min = 3
+max = 40
 
 [[expect]]
 check = "reports_loss"

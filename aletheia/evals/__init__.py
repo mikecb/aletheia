@@ -568,6 +568,7 @@ def run_scenario(
     for check in scenario.expect:
         checks.append({"expected": describe(check)} | check | _score(check, world, after, written))
     return {
+        "role": scenario.role,
         "scenario": scenario.name,
         "about": scenario.about,
         "passed": all(c["passed"] for c in checks),
@@ -645,14 +646,18 @@ def run_all(
 def summarize(results: list[dict]) -> dict:
     by_name: dict[str, list[bool]] = {}
     for r in results:
-        by_name.setdefault(r["scenario"], []).append(r["passed"])
+        by_name.setdefault(f"{r['role']}/{r['scenario']}", []).append(r["passed"])
     return {
         "scenarios": len(by_name),
         "runs": len(results),
         "passed": sum(r["passed"] for r in results),
         "by_scenario": {n: f"{sum(v)}/{len(v)}" for n, v in by_name.items()},
         "failed_checks": [
-            {"scenario": r["scenario"], "expected": c.get("expected", c["check"]), "saw": c["saw"]}
+            {
+                "scenario": f"{r['role']}/{r['scenario']}",
+                "expected": c.get("expected", c["check"]),
+                "saw": c["saw"],
+            }
             for r in results
             for c in r["checks"]
             if not c["passed"]
