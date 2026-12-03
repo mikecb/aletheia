@@ -169,6 +169,8 @@ agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
 {% for label, key, limit in (("Expected loss in that year", "expected_loss_in_year", "eal"), ("Tail loss in that year", "tail_loss_in_year", "tail")) %}
 <tr><td>{{ label }}</td>{% for y in horizon.years %}<td class="n{% if horizon.money.over_the_yearly_limit and horizon.money.over_the_yearly_limit[limit][y|string] %} state breached{% endif %}">{{ horizon.money[key][y|string]|money }}</td>{% endfor %}</tr>{% endfor %}
 <tr><td class="muted">Expected loss in total by then</td>{% for y in horizon.years %}<td class="n muted">{{ horizon.money.expected_loss_to_date[y|string]|money }}</td>{% endfor %}</tr>
+{% if horizon.loss_to_others %}<tr><td>Expected loss to others in that year</td>{% for y in horizon.years %}<td class="n">{{ horizon.loss_to_others.expected_loss_in_year[y|string]|money }}</td>{% endfor %}</tr>
+<tr><td>Tail loss to others in that year</td>{% for y in horizon.years %}<td class="n">{{ horizon.loss_to_others.tail_loss_in_year[y|string]|money }}</td>{% endfor %}</tr>{% endif %}
 </table></div>{% if horizon.money.yearly_limits %}<p class="muted">Figures in red are over the yearly limit
  ({{ horizon.money.yearly_limits.eal|money }} expected, {{ horizon.money.yearly_limits.tail|money }} tail).</p>{% endif %}{% endif %}
 {% if horizon.harm_classes %}<p class="muted">The chance of each kind of harm happening at least once. A yearly limit,

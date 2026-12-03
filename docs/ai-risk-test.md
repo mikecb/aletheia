@@ -108,7 +108,8 @@ those choices. The register is `examples/ai_risk.py`; run it with
    register would show a frontier developer almost none of it. We had to make
    civilisation the "company" to see it, and then nobody owns the top. A risk
    can now state what one event costs others, and that is rolled up and shown
-   beside the company's own loss. It is shown and not limited: the engine
+   beside the company's own loss, updated by what recorded losses cost them,
+   and carried over the longer horizon. It is shown and not limited: the engine
    makes the externality visible to the people who own the risk, and holds
    nobody to it.
 7. **Harm classes.** There is no class for loss of freedom or for

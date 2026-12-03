@@ -567,6 +567,9 @@ class LossEvent(Model):
     risk_id: str | None = None
     occurred_at: datetime
     cost: float | None = None
+    # What it cost people outside the company, where that is known. It updates
+    # the risk's loss to others, and nothing else.
+    cost_to_others: float | None = None
     summary: str = ""
     reported_by: str
     status: Literal["pending", "confirmed", "rejected"] = "pending"

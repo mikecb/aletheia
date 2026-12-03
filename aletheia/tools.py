@@ -362,9 +362,11 @@ def build_server(
         risk_id: str | None = None,
         scope_id: str | None = None,
         cost: float | None = None,
+        cost_to_others: float | None = None,
     ) -> dict:
         """Report something that actually happened: a loss (with its cost if
-        known) or a near miss. Name the risk it belongs to, or only the scope
+        known, and what it cost people outside the company if that is known)
+        or a near miss. Name the risk it belongs to, or only the scope
         if no risk in the register covers it. It updates estimates once a
         person has confirmed it; an event that matches no risk is sent to a
         discovery agent."""
@@ -378,6 +380,7 @@ def build_server(
             risk_id,
             scope_id,
             cost,
+            cost_to_others,
         )
 
     @server.tool()

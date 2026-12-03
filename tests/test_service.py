@@ -909,3 +909,67 @@ def test_an_intangible_risk_can_carry_a_loss_to_others(company):
     # Unpriced for the company, and still a cost to someone.
     assert int(view["loss_to_others"]["eal"]) > 1_000_000
     assert view["loss_to_others"]["by_risk"][0]["title"] == "Unsafe rollout"
+
+
+def test_what_a_loss_cost_others_updates_what_the_risk_would_cost_them(company):
+    s = company.service
+    theirs = add_risk(
+        s,
+        "dee",
+        company.data,
+        "Customer records exposed",
+        frequency={"low": 0.5, "high": 1.5},
+        magnitude={"low": 100_000, "high": 300_000},
+        loss_to_others={"low": 2_000_000, "high": 6_000_000},
+    )
+    before = s.get_risk(agent("dee"), theirs)
+    stated = before["loss_to_others"]
+    assert stated["losses_it_rests_on"] == 0
+    assert 2_000_000 < int(stated["per_event_now"]["p50"]) < 6_000_000
+
+    def loss(key, to_others, who=None):
+        return s.report_loss_event(
+            who or person("dee"),
+            kind="loss",
+            occurred_on="2026-12-01",
+            summary="records exposed",
+            rationale="seen",
+            idempotency_key=key,
+            risk_id=theirs,
+            cost=200_000,
+            cost_to_others=to_others,
+        )
+
+    # An agent's report waits for a person, as for any loss.
+    pending = loss("a", 40_000_000, who=agent("dee"))
+    assert s.get_risk(agent("dee"), theirs)["loss_to_others"] == stated
+    (item,) = s.list_my_actions(agent("dee"))["actions"]
+    assert item["cost_to_others"] == "40000000"
+    s.decide_loss(person("dee"), pending["event_id"], "confirm")
+    for n in range(3):
+        loss(f"b{n}", 40_000_000)
+    after = s.get_risk(agent("dee"), theirs)
+    now = after["loss_to_others"]
+    # Four losses that each cost others about ten times what was stated.
+    assert now["losses_it_rests_on"] == 4 and now["per_event"] == stated["per_event"]
+    assert int(now["per_event_now"]["p50"]) > 3 * int(stated["per_event_now"]["p50"])
+    scope = s.get_scope(agent("dee"), company.data)
+    assert int(scope["loss_to_others"]["eal"]) > 2 * int(stated["eal"])
+    # The company's own cost was as expected, so its own size estimate barely moves.
+    own_before = before["estimate"]["magnitude"]["mean"]
+    assert after["estimate"]["magnitude"]["mean"] == pytest.approx(own_before, rel=0.25)
+    assert s.verify()["consistent"]
+    for bad in (-1, 0, "lots"):
+        with pytest.raises(AletheiaError):
+            loss("bad", bad)
+    with pytest.raises(AletheiaError):
+        s.report_loss_event(
+            person("dee"),
+            kind="near_miss",
+            occurred_on="2026-12-01",
+            summary="x",
+            rationale="x",
+            idempotency_key="nm",
+            risk_id=theirs,
+            cost_to_others=5,
+        )

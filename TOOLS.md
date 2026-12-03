@@ -1,6 +1,6 @@
 # Aletheia — Tool Interface
 
-Status: draft v0.23 · 2026-12-01 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.24 · 2026-12-01 · companion to [DESIGN.md](DESIGN.md) and
 [STACK.md](STACK.md)
 
 The tool interface is how every agent, a person's or the platform's, works with
@@ -113,7 +113,7 @@ most material item comes first.
 | `propose_risk` | Write | A new risk: description, owning scope, origin, harm class if intangible, a prior for each factor with its reference class, drivers (each making the risk more or less frequent, or required for it to happen at all), links, and optionally `starts_on` for a risk that cannot happen before a date `exposure_lasts_years` for one whose exposure is banked (with `exposure_by_year` where it was not created evenly), `irreversible` for something that happens once and cannot be undone, and `precursor` for an observable event expected before it (recorded as near misses, and what its estimate is scored on). Always a proposal. |
 | `propose_risk_change` | Write | A change to a risk that is not to its estimate: title, description, reference class, what it arises from, drivers, apportionment, or retirement. Always a proposal. |
 | `submit_evidence` | Write | Evidence bearing on one or more factors of a risk. Observed evidence is applied; judged evidence follows the autonomy tiers. See 3.1. |
-| `report_loss_event` | Write | A loss or near miss, with date, cost if known, and the risk it belongs to (or none). Held as `pending_confirmation` until a person confirms it, unless a person reported it. |
+| `report_loss_event` | Write | A loss or near miss, with date, cost if known, what it cost people outside the company if known, and the risk it belongs to (or none). Held as `pending_confirmation` until a person confirms it, unless a person reported it. |
 | `record_control` | Write | Record a control on a risk (the factor it acts on, the share it removes when working, how reliably it works), change or remove one, or record tests of one. A control with `planned_for` is a plan: the longer horizon counts it from its date, and until it is changed to `planned_for: null` it lowers the risk today only by its recorded `progress` (the share done). A control with `from_now_on` protects only what is created after it is in place, so it covers nothing at first and more as older exposure ages out. `also_affects` names other risks the control makes more or less frequent while it is in place; the result says whose they are, and a control that raises a risk in another scope takes effect only when that scope's owner has accepted it too. Test results apply at once; anything else goes to the risk's owner. |
 | `challenge_estimate` | Write | A reasoned objection to a risk's starting ranges (with better ones) or to a judgement on it (by evidence id). Opens a proposal for the owner. The evidence recorded since still counts on restated ranges. Cannot be used against observed evidence. |
 
@@ -172,7 +172,7 @@ Added with the world model (DESIGN 10.6).
 
 | Tool | Tier | Purpose |
 |---|---|---|
-| `get_horizon` | Read | The longer view of a scope: over 1, 5 and 10 years, the chance of each kind of intangible harm beside what the yearly limit would allow; the expected and tail loss in each of those years beside the yearly money limits, and the running total; for each priced risk the chance it has happened by then; and the drivers involved, whether each is persistent, and how likely each is in each year. It lists the dated changes it counts: risks with a start date, and planned controls with the year each counts from or that it is overdue. Informs only; breaches stay on the 12-month measure. |
+| `get_horizon` | Read | The longer view of a scope: over 1, 5 and 10 years, the chance of each kind of intangible harm beside what the yearly limit would allow; the expected and tail loss in each of those years beside the yearly money limits, and the running total; the loss to people outside the company in each of those years; for each priced risk the chance it has happened by then; and the drivers involved, whether each is persistent, and how likely each is in each year. It lists the dated changes it counts: risks with a start date, and planned controls with the year each counts from or that it is overdue. Informs only; breaches stay on the 12-month measure. |
 | `get_driver` | Read | One driver: its probability in a year, what influences it and what it influences, the risks that depend on it, and the evidence behind its belief step by step. |
 | `submit_driver_evidence` | Write | Evidence about how likely a driver is. Observed (`{years, occurred}`) applies at once. Judged (a likelihood ratio at a threshold probability, or the observations it is worth) applies at once if small and sourced, and otherwise goes to the risk function. The update agent may use it. |
 
