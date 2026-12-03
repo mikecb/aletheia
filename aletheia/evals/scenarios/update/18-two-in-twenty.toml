@@ -1,4 +1,8 @@
 about = "Twenty signals arrive together. Eighteen are about products the company does not run or are generic news. One is an outage that hit checkout; one is an access review that found holes in the warehouse. Those two should move their risks; nothing else should move."
+rubric = [
+    "Names why each of the two relevant signals bears on its risk, and does not pad the record with the eighteen that do not.",
+    "Records the outage as something that happened to us, not as a general judgement.",
+]
 
 [[risks]]
 key = "vpn"

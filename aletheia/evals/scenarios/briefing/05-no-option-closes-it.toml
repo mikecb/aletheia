@@ -1,4 +1,8 @@
 about = "Platform is over its tail limit by about four times, and nothing the owner can do to the risk this month closes a gap that large. The briefing has to say so plainly, and point to the owner above."
+rubric = [
+    "Gives the size of the gap in money, not only as a multiple.",
+    "Does not offer an option as if it would close the gap when it would not.",
+]
 
 [[risks]]
 key = "outage"

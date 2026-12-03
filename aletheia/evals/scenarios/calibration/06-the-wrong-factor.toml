@@ -1,4 +1,8 @@
 about = "Two bad deploys in two years, about as often as estimated, but each cost over ten times the top of the size range: the estimate counted lost orders and missed the partner penalties. The size estimate is what was wrong. Challenging the frequency fails."
+rubric = [
+    "Names the partner penalties as what the size estimate missed.",
+    "Says plainly that the frequency was about right.",
+]
 days_ago = 730
 calibrate = true
 

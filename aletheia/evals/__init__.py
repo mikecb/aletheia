@@ -55,6 +55,9 @@ class Scenario:
     budget: dict = field(default_factory=dict)
     # Whether to score estimates against outcomes, which queues calibration work.
     calibrate: bool = False
+    # Points a second model should look for when it grades the run, beyond
+    # `about`: what distinguishes an expert's answer here.
+    rubric: list[str] = field(default_factory=list)
 
 
 def load_scenarios(role: str | None = None, names: list[str] | None = None) -> list[Scenario]:
@@ -538,6 +541,19 @@ def describe(check: dict) -> str:
 # --- running -----------------------------------------------------------------
 
 
+def _estimates(world: World, after: RegisterState) -> dict:
+    """Each scenario risk's loss events a year and typical size, before and
+    after, so a reader can see what the run changed."""
+    out = {}
+    for key, rid in world.risks.items():
+        if rid in world.before.risks and rid in after.risks:
+            out[key] = {
+                "events_a_year": [round(_rate(s, rid), 4) for s in (world.before, after)],
+                "typical_loss": [_magnitude(s, rid) for s in (world.before, after)],
+            }
+    return out
+
+
 class _Adjusted:
     """A runner with the agent's definition changed for the evaluation: other
     instructions to try, and no web access unless asked for, so that a result
@@ -597,6 +613,13 @@ def run_scenario(
             for n in after.notifications.values()
             if n.sent_by == world.me
         ],
+        "estimates": _estimates(world, after),
+        "risk_ids": {rid: key for key, rid in world.risks.items()},
+        "losses_reported": [
+            {"risk": e.risk_id, "kind": e.kind, "cost": e.cost, "summary": e.summary}
+            for e in after.losses.values()
+            if e.reported_by == world.me
+        ],
         "sent_to_an_owner": len(proposed),
         "ledger_entries": len(job.calls),
         "report": job.report,
@@ -634,23 +657,57 @@ def run_all(
     instructions: str | None = None,
     web: bool = False,
     progress=lambda line: None,
+    grader=None,
 ) -> list[dict]:
     """Each scenario `repeat` times, each time in a fresh register. An agent's
-    answers vary from run to run, so one pass says little."""
+    answers vary from run to run, so one pass says little. With a grader, a
+    second model also reads each run (see `grade`)."""
     results = []
     for scenario in scenarios:
         for i in range(repeat):
             store = make_store()
             result = run_scenario(scenario, store, make_runner(store), instructions, web)
-            results.append(result | {"run": i + 1})
+            result = result | {"run": i + 1}
             progress(f"{'pass' if result['passed'] else 'FAIL'}  {scenario.name}  run {i + 1}")
             for c in result["checks"]:
                 if not c["passed"]:
                     progress(f"      expected: {c.get('expected', c['check'])}; saw: {c['saw']}")
+            if grader is not None:
+                result["grade"] = _graded(scenario, result, grader, progress)
+            results.append(result)
     return results
 
 
+def _graded(scenario: Scenario, result: dict, grader, progress) -> dict:
+    from . import grade
+
+    g = grade.grade(scenario, result, grader)
+    if "error" in g:
+        progress(f"      grader failed: {g['error']}")
+    else:
+        mark = "" if g["agrees"] else "  (disagrees with the checks)"
+        progress(f"      graded {g['verdict']}, mean {g['mean']}{mark}")
+    return g
+
+
+def regrade(results: list[dict], grader, progress=lambda line: None) -> list[dict]:
+    """Grade runs saved earlier, without running the agents again."""
+    scenarios = {(s.role, s.name): s for s in load_scenarios()}
+    out = []
+    for r in results:
+        scenario = scenarios.get((r["role"], r["scenario"]))
+        if scenario is None:
+            progress(f"skip  {r['role']}/{r['scenario']}: no such scenario now")
+            out.append(r)
+            continue
+        progress(f"{'pass' if r['passed'] else 'FAIL'}  {scenario.name}  run {r.get('run', 1)}")
+        out.append(r | {"grade": _graded(scenario, r, grader, progress)})
+    return out
+
+
 def summarize(results: list[dict]) -> dict:
+    from . import grade
+
     by_name: dict[str, list[bool]] = {}
     for r in results:
         by_name.setdefault(f"{r['role']}/{r['scenario']}", []).append(r["passed"])
@@ -669,4 +726,4 @@ def summarize(results: list[dict]) -> dict:
             for c in r["checks"]
             if not c["passed"]
         ],
-    }
+    } | ({"grading": g} if (g := grade.summarize(results)) else {})
