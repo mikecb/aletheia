@@ -416,3 +416,101 @@ def test_a_re_org_drafted_then_overtaken_cannot_be_committed(org):
     )
     change(org, "pat", "merge", "g1", scope_id=org.sre, target_id=org.platform)
     assert err(s.commit_draft, person("ceo"), draft["draft_id"]).code == "stale_draft"
+
+
+# --- the ten-year limit on what cannot be undone ---------------------------------
+
+
+def ten_year(org, scope_id, who="ceo"):
+    held = org.service.get_scope(agent(who), scope_id)["budget"]["limits"]["irreversible"]
+    return held.get("licence_to_operate")
+
+
+@pytest.fixture
+def final(org):
+    """Platform and Data each hold a ten-year limit; Platform owns two
+    irreversible risks of about the same size, SRE one more."""
+    s = org.service
+    spec = {
+        "harm_class": "licence_to_operate",
+        "irreversible": True,
+        "frequency": {"low": 0.004, "high": 0.012},
+    }
+    org.risks["licence"] = add_risk(s, "pat", org.platform, "Licence withdrawn for good", **spec)
+    org.risks["charter"] = add_risk(s, "pat", org.platform, "Charter revoked", **spec)
+    org.risks["cert"] = add_risk(s, "sam", org.sre, "Certification lost for good", **spec)
+    yearly = {"licence_to_operate": 0.2}
+    d = s.draft_budget_allocation(
+        agent("ceo"),
+        org.root,
+        "ten-year limits",
+        "t1",
+        limits={
+            "eal": 100 * M,
+            "tail": 400 * M,
+            "intangible": {"licence_to_operate": 0.6},
+            "irreversible": {"licence_to_operate": 0.5},
+        },
+        allocations={
+            org.platform: {
+                "eal": 50 * M,
+                "tail": 200 * M,
+                "intangible": yearly,
+                "irreversible": {"licence_to_operate": 0.3},
+            },
+            org.data: {
+                "eal": 30 * M,
+                "tail": 120 * M,
+                "intangible": yearly,
+                "irreversible": {"licence_to_operate": 0.1},
+            },
+        },
+    )
+    s.commit_draft(person("ceo"), d["draft_id"])
+    return org
+
+
+def test_a_risk_that_moves_takes_its_share_of_the_ten_year_limit(final):
+    org = final
+    assert (ten_year(org, org.platform), ten_year(org, org.data)) == (0.3, 0.1)
+    draft, _ = change(
+        org, "ceo", "move_risk", "m1", risk_id=org.risks["licence"], target_id=org.data
+    )
+    platform, data = ten_year(org, org.platform), ten_year(org, org.data)
+    # One of three like risks beneath Platform: about a third of its limit goes.
+    moved = 0.3 - platform
+    assert moved == pytest.approx(0.1, abs=0.03)
+    assert data == pytest.approx(0.1 + moved, abs=1e-6)
+    # The company's own limit covers both before and after.
+    assert ten_year(org, org.root) == 0.5
+    assert draft["draft_id"] and org.service.verify()["consistent"]
+
+
+def test_a_scope_with_no_ten_year_limit_is_not_given_one(final):
+    org = final
+    assert ten_year(org, org.sre) is None
+    change(org, "pat", "move_risk", "m2", risk_id=org.risks["charter"], target_id=org.sre)
+    # The risk is still beneath Platform, whose limit covers everything
+    # beneath it, so that limit stays; SRE never had one and still has none.
+    assert ten_year(org, org.sre) is None
+    assert ten_year(org, org.platform) == 0.3
+
+
+def test_a_scope_that_moves_takes_its_ten_year_limit_with_it(final):
+    org = final
+    s = org.service
+    d = s.draft_budget_allocation(
+        agent("pat"),
+        org.platform,
+        "give SRE a ten-year limit",
+        "t2",
+        allocations={
+            org.sre: {"eal": 10 * M, "tail": 40 * M, "irreversible": {"licence_to_operate": 0.08}}
+        },
+    )
+    s.commit_draft(person("pat"), d["draft_id"])
+    change(org, "ceo", "move", "m3", scope_id=org.sre, parent_id=org.data)
+    assert ten_year(org, org.sre) == 0.08
+    assert ten_year(org, org.platform) == pytest.approx(0.22, abs=1e-6)
+    assert ten_year(org, org.data) == pytest.approx(0.18, abs=1e-6)
+    assert ten_year(org, org.root) == 0.5

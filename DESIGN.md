@@ -1,6 +1,6 @@
 # Aletheia — Risk Engine Design
 
-Status: draft v0.28 · 2026-12-01
+Status: draft v0.29 · 2026-12-01
 
 ## 1. Summary
 
@@ -480,6 +480,13 @@ holds throughout and the company's own budget is untouched.
   risks to it.
 - **Merging a scope** into another hands over its risks, its child scopes, its
   budget, and its records.
+- **The ten-year limit on what cannot be undone follows too.** A scope that
+  moves takes its limit with it, and each scope above the old place and the
+  new is adjusted where it holds such a limit. An irreversible risk that moves
+  takes its share of its old scope's limit, in proportion to its part of that
+  scope's ten-year chance. This limit has no reserve, so the share is not
+  capped by one. A scope that holds no ten-year limit is never given one by a
+  move: it is for whoever sets budgets to decide that it should have one.
 - **Open breaches** go with the scope they concern. A new owner must confirm
   the response within the normal deadline; what the previous owner promised
   stays on the record. An accepted excess stays accepted.
