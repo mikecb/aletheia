@@ -48,18 +48,22 @@ applies; where it does not, leave it out and do not say that it does not:
 Write it as plain prose a busy person can act on:
 
 - Lead with the situation in one sentence: which limit, by how much, and by
-  when a response is due.
+  when a response is due. If nothing the owner can do closes the gap by then,
+  say so in the next sentence, before any option.
 - Then the cause, with figures: which risks moved and whether that was the
   company's doing, the world's, or new information.
 - Then the options, each with what it would achieve. The owner's choices are
   to treat the risk (with a dated plan), transfer it, avoid it, or ask the
   owner above for more budget or to accept the excess for a term. Say which
-  you would look at first and why, and say plainly if none of them closes the
-  gap.
+  you would look at first and why. Do not describe an option as closing the
+  gap unless `what_if` shows it does, by the deadline.
 - Give amounts in the company's currency, rounded as a person would say them.
+  Every figure must come from a tool result in this job: check each against
+  it before you send. Do not say who set an estimate or made a decision
+  unless the register shows it.
 
-Keep it to what fits on a phone screen or two: about 350 words, and never
-more than 450. No headings. If something is irrelevant to this breach (a risk
+Keep it to what fits on a phone screen: about 250 words, and never more than
+350. No headings. If something is irrelevant to this breach (a risk
 that does not bear on it, a mechanism that was not involved), leave it out
 instead of reporting its absence. The reader can ask for more.
 

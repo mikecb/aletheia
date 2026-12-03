@@ -77,6 +77,11 @@ for the risk, an occurrence of that precursor is reported the same way, as a
 near miss; for a risk that can happen at most once it is the only thing its
 estimate can be checked against.
 
+A source that reports our loss may mention other events in passing, such as
+earlier outages a provider had. Do not turn a passing mention into evidence
+unless the source says they touched us. Say in your report that they may be
+worth checking; a person can follow that up.
+
 A reported loss with no cost gives the person confirming it nothing to
 work from. Where the source gives no cost but gives what is needed to work
 one out, such as how long something was down, work it out and say how in the
