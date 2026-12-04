@@ -987,6 +987,16 @@ differ from conditions outside in four ways, and each changes how one is held.
   understaffed monitoring team misses everything at once. The condition is
   drawn once in each simulated year and shared, so the controls it touches
   fail together in the same trials.
+- **One effect, with departures.** A condition states one change in odds for
+  each band, and every control linked to it starts from that. A change in
+  odds takes more from a weak control than a strong one and never takes a
+  reliability below zero. A control's owner may give it a range of its own
+  where they know better, as for an automated control that staffing barely
+  touches; otherwise it inherits the condition's. Each control's effect then
+  departs from the shared one only as far as its own tests in that band show,
+  and the tests of every linked control inform the shared effect, as a
+  reference class pools its members. A condition with three bands needs three
+  ranges to start, not three for every control it touches.
 - **A decision can set it.** A decision may say which conditions it starts or
   changes, and for how long: a migration sets "major change in flight" for
   eighteen months. Its evaluation then reaches every risk and control linked
@@ -1088,17 +1098,14 @@ differ from conditions outside in four ways, and each changes how one is held.
 | Internal conditions | Held as drivers owned by a scope, with observed state in a few bands; they may weaken controls as well as raise risks |
 | First inside conditions | Change volume, a major migration in flight, staffing against plan in teams that run controls, and the age of the patch backlog |
 | Levels of a condition | Bands, a handful at most; a continuous effect only if a band proves too coarse |
+| A condition's effect on controls | One change in odds per band, shared by the controls it touches; a control may be given its own range, and departs from the shared one as far as its own tests show |
 | Key risk indicators | Measurements of a condition's state, not risk measures; where red begins is derived from the budget; scored through the condition's links |
 
 ## 13. Open questions
 
 Upside is carried by decisions, weighed beside risk and never netted (10.5).
 The stack is in [STACK.md](STACK.md) and the tool interface in
-[TOOLS.md](TOOLS.md). Open for conditions inside the company (10.7):
-
-- **How a condition weakens controls.** One change in odds for every control
-  it touches is the simplest form. Whether some controls need their own
-  figure is to be decided from the first conditions modelled.
+[TOOLS.md](TOOLS.md). None is outstanding at the design level.
 
 ## 14. References
 
