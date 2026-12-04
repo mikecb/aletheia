@@ -79,13 +79,25 @@ def simulate_driver(
 
 
 def simulate_condition(
-    condition: Condition, settings: Settings, year: int = 1, was: np.ndarray | None = None
+    condition: Condition,
+    settings: Settings,
+    year: int = 1,
+    was: np.ndarray | None = None,
+    floor: int | None = None,
 ) -> np.ndarray:
     """The band a condition inside the company is in, in each trial. In the
     first year a measured condition is in its measured band in every trial;
     one that is not measured is drawn from its chances. In a later year each
     trial's band holds with the chance it `stays`, and otherwise is drawn
-    afresh."""
+    afresh. `floor` is the band a decision taken holds it in at least, at
+    some time in the year."""
+    band = _condition_band(condition, settings, year, was)
+    return band if floor is None else np.maximum(band, floor)
+
+
+def _condition_band(
+    condition: Condition, settings: Settings, year: int, was: np.ndarray | None
+) -> np.ndarray:
     n = settings.trials
     last = len(condition.bands) - 1
     edges = np.cumsum(condition.chances)

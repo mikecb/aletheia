@@ -292,6 +292,19 @@ class ControlCondition(Model):
         return v
 
 
+class ConditionSetting(Model):
+    """A decision's setting of a condition: from `start` until `until` the
+    condition is in at least `band`, whatever is measured or drawn. A
+    migration sets "major change in flight" for as long as it runs."""
+
+    decision_id: str
+    band: int = Field(ge=0)
+    start: datetime
+    until: datetime
+
+    _utc = field_validator("start", "until")(_in_utc)
+
+
 class Condition(Model):
     """A condition inside the company that several risks share: a major
     migration in flight, a team below strength, a backlog nobody is clearing
@@ -316,6 +329,8 @@ class Condition(Model):
     # works in a year by: one figure per band, shared by every control linked
     # to the condition unless a control gives its own. Below 1 weakens them.
     control_odds: dict[str, float] = {}
+    # What decisions taken have set it to, and for how long.
+    decided: list[ConditionSetting] = []
     # The band measured now, by the reading taken at `state_at` from the
     # indicator `state_from`; None while it is not measured.
     state: int | None = None
@@ -340,7 +355,26 @@ class Condition(Model):
             raise ValueError("control_odds are for the bands after the first")
         if any(x <= 0 for x in self.control_odds.values()):
             raise ValueError("an odds multiplier is positive")
+        if any(s.band >= len(self.bands) for s in self.decided):
+            raise ValueError("a decision sets one of the bands")
         return self
+
+    def floor(self, start: datetime | None, end: datetime | None) -> int | None:
+        """The highest band a decision holds it in at any time from `start` to
+        `end`; None if no decision does."""
+        if start is None:
+            return None
+        end = end or start
+        held = [s.band for s in self.decided if s.start <= end and s.until > start]
+        return max(held) if held else None
+
+    def band_at(self, at: datetime | None) -> int | None:
+        """The band it is in at `at`, as far as is known: the band measured,
+        raised to the band a decision holds it in; None if neither."""
+        floor = self.floor(at, at)
+        if floor is None:
+            return self.state
+        return floor if self.state is None else max(self.state, floor)
 
 
 class Indicator(Model):

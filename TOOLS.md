@@ -317,8 +317,18 @@ Input
 ```
 
 Change types: `add_risk`, `change_estimate`, `add_evidence`, `driver_evidence`, `retire_risk`,
-`add_control`, `remove_control`, `move_budget`, and `move_risk`. A decision may
-use the first, second, fourth, fifth and sixth.
+`add_control`, `remove_control`, `set_condition`, `move_budget`, and `move_risk`. A
+decision may use `add_risk`, `change_estimate`, `retire_risk`, `add_control`,
+`remove_control` and `set_condition`.
+
+A `set_condition` change (`condition_id`, `band`, `months`, `starts_on`?)
+holds a condition inside the company in at least that band for that many
+months, from `starts_on` or from when the decision is taken. A decision may
+set a condition held by its own scope or one below it. The condition's band
+in a simulated year is never lower than a setting that overlaps that year;
+after the setting ends the band holds or moves on as the condition's `stays`
+says. `get_condition` and `get_risk` list the decisions holding a condition
+(`held_by_decisions`).
 
 An `add_evidence` change takes observations, or a judgement in the shape
 `submit_evidence` takes (`likelihood_ratio` and `threshold`, or

@@ -570,3 +570,88 @@ def test_tests_in_a_bad_band_say_less_about_the_usual_band(company):
     drop_usual = after["reliability"]["now"] - out["control"]["reliability"]["now"]
     assert 0 < drop_bad < drop_usual
     assert s.verify()["consistent"]
+
+
+# --- decisions that set conditions ---------------------------------------------
+
+
+def migrate(company, months=18, band="critical", key="mig", condition_id="cond_staffing"):
+    return company.service.propose_decision(
+        agent("pat"),
+        company.platform,
+        "Move the platform to the new data centre",
+        [
+            {
+                "type": "set_condition",
+                "condition_id": condition_id,
+                "band": band,
+                "months": months,
+            }
+        ],
+        "the old lease ends",
+        key,
+    )
+
+
+def test_a_decision_holds_a_condition_in_a_band(company):
+    from aletheia import exposure as exp
+
+    s = company.service
+    condition(company, control_odds={"stretched": 0.5, "critical": 0.1})
+    link(company)
+    drawn = outage_eal(company)
+
+    for bad, word in (
+        ({"band": "normal"}, "after the first"),
+        ({"months": 0}, "1 to 120"),
+        ({"band": "critical", "months": 6, "condition_id": "cond_none"}, "condition"),
+    ):
+        args = {"months": 18, "band": "critical"} | bad
+        with pytest.raises(AletheiaError) as e:
+            migrate(company, key=f"bad:{word}", **args)
+        assert word in e.value.message, e.value.message
+    s.set_condition(
+        person("rita"),
+        STAFFING | {"id": "cond_data", "scope_id": company.data},
+        "data staffing",
+        "data",
+    )
+    with pytest.raises(AletheiaError) as e:
+        migrate(company, key="elsewhere", condition_id="cond_data")
+    assert "its own scope" in e.value.message
+
+    out = migrate(company)
+    (row,) = [r for r in out["effect"] if r["scope_id"] == company.platform]
+    assert int(row["eal"]["after"]) > int(row["eal"]["before"]) == drawn
+    taken = s.decide_decision(agent("pat"), out["decision_id"], "take", "go", "take")
+    assert taken["conditions_set"][0]["band"] == "critical"
+    held = outage_eal(company)
+    assert held == int(row["eal"]["after"])
+
+    view = s.get_condition(agent("pat"), "cond_staffing")
+    (setting,) = view["held_by_decisions"]
+    assert setting["decision_id"] == out["decision_id"] and setting["now"] is True
+    assert view["measured"] is False
+    (r,) = s.get_risk(agent("pat"), company.risks["outage"])["conditions"]
+    assert r["held_by_decisions"][0]["band"] == "critical"
+
+    # Held in year one and two of the horizon, not in year three.
+    state = company.store.read()
+    c = state.conditions["cond_staffing"]
+    assert [exp.year_floor(state, c, y) for y in (1, 2, 3)] == [2, 2, None]
+    # Once it has run its course, the condition is drawn again.
+    later = state.model_copy(update={"as_of": state.as_of + timedelta(days=600)})
+    assert exp.year_floor(later, c) is None
+
+    # A reading in a better band does not undo the decision: it is a floor.
+    indicator(company)
+    read(company, 2)
+    assert outage_eal(company) == held
+    # And what is observed now is scaled for the band it holds.
+    assert (
+        exp.band_multiplier(
+            company.store.read(), company.store.read().risks[company.risks["outage"]]
+        )
+        == 3
+    )
+    assert s.verify()["consistent"]

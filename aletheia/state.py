@@ -17,6 +17,7 @@ from .model import (
     Breach,
     Budget,
     Condition,
+    ConditionSetting,
     Control,
     Decision,
     Draft,
@@ -332,6 +333,11 @@ def apply(state: RegisterState, entry: Entry) -> None:
                 state.controls[control.id] = control
             for control_id in p.get("controls_removed", []):
                 state.controls[control_id].status = "removed"
+            for item in p.get("conditions_set", []):
+                if item["condition_id"] in state.conditions:
+                    state.conditions[item["condition_id"]].decided.append(
+                        ConditionSetting(**item["setting"])
+                    )
             for change in p.get("restated", []):
                 risk = state.risks[change["risk_id"]]
                 risk.spec = RiskSpec(**change["spec"])
