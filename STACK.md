@@ -158,11 +158,28 @@ A judgement's weight is the caller's stated confidence times its source's
 calibration weight (DESIGN 9). The weight is fixed when the judgement is
 recorded, so replaying the chain never depends on a later calibration run.
 
-**Pooling.** Until a sampler is added, pooling is done by fitting each
-reference class's prior from its members and outside data, and starting new
-risks from that prior. Full hierarchical models (NumPyro is the intended tool)
-come later, behind the same interface, when the register is large enough to
-need them.
+**Pooling.** A reference class is a Gamma–Poisson hierarchy: each member's
+yearly rate is drawn from a Gamma population with mean `m` and shape `a`, and
+each member contributes its observed events over its observed years. The
+population is integrated over a fixed grid of `m` (log-uniform over a wide
+band around the members' pooled rate) and `a` (log-uniform from 0.2 to 50),
+with each member's count negative binomial once its rate is integrated out.
+The prediction for a new member is the mixture of Gammas over the grid,
+projected to the single Gamma that matches its mean and mean log rate (the
+closest Gamma to it). Matching the variance instead would let the widest,
+least likely populations decide how much the class is worth.
+
+The class's Gamma and the estimator's are added as bodies of evidence
+(shape as events, rate as years). A class is used with at least three other
+members of the same shape observed for half a year or more. The result is
+recorded with the prior, so replay never depends on the class as it is now.
+A grid over two parameters is exact enough, deterministic, and takes
+milliseconds; a general sampler (NumPyro) is needed only for models with
+more parameters, such as pooling magnitude's spread as well as its centre.
+
+Outside data for a class (industry counts over many firm-years) is not yet
+used: a pooled count across many firms says where the population's mean is
+but not how much firms differ, and needs its own treatment.
 
 **Replay.** An estimate is a pure function of its starting prior and its
 ordered evidence. Withdrawing evidence means replaying without it.

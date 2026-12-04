@@ -223,6 +223,8 @@ def apply(state: RegisterState, entry: Entry) -> None:
                 proposal.risk_id = risk.id
                 risk.spec = RiskSpec(**p["spec"])
                 risk.priors = Beliefs(**p["priors"])
+                if "pooled" in p:
+                    risk.pooled = p["pooled"]
                 risk.estimated_by = proposal.proposed_by
                 risk.estimated_at = entry.recorded_at
             elif p["status"] == "accepted" and proposal.kind == "withdrawal":
@@ -237,6 +239,7 @@ def apply(state: RegisterState, entry: Entry) -> None:
                     id=p["risk_id"],
                     spec=RiskSpec(**p["spec"]),
                     priors=Beliefs(**p["priors"]),
+                    pooled=p.get("pooled"),
                     created_at=entry.recorded_at,
                     # An owner who amended the ranges owns the estimate.
                     estimated_by=(
@@ -280,6 +283,8 @@ def apply(state: RegisterState, entry: Entry) -> None:
                 risk = state.risks[change["risk_id"]]
                 risk.spec = RiskSpec(**change["spec"])
                 risk.priors = Beliefs(**change["priors"])
+                if "pooled" in change:
+                    risk.pooled = change["pooled"]
                 risk.estimated_by = decision.proposed_by
                 risk.estimated_at = entry.recorded_at
         case "decision_outcome_recorded":

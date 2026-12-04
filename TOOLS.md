@@ -9,7 +9,7 @@ each named for a task someone actually has.
 
 **Built so far (phases 1 to 4):** `whoami`, `list_my_actions`, `get_scope`,
 `list_risks`, `get_risk`, `get_estimate_history`, `search_register`,
-`list_drivers`, `propose_risk`, `submit_evidence` (observed evidence only),
+`list_reference_classes`, `list_drivers`, `propose_risk`, `submit_evidence` (observed evidence only),
 `decide_proposal`, `draft_budget_allocation`, `draft_scope_change` (add, move
 or merge a scope, change an owner, move a risk), `get_approval`, `what_if`, `list_breaches`,
 `get_breach`, `respond_to_breach`, `draft_acceptance`, `explain_change`,
@@ -99,10 +99,11 @@ most material item comes first.
 |---|---|---|
 | `get_scope` | Read | One scope: owner, budget limits, current measures, state against each limit, reserve, children with their states, the top contributors to the tail, the split between losses arising inside and outside the company, what the same risks would cost people outside the company (beside the company's own loss, never added to it), the allowance included for what the register does not contain, with what the scope's own loss record suggests it should be, and its children's diversification: their tail losses taken one by one and together, how much of their tail comes from risks linked to a driver, and the credit the scope may take and already takes on its tail limit. |
 | `list_risks` | Read | Risks in a scope and, optionally, its descendants. Filters: origin, harm class, driver, staleness, response status. Ordered by contribution to the scope's tail. |
-| `get_risk` | Read | One risk in full: description, origin, owner, apportionment, factors with current estimates, drivers, controls, responses, linked decisions and loss events. |
-| `get_estimate_history` | Read | The chain for one factor of one risk: starting prior, each piece of evidence with its source and likelihood, and each resulting posterior. |
+| `get_risk` | Read | One risk in full: description, origin, owner, apportionment, factors with current estimates, drivers, controls, responses, linked decisions and loss events, and how its starting frequency was pooled with its reference class, if it was. |
+| `get_estimate_history` | Read | The chain for one factor of one risk: starting prior (for frequency, with the class's belief and the estimator's where they were pooled), each piece of evidence with its source and likelihood, and each resulting posterior. |
 | `explain_change` | Read | Why a scope's measures moved between two times, split into the owner's decisions, outside changes, and new information, with the risks responsible. |
 | `search_register` | Read | Text search across risks, drivers, and reference classes within the caller's authority. Used before proposing a risk, to avoid duplicates. |
+| `list_reference_classes` | Read | The reference classes named by risks within the caller's authority, with a few examples of each and whether a new risk naming one would be pooled with it now. Used before proposing a risk, to join an existing class rather than start a near-duplicate. |
 | `list_drivers` | Read | The shared drivers, their current distributions, and which risks in the caller's scopes depend on each. |
 | `get_calibration` | Read | Calibration record for a source (a person or an agent) or for a scope: scores, range coverage, current weight. |
 

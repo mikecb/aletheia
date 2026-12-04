@@ -33,6 +33,7 @@ ALL_TOOLS = {
     "get_risk",
     "get_estimate_history",
     "search_register",
+    "list_reference_classes",
     "list_drivers",
     "propose_risk",
     "submit_evidence",
@@ -71,6 +72,7 @@ READ_TOOLS = {
     "get_risk",
     "get_estimate_history",
     "search_register",
+    "list_reference_classes",
     "list_drivers",
     "what_if",
     "get_calibration",
@@ -217,6 +219,14 @@ def build_server(
         return call(service.search_register, query, limit)
 
     @server.tool()
+    def list_reference_classes() -> dict:
+        """The reference classes named by risks you can see, with how many
+        and whether a new risk naming one would have its starting frequency
+        drawn toward the class's observed record. Name an existing class in a
+        new risk's reference_class where it fits, rather than a new one."""
+        return call(service.list_reference_classes)
+
+    @server.tool()
     def list_drivers() -> dict:
         """The shared drivers (conditions several risks depend on), how likely
         each is in a year, and which of your risks depend on it."""
@@ -229,7 +239,9 @@ def build_server(
         """Propose a new risk. Always goes to the scope's owner to decide.
 
         `risk` fields: scope_id, title, description, origin ("endogenous" with
-        arises_from, or "exogenous" with at least one driver), reference_class,
+        arises_from, or "exogenous" with at least one driver), reference_class
+        (an existing one from `list_reference_classes` where it fits: its
+        other risks' observed record is pooled into the starting frequency),
         frequency (events per year), optional vulnerability (probability an
         attempt becomes a loss), magnitude (loss per event), drivers
         [{driver_id, frequency_multiplier}, or {driver_id, requires: true} for

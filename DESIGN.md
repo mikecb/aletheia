@@ -205,6 +205,22 @@ Each source's judgements are weighted by its calibration record (section 9).
 strength: a risk's estimate is drawn toward its reference class when its own
 evidence is thin and moves away as its own evidence accumulates.
 
+- A reference class is the risks that name it and have the same shape: a
+  frequency of attempts or of losses, a rate that needs a driver or not.
+- Only what was observed on the other members counts: events over years. A
+  judgement on one risk is not evidence about another.
+- The members' rates are taken to come from one population. The class pulls
+  as hard as its members agree: members with very different records leave it
+  weak, many that agree make it strong.
+- The class's belief and the estimator's ranges are combined as two bodies of
+  evidence, so the starting frequency rests on both. Evidence on the risk
+  itself then accumulates on top, and the class matters less and less.
+- It happens when a starting prior is set (a new risk, or a restated
+  frequency) and is recorded with the prior, so an estimate is still a pure
+  function of its prior and its evidence: a later change to the class does
+  not reach back. A risk is never pooled with its own record.
+- Frequency first. Vulnerability and magnitude are not yet pooled.
+
 **Uncertainty counts as exposure.** The simulation draws from the full
 posterior, so not knowing is itself part of the loss distribution. A thinly
 evidenced risk has a fatter tail and uses more budget than the same risk well

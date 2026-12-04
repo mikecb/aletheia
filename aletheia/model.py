@@ -383,6 +383,10 @@ class Risk(Model):
     retired_at: datetime | None = None
     # When a risk with a start date became live.
     started_at: datetime | None = None
+    # How its starting frequency drew on its reference class, if it did
+    # (see pooling.py): the class, how many members and what they showed, and
+    # the class's belief and the estimator's before they were combined.
+    pooled: dict | None = None
 
     @property
     def live(self) -> bool:

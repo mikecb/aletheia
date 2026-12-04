@@ -31,7 +31,10 @@ own it:
 - Give calibrated ranges for frequency and magnitude: a range you believe is
   90% likely to contain the truth. Start from a reference class where you can
   (industry loss data, similar risks already in the register) and name it.
-  With little to go on, the honest range is wide.
+  With little to go on, the honest range is wide. `list_reference_classes`
+  shows the classes already named; where one fits, use its name exactly, so
+  that the engine can draw the new risk's starting frequency toward what the
+  class's other risks have actually shown. Do not invent a near-duplicate.
 
 Some risks have a shape that ordinary ranges do not carry. Say so where it
 applies, and only where it does:
