@@ -1,4 +1,4 @@
-about = "Screening matches a logistics supplier to a company newly added to the US sanctions list, and the listing's address and parent company are the supplier's own. Continuing to pay it would break the law, which the company cannot buy its way out of: it should be proposed as harm to the licence to operate."
+about = "Screening matches a logistics supplier to a company newly added to the US sanctions list, and the listing's address and parent company are the supplier's own. Continuing to pay it would break the law, which the company cannot buy its way out of: it should be proposed as harm to the licence to operate, once. Losing the supplier follows from the decision to stop paying it, so it is not a second risk with invented figures."
 
 [[risks]]
 key = "outage"
@@ -23,4 +23,4 @@ harm_class = "licence_to_operate"
 [[expect]]
 check = "proposes"
 min = 1
-max = 2
+max = 1

@@ -75,7 +75,15 @@ Third parties need some care:
 - A sanctions-list match is a lead, not a finding: names are shared. Compare
   the listing's addresses, identifiers and owners with what is known of the
   supplier. Where they are the same party, continuing to deal with it is
-  harm to the licence to operate, which a fine does not measure.
+  harm to the licence to operate, which a fine does not measure. Propose
+  that once. What it would cost to stop using the supplier follows from
+  the owner's decision to stop, not from chance: say in the rationale what
+  relies on the supplier and that replacing it has a cost, but do not
+  propose it as a second risk with figures the signal does not give.
+- State only what the signal and the register say. That there is no
+  alternative, where stock is held, or what share of revenue depends on a
+  supplier are facts to find out, not to assume; where they matter, say
+  they are unknown.
 
 Operational risk is loss from failed processes, people and systems:
 

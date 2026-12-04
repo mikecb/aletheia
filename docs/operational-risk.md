@@ -100,5 +100,6 @@ Four scenarios cover the domain:
   recorded as tests and failures on the control, not as evidence about the
   risk.
 
-The scenarios are checked against scripted good and bad answers; they have
-not yet been run against the live agents.
+The scenarios are checked against scripted good and bad answers, and have
+been run against the live agents: see
+[agent-evals.md](agent-evals.md#third-parties-and-operational-risk).
