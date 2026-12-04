@@ -43,7 +43,11 @@ Phases 1 to 4 are built.
   of it update the reliability, so a control that stops working raises
   exposure. Risks can be changed or retired by proposal.
 
-36 tools are available.
+37 tools are available.
+
+- **Pooling:** a new risk's starting frequency is drawn toward what the other
+  risks in its reference class have actually shown, as hard as they agree
+  with one another, and recorded with the prior.
 
 - **Diversification credit:** a parent's tail budget can be allocated on the
   strength of its children not all having their worst years at once,

@@ -16,11 +16,12 @@ from typing import Any
 import numpy as np
 from pydantic import ValidationError
 
-from . import calibration, escalation, inference, notify, reorg, simulation
+from . import calibration, escalation, inference, notify, pooling, reorg, simulation
 from . import exposure as exp
 from .model import (
     HARM_CLASSES,
     AletheiaError,
+    Beliefs,
     Budget,
     Control,
     Decision,
@@ -1328,6 +1329,7 @@ class Service:
             "untrusted_description": risk.spec.description,
             "arises_from": risk.spec.arises_from,
             "reference_class": risk.spec.reference_class,
+            "starting_frequency_pooled": self._pooled_view(risk.pooled),
             "owner": state.scopes[risk.scope_id].owner,
             "apportionment": risk.apportionment,
             "drivers": [link.model_dump() for link in risk.spec.drivers],
@@ -1418,6 +1420,12 @@ class Service:
                 "step": "prior",
                 "from_range": getattr(risk.spec, factor).model_dump(),
                 "reference_class": risk.spec.reference_class,
+                # Where the starting frequency was drawn toward similar risks.
+                **(
+                    {"pooled": self._pooled_view(risk.pooled)}
+                    if factor == "frequency" and risk.pooled
+                    else {}
+                ),
                 "belief": getattr(beliefs, factor).model_dump(),
                 "summary": inference.summarize(beliefs)[factor],
             }
@@ -1435,6 +1443,31 @@ class Service:
                 }
             )
         return {"risk_id": risk.id, "factor": factor, "chain": chain}
+
+    def list_reference_classes(self, principal: Principal) -> dict:
+        """The reference classes named by risks you can see, so that a new risk
+        can join an existing class rather than start a new one. Counts cover
+        only risks within your authority; `pools_now` is the engine's view of
+        the whole register: whether a new risk naming this class, shaped like
+        the first one listed, would have its starting frequency pooled."""
+        state = self.store.read()
+        classes: dict[str, dict] = {}
+        firsts: dict[str, Risk] = {}
+        for risk in sorted(state.active_risks(), key=lambda r: r.id):
+            key = pooling.class_key(risk.spec.reference_class)
+            if key is None or not self._can_see(state, principal, risk.scope_id):
+                continue
+            row = classes.setdefault(
+                key, {"reference_class": key, "risks_you_can_see": 0, "examples": []}
+            )
+            firsts.setdefault(key, risk)
+            row["risks_you_can_see"] += 1
+            if len(row["examples"]) < 3:
+                row["examples"].append({"risk_id": risk.id, "title": risk.spec.title})
+        for key, row in classes.items():
+            found = pooling.members(state, firsts[key].spec)
+            row["pools_now"] = len(found) >= pooling.MIN_MEMBERS
+        return {"classes": sorted(classes.values(), key=lambda r: -r["risks_you_can_see"])}
 
     def search_register(self, principal: Principal, query: str, limit: int = 20) -> dict:
         state = self.store.read()
@@ -1584,6 +1617,48 @@ class Service:
             if target not in state.scopes:
                 raise AletheiaError("invalid_input", f"unknown scope {target!r} in apportionment")
 
+    @staticmethod
+    def _starting_priors(
+        state: RegisterState,
+        spec: RiskSpec,
+        factor: float = 1.0,
+        exclude: str | None = None,
+        restated=None,
+    ) -> tuple[Beliefs, dict | None]:
+        """Priors fitted to a risk's ranges, with its starting frequency drawn
+        toward its reference class where the class has enough members
+        (DESIGN 5.2). `restated` names the factors being set afresh; pooling
+        applies only if frequency is one of them."""
+        fresh = inference.priors_from_spec(spec, state.settings, factor)
+        if restated is not None and "frequency" not in restated:
+            return fresh, None
+        frequency, pooled = pooling.pooled_frequency(state, spec, fresh.frequency, exclude)
+        return fresh.model_copy(update={"frequency": frequency}), pooled
+
+    @staticmethod
+    def _pooled_view(pooled: dict | None) -> dict | None:
+        """How a starting frequency drew on its reference class, for reading."""
+        if not pooled:
+            return None
+        cls, stated = pooled["class_prior"], pooled["stated_prior"]
+        return {
+            "reference_class": pooled["reference_class"],
+            "members": pooled["members"],
+            "events_seen": pooled["events"],
+            "years_seen": round(pooled["years"], 2),
+            # A Gamma(shape, rate) belief is worth `shape` events in `rate` years.
+            "class_belief": {
+                "events_a_year": _p(cls["shape"] / cls["rate"]),
+                "worth_events": round(cls["shape"], 2),
+                "worth_years": round(cls["rate"], 2),
+            },
+            "stated_belief": {
+                "events_a_year": _p(stated["shape"] / stated["rate"]),
+                "worth_events": round(stated["shape"], 2),
+                "worth_years": round(stated["rate"], 2),
+            },
+        }
+
     def propose_risk(
         self, principal: Principal, risk: dict, rationale: str, idempotency_key: str
     ) -> dict:
@@ -1702,7 +1777,7 @@ class Service:
             # Ranges from a source that has been overconfident are widened.
             estimator = principal.id if amendments else proposal.proposed_by
             factor = calibration.range_factor(state.calibration, calibration.source_of(estimator))
-            priors = inference.priors_from_spec(spec, state.settings, factor)
+            priors, pooled = self._starting_priors(state, spec, factor)
             risk_id = _new("risk")
             result = {
                 "proposal_id": proposal.id,
@@ -1710,6 +1785,7 @@ class Service:
                 "risk_id": risk_id,
                 "amended": bool(amendments),
                 "ranges_widened_by_calibration": factor < 1,
+                "pooled": self._pooled_view(pooled),
             }
             record(
                 "proposal_decided",
@@ -1719,6 +1795,7 @@ class Service:
                     "risk_id": risk_id,
                     "spec": spec.model_dump(mode="json"),
                     "priors": priors.model_dump(),
+                    "pooled": pooled,
                     "range_factor": factor,
                 },
                 result,
@@ -2911,16 +2988,13 @@ class Service:
         self, after: RegisterState, principal: Principal, change: dict, i: int
     ) -> None:
         kind = change.get("type") if isinstance(change, dict) else None
-        s = after.settings
         if kind == "add_risk":
             spec = _parse(RiskSpec, change["risk"], f"change {i}")
             self._check_spec(after, principal, spec)
             rid = change.get("risk_id") or f"hypothetical_{i}"
+            priors, pooled = self._starting_priors(after, spec)
             after.risks[rid] = Risk(
-                id=rid,
-                spec=spec,
-                priors=inference.priors_from_spec(spec, s),
-                created_at=self.store.clock(),
+                id=rid, spec=spec, priors=priors, pooled=pooled, created_at=self.store.clock()
             )
         elif kind == "retire_risk":
             self._risk(after, principal, change["risk_id"]).status = "retired"
@@ -2932,7 +3006,9 @@ class Service:
             if not fields:
                 raise AletheiaError("invalid_input", f"change {i}: give at least one new range")
             spec = _parse(RiskSpec, risk.spec.model_dump() | fields, f"change {i}")
-            fresh = inference.priors_from_spec(spec, s)
+            fresh, pooled = self._starting_priors(after, spec, exclude=risk.id, restated=fields)
+            if "frequency" in fields:
+                risk.pooled = pooled
             risk.spec = spec
             # A restated factor starts over; evidence on other factors still counts.
             risk.priors = risk.priors.model_copy(update={f: getattr(fresh, f) for f in fields})
@@ -3721,11 +3797,15 @@ class Service:
             factor = calibration.range_factor(
                 state.calibration, calibration.source_of(proposal.proposed_by)
             )
-            fresh = inference.priors_from_spec(spec, state.settings, factor)
+            fresh, pooled = self._starting_priors(
+                state, spec, factor, exclude=risk.id, restated=proposal.ranges
+            )
             # Only the restated factors start over; the evidence all still counts.
             priors = risk.priors.model_copy(update={f: getattr(fresh, f) for f in proposal.ranges})
             after.risks[risk.id].spec, after.risks[risk.id].priors = spec, priors
             payload |= {"spec": spec.model_dump(mode="json"), "priors": priors.model_dump()}
+            if "frequency" in proposal.ranges:
+                payload["pooled"] = pooled
         result = {
             "proposal_id": proposal.id,
             "status": "accepted",
@@ -3952,11 +4032,13 @@ class Service:
             for change in d.changes:
                 if change["type"] == "add_risk":
                     spec = _parse(RiskSpec, change["risk"], "risk")
+                    priors, pooled = self._starting_priors(state, spec, factor)
                     risks.append(
                         Risk(
                             id=change["risk_id"],
                             spec=spec,
-                            priors=inference.priors_from_spec(spec, state.settings, factor),
+                            priors=priors,
+                            pooled=pooled,
                             created_at=now,
                             estimated_by=d.proposed_by,
                             estimated_at=now,
@@ -3986,13 +4068,16 @@ class Service:
                         if f in change
                     }
                     spec = _parse(RiskSpec, risk.spec.model_dump() | fields, "ranges")
-                    fresh = inference.priors_from_spec(spec, state.settings, factor)
+                    fresh, pooled = self._starting_priors(
+                        state, spec, factor, exclude=risk.id, restated=fields
+                    )
                     priors = risk.priors.model_copy(update={f: getattr(fresh, f) for f in fields})
                     restated.append(
                         {
                             "risk_id": risk.id,
                             "spec": spec.model_dump(mode="json"),
                             "priors": priors.model_dump(),
+                            **({"pooled": pooled} if "frequency" in fields else {}),
                         }
                     )
             result = {

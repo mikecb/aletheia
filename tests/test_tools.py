@@ -36,6 +36,7 @@ def test_every_built_tool_is_listed_with_a_description(servers):
         "get_risk",
         "get_estimate_history",
         "search_register",
+        "list_reference_classes",
         "list_drivers",
         "propose_risk",
         "submit_evidence",
