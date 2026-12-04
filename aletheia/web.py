@@ -232,6 +232,12 @@ agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
 <td>the stated range{% if r.loss_to_others.losses_it_rests_on %} and {{ r.loss_to_others.losses_it_rests_on }} confirmed loss(es){% endif %}</td></tr>{% endif %}
 </table></div><p class="muted">Low and high are the 5th and 95th percentiles of what is now believed.
  Estimated by {{ r.calibration.estimated_by }}.</p>
+{% if r.pooled_with_class %}<p>Its starting estimate drew on what its reference class,
+ "{{ r.reference_class }}", had actually shown:{% for f, p in r.pooled_with_class.items() %}
+ {{ f }} from {% if p.outside_data %}outside data ({{ p.outside_data.untrusted_source.ref }},
+ counted at {{ "%g"|format(p.outside_data.relevance) }} of its weight){% if p.members %} and {% endif %}{% endif %}{% if p.members or not p.outside_data %}{{ p.members }} other risk{{ "s" if p.members != 1 }}{% endif %}{% if not loop.last %};{% else %}.{% endif %}{% endfor %}
+ <span class="muted">The class counts for as much as its members agree with one another;
+ outside data says where the class's centre is, not how far companies differ.</span></p>{% endif %}
 {% for f in r.calibration.flags %}<p class="note">{{ f.reason|capitalize }}.</p>{% endfor %}
 {% if r.drivers %}<h2>Conditions it depends on</h2><div class="wrap"><table>
 <tr><th>Driver</th><th>Effect when present</th></tr>
@@ -774,8 +780,12 @@ def create_app(
             chain = service.get_estimate_history(who, view["risk_id"], factor)["chain"]
             steps = [step for step in chain if step["step"] == "evidence"]
             evidence += [step | {"factor": factor} for step in steps]
-            history[factor] = "the stated range" + (
-                f" and {len(steps)} piece(s) of evidence" if steps else ""
+            pooled = (view["pooled_with_class"] or {}).get(factor)
+            history[factor] = (
+                "the stated range"
+                + (f", {pooled['members']} similar risks" if pooled and pooled["members"] else "")
+                + (", outside data on its class" if pooled and pooled.get("outside_data") else "")
+                + (f" and {len(steps)} piece(s) of evidence" if steps else "")
             )
         scope_view = service.get_scope(who, view["scope_id"])
         drivers = {d["driver_id"]: d["name"] for d in service.list_drivers(who)["drivers"]}

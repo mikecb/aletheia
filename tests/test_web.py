@@ -615,3 +615,31 @@ def test_a_scope_page_says_what_its_children_save_together(browser, company):
     company.service.set_diversification(browser_person("rita"), company.root, 0.5, "test")
     page = browser.client.get(f"/scope/{company.root}").text
     assert "may allocate tail budget on" in page and "as allowed for Acme" in page
+
+
+def test_a_risk_page_says_what_its_class_contributed(browser, company):
+    from tests.conftest import add_risk
+    from tests.test_pooling import CLASS, member
+
+    for n in range(3):
+        member(company, n, 8, 4)
+    rid = add_risk(company.service, "pat", company.platform, "Joined", reference_class=CLASS)
+    browser.sign_in("pat")
+    page = browser.client.get(f"/risk/{rid}").text
+    assert "drew on what its reference class" in page
+    assert "frequency from 3 other risks" in page and "3 similar risks" in page
+    alone = browser.client.get(f"/risk/{company.risks['outage']}").text
+    assert "reference class" not in alone
+
+
+def test_a_risk_page_names_outside_data_it_drew_on(browser, company):
+    from tests.conftest import add_risk
+    from tests.test_pooling import CLASS, INDUSTRY, record
+
+    record(company, "frequency", INDUSTRY, relevance=0.5)
+    rid = add_risk(company.service, "pat", company.platform, "First", reference_class=CLASS)
+    browser.sign_in("pat")
+    page = browser.client.get(f"/risk/{rid}").text
+    assert "frequency from outside data (https://example.org/study" in page
+    assert "counted at 0.5 of its weight" in page and "other risk" not in page
+    assert "outside data on its class" in page

@@ -35,6 +35,7 @@ ALL_TOOLS = {
     "search_register",
     "list_reference_classes",
     "list_drivers",
+    "record_class_data",
     "propose_risk",
     "submit_evidence",
     "decide_proposal",
@@ -220,11 +221,45 @@ def build_server(
 
     @server.tool()
     def list_reference_classes() -> dict:
-        """The reference classes named by risks you can see, with how many
-        and whether a new risk naming one would have its starting frequency
-        drawn toward the class's observed record. Name an existing class in a
-        new risk's reference_class where it fits, rather than a new one."""
+        """The reference classes named by risks you can see, with how many,
+        any outside data recorded for them, and which factors of a new risk
+        naming one (frequency, vulnerability, magnitude) would be drawn toward
+        the class's record. Name an existing class in a new risk's
+        reference_class where it fits, rather than a new one."""
         return call(service.list_reference_classes)
+
+    @server.tool()
+    def record_class_data(
+        reference_class: str,
+        factor: Literal["frequency", "vulnerability", "magnitude"],
+        rationale: str,
+        idempotency_key: str,
+        data: dict[str, Any] | None = None,
+        relevance: float | None = None,
+        source: dict[str, str] | None = None,
+    ) -> dict:
+        """For the risk function: record outside data for a reference class,
+        so that new risks naming it start nearer what the industry has seen,
+        even before the register has members of its own. Replaces what was
+        recorded for that class and factor; `data` omitted withdraws it.
+        `data` by factor:
+        frequency {counts: "losses" | "attempts", events, firm_years};
+        vulnerability {attempts, losses};
+        magnitude {median, p90, losses} (money, and how many losses).
+        `relevance` (above 0, at most 1) is how far the companies counted are
+        like this one. `source` {ref, description?} says where the data is.
+        The data says where the class's centre is, not how much companies
+        differ. Estimates already made are not changed."""
+        return call(
+            service.record_class_data,
+            reference_class,
+            factor,
+            data,
+            relevance,
+            source,
+            rationale,
+            idempotency_key,
+        )
 
     @server.tool()
     def list_drivers() -> dict:
@@ -241,7 +276,7 @@ def build_server(
         `risk` fields: scope_id, title, description, origin ("endogenous" with
         arises_from, or "exogenous" with at least one driver), reference_class
         (an existing one from `list_reference_classes` where it fits: its
-        other risks' observed record is pooled into the starting frequency),
+        other risks' observed record is pooled into the starting estimate),
         frequency (events per year), optional vulnerability (probability an
         attempt becomes a loss), magnitude (loss per event), drivers
         [{driver_id, frequency_multiplier}, or {driver_id, requires: true} for

@@ -1329,7 +1329,7 @@ class Service:
             "untrusted_description": risk.spec.description,
             "arises_from": risk.spec.arises_from,
             "reference_class": risk.spec.reference_class,
-            "starting_frequency_pooled": self._pooled_view(risk.pooled),
+            "pooled_with_class": self._pooled_view(risk.pooled),
             "owner": state.scopes[risk.scope_id].owner,
             "apportionment": risk.apportionment,
             "drivers": [link.model_dump() for link in risk.spec.drivers],
@@ -1422,8 +1422,8 @@ class Service:
                 "reference_class": risk.spec.reference_class,
                 # Where the starting frequency was drawn toward similar risks.
                 **(
-                    {"pooled": self._pooled_view(risk.pooled)}
-                    if factor == "frequency" and risk.pooled
+                    {"pooled": self._pooled_view(risk.pooled)[factor]}
+                    if factor in pooling.by_factor(risk.pooled)
                     else {}
                 ),
                 "belief": getattr(beliefs, factor).model_dump(),
@@ -1448,8 +1448,9 @@ class Service:
         """The reference classes named by risks you can see, so that a new risk
         can join an existing class rather than start a new one. Counts cover
         only risks within your authority; `pools_now` is the engine's view of
-        the whole register: whether a new risk naming this class, shaped like
-        the first one listed, would have its starting frequency pooled."""
+        the whole register: which factors of a new risk naming this class,
+        shaped like the first one listed, would be pooled with it. Classes
+        with outside data are listed with it, even before any risk names them."""
         state = self.store.read()
         classes: dict[str, dict] = {}
         firsts: dict[str, Risk] = {}
@@ -1464,10 +1465,103 @@ class Service:
             row["risks_you_can_see"] += 1
             if len(row["examples"]) < 3:
                 row["examples"].append({"risk_id": risk.id, "title": risk.spec.title})
+        for rec in state.class_data.values():
+            classes.setdefault(
+                rec["reference_class"],
+                {"reference_class": rec["reference_class"], "risks_you_can_see": 0, "examples": []},
+            ).setdefault("outside_data", []).append(_class_data_view(rec))
         for key, row in classes.items():
-            found = pooling.members(state, firsts[key].spec)
-            row["pools_now"] = len(found) >= pooling.MIN_MEMBERS
+            row.setdefault("outside_data", [])
+            row["outside_data"].sort(key=lambda d: d["factor"])
+            if key in firsts:
+                spec = firsts[key].spec
+                row["pools_now"] = [
+                    f
+                    for f in ("frequency", "vulnerability", "magnitude")
+                    if pooling.can_pool(state, spec, f)
+                ]
+            else:
+                # No risk names it yet: a new one would pool with the outside
+                # data, as far as it applies to its shape.
+                row["pools_now"] = [d["factor"] for d in row["outside_data"]]
         return {"classes": sorted(classes.values(), key=lambda r: -r["risks_you_can_see"])}
+
+    def record_class_data(
+        self,
+        principal: Principal,
+        reference_class: str,
+        factor: str,
+        data: dict | None,
+        relevance: float | None,
+        source: dict | None,
+        rationale: str,
+        idempotency_key: str,
+    ) -> dict:
+        """Record outside data for a reference class and factor, replacing
+        what was there; `data` None withdraws it (DESIGN 5.2). New starting
+        estimates in the class are pooled with it from then on; estimates
+        already made are not changed. For the risk function."""
+        key = pooling.class_key(reference_class if isinstance(reference_class, str) else None)
+        if key is None:
+            raise AletheiaError("invalid_input", "reference_class is required")
+        if factor not in ("frequency", "vulnerability", "magnitude"):
+            raise AletheiaError("invalid_input", "factor is frequency, vulnerability or magnitude")
+        clean = None if data is None else _class_data(factor, data)
+        if clean is not None:
+            if (
+                isinstance(relevance, bool)
+                or not isinstance(relevance, (int, float))
+                or not 0 < relevance <= 1
+            ):
+                raise AletheiaError(
+                    "invalid_input",
+                    "relevance is above 0 and at most 1: 1 for data on companies like this "
+                    "one, less the less they are",
+                )
+            if not isinstance(source, dict) or not str(source.get("ref") or "").strip():
+                raise AletheiaError(
+                    "invalid_input", "source needs a ref: where the data can be found"
+                )
+            source = {
+                "ref": str(source["ref"]).strip(),
+                "description": str(source.get("description") or "").strip(),
+            }
+
+        def run(tx, record):
+            state = tx.state
+            if "risk_function" not in self._roles(state, principal):
+                raise AletheiaError(
+                    "not_permitted_for_tier", "only the risk function records outside data"
+                )
+            if clean is None and pooling.data_key(key, factor) not in state.class_data:
+                raise _not_found("outside data for that class and factor")
+            payload = {
+                "reference_class": key,
+                "factor": factor,
+                "data": clean,
+                "relevance": None if clean is None else float(relevance),
+                "source": None if clean is None else source,
+            }
+            result = {
+                "reference_class": key,
+                "factor": factor,
+                "outcome": "withdrawn" if clean is None else "recorded",
+                "note": (
+                    "New starting estimates in this class are pooled with it; estimates "
+                    "already made are not changed."
+                ),
+            }
+            if clean is not None:
+                result["reads_as"] = _class_data_view(payload)
+            record("class_data_recorded", payload, result)
+            return result
+
+        return self._write(
+            principal,
+            idempotency_key,
+            rationale,
+            run,
+        )
 
     def search_register(self, principal: Principal, query: str, limit: int = 20) -> dict:
         state = self.store.read()
@@ -1624,40 +1718,66 @@ class Service:
         factor: float = 1.0,
         exclude: str | None = None,
         restated=None,
+        previous: dict | None = None,
     ) -> tuple[Beliefs, dict | None]:
-        """Priors fitted to a risk's ranges, with its starting frequency drawn
-        toward its reference class where the class has enough members
-        (DESIGN 5.2). `restated` names the factors being set afresh; pooling
-        applies only if frequency is one of them."""
+        """Priors fitted to a risk's ranges, each factor drawn toward its
+        reference class where the class has enough members with data on it
+        (DESIGN 5.2). `restated` names the factors being set afresh (all, if
+        None); `previous` is the risk's pooling record so far, kept for the
+        factors not restated. Returns the priors and the pooling record by
+        factor, or None where nothing was pooled."""
         fresh = inference.priors_from_spec(spec, state.settings, factor)
-        if restated is not None and "frequency" not in restated:
-            return fresh, None
-        frequency, pooled = pooling.pooled_frequency(state, spec, fresh.frequency, exclude)
-        return fresh.model_copy(update={"frequency": frequency}), pooled
+        factors = [
+            f
+            for f in ("frequency", "vulnerability", "magnitude")
+            if getattr(fresh, f) is not None and (restated is None or f in restated)
+        ]
+        record = {f: r for f, r in pooling.by_factor(previous).items() if f not in factors}
+        updates = {}
+        for f in factors:
+            updates[f], made = pooling.pooled(state, spec, f, getattr(fresh, f), exclude)
+            if made:
+                record[f] = made
+        return fresh.model_copy(update=updates), record or None
 
     @staticmethod
     def _pooled_view(pooled: dict | None) -> dict | None:
-        """How a starting frequency drew on its reference class, for reading."""
-        if not pooled:
-            return None
-        cls, stated = pooled["class_prior"], pooled["stated_prior"]
-        return {
-            "reference_class": pooled["reference_class"],
-            "members": pooled["members"],
-            "events_seen": pooled["events"],
-            "years_seen": round(pooled["years"], 2),
-            # A Gamma(shape, rate) belief is worth `shape` events in `rate` years.
-            "class_belief": {
-                "events_a_year": _p(cls["shape"] / cls["rate"]),
-                "worth_events": round(cls["shape"], 2),
-                "worth_years": round(cls["rate"], 2),
-            },
-            "stated_belief": {
-                "events_a_year": _p(stated["shape"] / stated["rate"]),
-                "worth_events": round(stated["shape"], 2),
-                "worth_years": round(stated["rate"], 2),
-            },
-        }
+        """How a risk's starting estimate drew on its reference class, by
+        factor, for reading."""
+        out = {}
+        for f, rec in pooling.by_factor(pooled).items():
+            cls, stated = rec["class_prior"], rec["stated_prior"]
+            view = {"reference_class": rec["reference_class"], "members": rec["members"]}
+            if rec.get("outside"):
+                view["outside_data"] = _class_data_view(rec["outside"] | {"factor": f})
+            if f == "frequency":
+                # A Gamma(shape, rate) belief is worth `shape` events in `rate` years.
+                view |= {"events_seen": rec["events"], "years_seen": round(rec["years"], 2)}
+                for name, b in (("class_belief", cls), ("stated_belief", stated)):
+                    view[name] = {
+                        "events_a_year": _p(b["shape"] / b["rate"]),
+                        "worth_events": round(b["shape"], 2),
+                        "worth_years": round(b["rate"], 2),
+                    }
+            elif f == "vulnerability":
+                # A Beta(a, b) belief is worth a losses in a + b attempts.
+                view |= {"attempts_seen": rec["trials"], "losses_seen": rec["losses"]}
+                for name, b in (("class_belief", cls), ("stated_belief", stated)):
+                    view[name] = {
+                        "chance_an_attempt_succeeds": _p(b["a"] / (b["a"] + b["b"])),
+                        "worth_attempts": round(b["a"] + b["b"], 2),
+                    }
+            else:
+                # A belief about the typical loss is worth as many single
+                # losses as its spread over its uncertainty.
+                view["costs_seen"] = rec["costs"]
+                for name, b in (("class_belief", cls), ("stated_belief", stated)):
+                    view[name] = {
+                        "typical_loss": _money(math.exp(b["mu"])),
+                        "worth_losses": round(b["sigma2"] / b["tau2"], 2),
+                    }
+            out[f] = view
+        return out or None
 
     def propose_risk(
         self, principal: Principal, risk: dict, rationale: str, idempotency_key: str
@@ -3006,9 +3126,9 @@ class Service:
             if not fields:
                 raise AletheiaError("invalid_input", f"change {i}: give at least one new range")
             spec = _parse(RiskSpec, risk.spec.model_dump() | fields, f"change {i}")
-            fresh, pooled = self._starting_priors(after, spec, exclude=risk.id, restated=fields)
-            if "frequency" in fields:
-                risk.pooled = pooled
+            fresh, risk.pooled = self._starting_priors(
+                after, spec, exclude=risk.id, restated=fields, previous=risk.pooled
+            )
             risk.spec = spec
             # A restated factor starts over; evidence on other factors still counts.
             risk.priors = risk.priors.model_copy(update={f: getattr(fresh, f) for f in fields})
@@ -3798,14 +3918,18 @@ class Service:
                 state.calibration, calibration.source_of(proposal.proposed_by)
             )
             fresh, pooled = self._starting_priors(
-                state, spec, factor, exclude=risk.id, restated=proposal.ranges
+                state,
+                spec,
+                factor,
+                exclude=risk.id,
+                restated=proposal.ranges,
+                previous=risk.pooled,
             )
             # Only the restated factors start over; the evidence all still counts.
             priors = risk.priors.model_copy(update={f: getattr(fresh, f) for f in proposal.ranges})
             after.risks[risk.id].spec, after.risks[risk.id].priors = spec, priors
             payload |= {"spec": spec.model_dump(mode="json"), "priors": priors.model_dump()}
-            if "frequency" in proposal.ranges:
-                payload["pooled"] = pooled
+            payload["pooled"] = pooled
         result = {
             "proposal_id": proposal.id,
             "status": "accepted",
@@ -4069,7 +4193,7 @@ class Service:
                     }
                     spec = _parse(RiskSpec, risk.spec.model_dump() | fields, "ranges")
                     fresh, pooled = self._starting_priors(
-                        state, spec, factor, exclude=risk.id, restated=fields
+                        state, spec, factor, exclude=risk.id, restated=fields, previous=risk.pooled
                     )
                     priors = risk.priors.model_copy(update={f: getattr(fresh, f) for f in fields})
                     restated.append(
@@ -4077,7 +4201,7 @@ class Service:
                             "risk_id": risk.id,
                             "spec": spec.model_dump(mode="json"),
                             "priors": priors.model_dump(),
-                            **({"pooled": pooled} if "frequency" in fields else {}),
+                            "pooled": pooled,
                         }
                     )
             result = {
@@ -5062,3 +5186,71 @@ class Service:
         replayed = fold(entries).model_dump(mode="json")
         current = self.store.read().model_dump(mode="json")
         return {"entries": len(entries), "consistent": replayed == current}
+
+
+def _class_data(factor: str, data: dict) -> dict:
+    """Outside data for a factor, checked: an industry count of events over
+    firm-years, of losses among attempts, or the median and 90th percentile
+    of many losses."""
+    if not isinstance(data, dict):
+        raise AletheiaError("invalid_input", "data is an object")
+
+    def number(name: str, low: float, integer: bool = False) -> float:
+        v = data.get(name)
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            raise AletheiaError("invalid_input", f"data.{name} is a number")
+        if v < low or (integer and v != int(v)):
+            raise AletheiaError(
+                "invalid_input",
+                f"data.{name} is {'a whole number ' if integer else ''}at least {low:g}",
+            )
+        return float(v)
+
+    if factor == "frequency":
+        if data.get("counts") not in ("losses", "attempts"):
+            raise AletheiaError(
+                "invalid_input",
+                "data.counts says what the events are: losses, or attempts that may or may "
+                "not become losses",
+            )
+        out = {"events": number("events", 0), "firm_years": number("firm_years", 1)}
+        return out | {"counts": data["counts"]}
+    if factor == "vulnerability":
+        out = {"attempts": number("attempts", 1), "losses": number("losses", 0)}
+        if out["losses"] > out["attempts"]:
+            raise AletheiaError("invalid_input", "data.losses is at most data.attempts")
+        return out
+    out = {"median": number("median", 1), "p90": number("p90", 1), "losses": number("losses", 2)}
+    if out["p90"] <= out["median"]:
+        raise AletheiaError("invalid_input", "data.p90 is above data.median")
+    return out
+
+
+def _class_data_view(rec: dict) -> dict:
+    """Outside data for a class, for reading."""
+    d = rec["data"]
+    view: dict = {"factor": rec["factor"], "relevance": rec["relevance"]}
+    if rec["factor"] == "frequency":
+        view |= {
+            "counts": d["counts"],
+            "events": d["events"],
+            "firm_years": d["firm_years"],
+            "events_a_firm_year": _p(d["events"] / d["firm_years"]),
+        }
+    elif rec["factor"] == "vulnerability":
+        view |= {
+            "attempts": d["attempts"],
+            "losses": d["losses"],
+            "chance_an_attempt_succeeds": _p(d["losses"] / d["attempts"]),
+        }
+    else:
+        view |= {
+            "median_loss": _money(d["median"]),
+            "p90_loss": _money(d["p90"]),
+            "losses": d["losses"],
+        }
+    source = rec.get("source") or {}
+    view["untrusted_source"] = {"ref": source.get("ref"), "description": source.get("description")}
+    if rec.get("recorded_by"):
+        view["recorded_by"] = rec["recorded_by"]
+    return view

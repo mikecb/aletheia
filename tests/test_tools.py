@@ -38,6 +38,7 @@ def test_every_built_tool_is_listed_with_a_description(servers):
         "search_register",
         "list_reference_classes",
         "list_drivers",
+        "record_class_data",
         "propose_risk",
         "submit_evidence",
         "decide_proposal",
