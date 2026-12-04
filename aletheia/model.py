@@ -670,6 +670,7 @@ EntryType = Literal[
     "proposal_endorsed",
     "unmodelled_set",
     "diversification_set",
+    "class_data_recorded",
     "evidence_applied",
     "draft_created",
     "draft_committed",

@@ -47,6 +47,9 @@ class RegisterState(Model):
     # allocate on (DESIGN 6.2). A scope without one uses the nearest one above
     # it; none anywhere means no credit.
     diversification: dict[str, float] = {}
+    # Outside data recorded for a reference class, by "<class>|<factor>"
+    # (see pooling.py).
+    class_data: dict[str, dict[str, Any]] = {}
     scopes: dict[str, Scope] = {}
     drivers: dict[str, Driver] = {}
     risks: dict[str, Risk] = {}
@@ -198,6 +201,14 @@ def apply(state: RegisterState, entry: Entry) -> None:
                 state.diversification.pop(p["scope_id"], None)
             else:
                 state.diversification[p["scope_id"]] = p["share"]
+        case "class_data_recorded":
+            key = f"{p['reference_class']}|{p['factor']}"
+            if p["data"] is None:
+                state.class_data.pop(key, None)
+            else:
+                state.class_data[key] = {
+                    k: p[k] for k in ("reference_class", "factor", "data", "relevance", "source")
+                } | {"recorded_by": entry.principal, "recorded_at": entry.recorded_at}
         case "proposal_endorsed":
             proposal = state.proposals[p["proposal_id"]]
             proposal.accepted_for = sorted({*proposal.accepted_for, *p["scopes"]})

@@ -224,6 +224,19 @@ evidence is thin and moves away as its own evidence accumulates.
   but no counts informs the typical loss and not how often. For magnitude
   the class informs the typical loss; the spread of a single loss stays the
   estimator's.
+- A class may also carry **outside data**, recorded by the risk function:
+  an industry count of events over many firm-years, of losses among
+  attempts, or the median and 90th percentile of many firms' losses, with
+  its source and a relevance between 0 and 1 for how far the firms counted
+  are like this company. A figure pooled across many firms says where the
+  class's centre is, not how much firms differ, so it moves the centre only
+  (weighted by its relevance) and leaves how alike members are to the
+  members. A class with outside data pools from its first risk; with no
+  members of its own it pulls only weakly, since nothing yet says how far
+  this company may sit from the industry. A count over all years applies
+  only to risks that need no driver, and only if it counts what their
+  frequency counts. Recording or withdrawing it changes new starting
+  estimates, never ones already made.
 
 **Uncertainty counts as exposure.** The simulation draws from the full
 posterior, so not knowing is itself part of the loss distribution. A thinly
@@ -895,7 +908,7 @@ those conditions.
    attribution of exposure changes. *Built.*
 3. **Platform agents in one pilot domain.** Discovery and update agents with
    connectors for that domain; autonomy tiers. *Built, with the Claude Code
-   runner; the briefing agent and the production runners are still to come.* The pilot domain is cyber and
+   runner, the Claude API and Claude Managed Agents, and the briefing agent.* The pilot domain is cyber and
    technology, since FAIR practice and loss data are most mature there.
 4. **Calibration.** Loss events, scoring, source weights. *Built.*
 5. **Breadth.** Further domains; decision and world models. *The decision

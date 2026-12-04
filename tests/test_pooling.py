@@ -4,7 +4,7 @@ in the register have shown (DESIGN 5.2, STACK 6)."""
 import pytest
 
 from aletheia import pooling
-from aletheia.model import GammaBelief
+from aletheia.model import AletheiaError, DriverLink, GammaBelief
 from tests.conftest import add_risk, agent
 from tests.test_service import evidence
 
@@ -234,3 +234,156 @@ def test_a_record_of_frequency_alone_is_still_read():
     }
     assert pooling.by_factor(old) == {"frequency": old}
     assert pooling.by_factor(None) == {}
+
+
+# --- outside data -----------------------------------------------------------------
+
+INDUSTRY = {"counts": "losses", "events": 300, "firm_years": 1000}  # 0.3 a firm-year
+
+
+def record(company, factor, data, relevance=1.0, who="rita", key="d1", name=CLASS):
+    return company.service.record_class_data(
+        agent(who),
+        name,
+        factor,
+        data,
+        relevance,
+        {"ref": "https://example.org/study", "description": "an industry study"},
+        "industry data",
+        key,
+    )
+
+
+def test_outside_data_says_where_the_centre_is_not_how_far_firms_differ():
+    alone = pooling.population([], (300, 1000, 1.0))
+    assert alone.shape / alone.rate == pytest.approx(0.3, rel=0.05)
+    # Without members to say how alike firms are, the class is worth little.
+    assert alone.shape < 3
+    members_agree = pooling.population([(1, 4)] * 10, (300, 1000, 1.0))
+    assert members_agree.shape > alone.shape
+    # Data less like us moves the centre less firmly.
+    pulled = pooling.population([(8, 4)] * 3, (300, 1000, 1.0))
+    tempered = pooling.population([(8, 4)] * 3, (300, 1000, 0.01))
+    plain = pooling.population([(8, 4)] * 3)
+    assert pulled.shape / pulled.rate < tempered.shape / tempered.rate < plain.shape / plain.rate
+
+
+def test_a_class_with_outside_data_pools_from_its_first_risk(company):
+    s = company.service
+    out = record(company, "frequency", INDUSTRY, relevance=0.8)
+    assert out["outcome"] == "recorded" and out["reads_as"]["events_a_firm_year"] == 0.3
+    alone = add_risk(s, "pat", company.platform, "Alone", frequency=LOW)
+    first = add_risk(s, "pat", company.platform, "First", reference_class=CLASS, frequency=LOW)
+    assert mean(company, first) > mean(company, alone)
+    view = s.get_risk(agent("pat"), first)["pooled_with_class"]["frequency"]
+    assert view["members"] == 0
+    assert view["outside_data"]["relevance"] == 0.8
+    assert view["outside_data"]["untrusted_source"]["ref"] == "https://example.org/study"
+    assert s.verify()["consistent"]
+
+
+def test_outside_data_applies_only_to_risks_it_describes(company):
+    s = company.service
+    record(company, "frequency", INDUSTRY)
+    # A frequency of attempts is not a frequency of losses.
+    attempts = add_risk(
+        s,
+        "pat",
+        company.platform,
+        "Counts attempts",
+        reference_class=CLASS,
+        vulnerability={"low": 0.1, "high": 0.5},
+    )
+    assert s.get_risk(agent("pat"), attempts)["pooled_with_class"] is None
+    # Nor is a count over all years a rate in the years a driver is present.
+    state = company.store.read()
+    plain = state.risks[attempts].spec.model_copy(update={"vulnerability": None})
+    needs = plain.model_copy(
+        update={"drivers": [DriverLink(driver_id="drv_recession", requires=True)]}
+    )
+    assert pooling.outside(state, plain, "frequency") is not None
+    assert pooling.outside(state, needs, "frequency") is None
+
+
+def test_only_the_risk_function_records_it_and_it_is_checked(company):
+    s = company.service
+    with pytest.raises(AletheiaError) as e:
+        record(company, "frequency", INDUSTRY, who="pat")
+    assert e.value.code == "not_permitted_for_tier"
+    bad = [
+        ("frequency", {"events": 3, "firm_years": 10}, 1.0),  # what it counts
+        ("frequency", INDUSTRY, 0),
+        ("frequency", INDUSTRY, 1.5),
+        ("vulnerability", {"attempts": 10, "losses": 11}, 1.0),
+        ("magnitude", {"median": 5e6, "p90": 1e6, "losses": 40}, 1.0),
+        ("magnitude", {"median": 1e6, "p90": 5e6, "losses": 1}, 1.0),
+        ("likelihood", INDUSTRY, 1.0),
+    ]
+    for n, (factor, data, relevance) in enumerate(bad):
+        with pytest.raises(AletheiaError) as e:
+            record(company, factor, data, relevance=relevance, key=f"bad{n}")
+        assert e.value.code == "invalid_input", (factor, data, relevance)
+    with pytest.raises(AletheiaError) as e:
+        record(company, "magnitude", None, key="nothing")
+    assert e.value.code == "not_found"
+    assert s.verify()["consistent"]
+
+
+def test_withdrawing_it_changes_new_estimates_only(company):
+    s = company.service
+    record(company, "frequency", INDUSTRY)
+    before = add_risk(s, "pat", company.platform, "Before", reference_class=CLASS, frequency=LOW)
+    estimate = s.get_risk(agent("pat"), before)["estimate"]
+    out = record(company, "frequency", None, key="d2")
+    assert out["outcome"] == "withdrawn"
+    after = add_risk(s, "pat", company.platform, "After", reference_class=CLASS, frequency=LOW)
+    assert s.get_risk(agent("pat"), after)["pooled_with_class"] is None
+    assert s.get_risk(agent("pat"), before)["estimate"] == estimate
+    assert s.verify()["consistent"]
+
+
+def test_outside_data_on_breaches_and_losses(company):
+    s = company.service
+    vuln = {"low": 0.01, "high": 0.2}
+    record(company, "vulnerability", {"attempts": 2000, "losses": 1200}, key="v")
+    record(company, "magnitude", {"median": 5e6, "p90": 2e7, "losses": 200}, key="m")
+    alone = add_risk(s, "pat", company.platform, "Alone", vulnerability=vuln)
+    joined = add_risk(
+        s, "pat", company.platform, "Joined", reference_class=CLASS, vulnerability=vuln
+    )
+
+    def factor(rid, f, field):
+        return s.get_risk(agent("pat"), rid)["estimate"][f][field]
+
+    assert factor(joined, "vulnerability", "mean") > factor(alone, "vulnerability", "mean") * 1.5
+    assert factor(joined, "magnitude", "p50") > factor(alone, "magnitude", "p50") * 2
+    view = s.get_risk(agent("pat"), joined)["pooled_with_class"]
+    assert set(view) == {"vulnerability", "magnitude"}
+    assert view["magnitude"]["outside_data"]["median_loss"] == "5000000"
+    classes = {c["reference_class"]: c for c in s.list_reference_classes(agent("pat"))["classes"]}
+    row = classes[pooling.class_key(CLASS)]
+    assert row["pools_now"] == ["vulnerability", "magnitude"]
+    assert [d["factor"] for d in row["outside_data"]] == ["magnitude", "vulnerability"]
+
+
+def test_a_class_with_only_outside_data_is_listed(company):
+    record(company, "frequency", INDUSTRY, name="Insider misuse")
+    classes = {
+        c["reference_class"]: c
+        for c in company.service.list_reference_classes(agent("dee"))["classes"]
+    }
+    row = classes["insider misuse"]
+    assert row["risks_you_can_see"] == 0 and row["pools_now"] == ["frequency"]
+    assert row["outside_data"][0]["events_a_firm_year"] == 0.3
+
+
+def test_members_and_outside_data_are_weighed_together(company):
+    s = company.service
+    for n in range(3):
+        member(company, n, events=8, years=4)  # two a year, against the industry's 0.3
+    with_members = add_risk(s, "pat", company.platform, "M", reference_class=CLASS, frequency=LOW)
+    record(company, "frequency", INDUSTRY)
+    with_both = add_risk(s, "pat", company.platform, "B", reference_class=CLASS, frequency=LOW)
+    assert mean(company, with_both) < mean(company, with_members)
+    view = s.get_risk(agent("pat"), with_both)["pooled_with_class"]["frequency"]
+    assert view["members"] == 3 and "outside_data" in view

@@ -626,7 +626,20 @@ def test_a_risk_page_says_what_its_class_contributed(browser, company):
     rid = add_risk(company.service, "pat", company.platform, "Joined", reference_class=CLASS)
     browser.sign_in("pat")
     page = browser.client.get(f"/risk/{rid}").text
-    assert "drew on what other risks in its reference class" in page
-    assert "frequency from 3 of them" in page and "3 similar risks" in page
+    assert "drew on what its reference class" in page
+    assert "frequency from 3 other risks" in page and "3 similar risks" in page
     alone = browser.client.get(f"/risk/{company.risks['outage']}").text
     assert "reference class" not in alone
+
+
+def test_a_risk_page_names_outside_data_it_drew_on(browser, company):
+    from tests.conftest import add_risk
+    from tests.test_pooling import CLASS, INDUSTRY, record
+
+    record(company, "frequency", INDUSTRY, relevance=0.5)
+    rid = add_risk(company.service, "pat", company.platform, "First", reference_class=CLASS)
+    browser.sign_in("pat")
+    page = browser.client.get(f"/risk/{rid}").text
+    assert "frequency from outside data (https://example.org/study" in page
+    assert "counted at 0.5 of its weight" in page and "other risk" not in page
+    assert "outside data on its class" in page

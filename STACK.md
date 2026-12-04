@@ -190,9 +190,17 @@ milliseconds; a general sampler (NumPyro) is needed only for models with
 more parameters, such as pooling magnitude's spread of single losses as
 well as its centre.
 
-Outside data for a class (industry counts over many firm-years) is not yet
-used: a pooled count across many firms says where the population's mean is
-but not how much firms differ, and needs its own treatment.
+**Outside data.** A class's outside data enters the likelihood for the
+population's centre alone, raised to the power of its relevance (a power
+prior): a count of events over firm-years as Poisson about `m` times the
+firm-years; losses among attempts as binomial about the population's mean
+chance; the median and 90th percentile of many losses as a Normal for the
+centre of log costs, about the log median with variance the spread implied
+by the 90th percentile over the number of losses. That spread also bounds
+how far firms' typical losses differ, since it includes it. How much members
+differ is otherwise left to the members, or with none, to the hyperprior,
+so a class with outside data and no members pulls only weakly. A class with
+outside data is used from its first risk; members it has are added.
 
 **Replay.** An estimate is a pure function of its starting prior and its
 ordered evidence. Withdrawing evidence means replaying without it.

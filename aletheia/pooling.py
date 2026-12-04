@@ -17,7 +17,16 @@ The class pulls only as hard as its members agree: members with very
 different rates leave the population wide and the prediction weak. Pooling
 happens when a starting prior is fitted, and the result is recorded with
 it, so replaying an estimate never depends on other risks as they are now.
-A risk is never pooled with its own data."""
+A risk is never pooled with its own data.
+
+A class may also carry outside data, recorded by the risk function: an
+industry count of events over many firm-years, of losses among attempts, or
+the median and 90th percentile of many firms' losses. A pooled figure across
+many firms says where the population's centre is, not how much firms differ,
+so it enters the likelihood for the centre alone, raised to the power of its
+relevance (1 for data on firms like ours, less the less they are). How much
+members differ is then left to the members, or with none, to the hyperprior.
+A class with outside data pools from its first risk."""
 
 from __future__ import annotations
 
@@ -98,6 +107,45 @@ def costs(risk: Risk) -> list[float]:
     return out
 
 
+# Recorded outside data for a class and factor lives under this key in state.
+def data_key(reference_class: str, factor: str) -> str:
+    return f"{reference_class}|{factor}"
+
+
+def outside(state: RegisterState, spec: RiskSpec, factor: str) -> dict | None:
+    """The outside data recorded for this risk's class and factor, if it
+    applies to a risk of this shape. Industry counts of events are counts
+    over all years, so they apply only to a risk that needs no driver, and
+    only if they count what its frequency counts."""
+    key = class_key(spec.reference_class)
+    if key is None:
+        return None
+    found = state.class_data.get(data_key(key, factor))
+    if found is None:
+        return None
+    if factor == "frequency":
+        counts_attempts, needs_driver = _structure(spec)
+        wanted = "attempts" if counts_attempts else "losses"
+        if needs_driver or found["data"]["counts"] != wanted:
+            return None
+    if factor == "vulnerability" and spec.vulnerability is None:
+        return None
+    return found
+
+
+_Z90 = 1.2815515655446004  # the 90th percentile of a standard Normal
+
+
+def magnitude_summary(data: dict) -> tuple[float, float, float]:
+    """The centre of outside losses' log costs, its sampling variance, and
+    the variance of log costs across all the firms counted: they spread by
+    the 90th percentile's distance from the median, and their mean is known
+    to that over the number of losses."""
+    centre = math.log(data["median"])
+    spread = ((math.log(data["p90"]) - centre) / _Z90) ** 2
+    return centre, spread / data["losses"], spread
+
+
 def _has_data(risk: Risk, factor: str) -> bool:
     if factor == "frequency":
         return observed(risk)[1] >= MIN_YEARS
@@ -126,12 +174,19 @@ def members(
     return out
 
 
-def population(data: list[tuple[float, float]]) -> GammaBelief:
+def population(
+    data: list[tuple[float, float]], extra: tuple[float, float, float] | None = None
+) -> GammaBelief:
     """What the members' counts say about a new member's rate: the
-    predictive distribution over the population, matched to a Gamma."""
-    events = np.array([k for k, _ in data])
-    years = np.array([t for _, t in data])
-    centre = (events.sum() + 0.5) / years.sum()
+    predictive distribution over the population, matched to a Gamma.
+    `extra` is outside data: (events, firm-years, relevance)."""
+    events = np.array([k for k, _ in data], dtype=float)
+    years = np.array([t for _, t in data], dtype=float)
+    total_events, total_years = events.sum(), years.sum()
+    if extra is not None:
+        total_events += extra[0]
+        total_years += extra[1]
+    centre = (total_events + 0.5) / total_years
     means = centre * np.exp(np.linspace(-math.log(_BAND), math.log(_BAND), _MEANS))
     m, a = np.meshgrid(means, _SHAPES, indexing="ij")
     b = (a / m)[..., None]
@@ -144,6 +199,10 @@ def population(data: list[tuple[float, float]]) -> GammaBelief:
         + a3 * np.log(b / (b + years))
         + events * np.log(years / (b + years))
     ).sum(axis=-1)
+    if extra is not None:
+        # Counts pooled across many firms: Poisson about the population mean.
+        k, t, relevance = extra
+        loglik = loglik + relevance * (k * np.log(m * t) - m * t)
     weight = np.exp(loglik - loglik.max())
     weight /= weight.sum()
     # The Gamma closest to the predictive mixture matches its mean and its
@@ -177,10 +236,16 @@ def pooled_frequency(
     worth `shape` events in `rate` years), so they add. Returns the belief
     and a record of the pooling, or the stated belief and None."""
     found = members(state, spec, exclude)
-    if len(found) < MIN_MEMBERS:
+    extra = outside(state, spec, "frequency")
+    if len(found) < MIN_MEMBERS and extra is None:
         return stated, None
     data = [observed(r) for r in found]
-    cls = population(data)
+    cls = population(
+        data,
+        None
+        if extra is None
+        else (extra["data"]["events"], extra["data"]["firm_years"], extra["relevance"]),
+    )
     combined = GammaBelief(shape=stated.shape + cls.shape, rate=stated.rate + cls.rate)
     return combined, {
         "reference_class": class_key(spec.reference_class),
@@ -189,6 +254,18 @@ def pooled_frequency(
         "years": round(sum(t for _, t in data), 6),
         "class_prior": cls.model_dump(),
         "stated_prior": stated.model_dump(),
+    } | _outside_record(extra)
+
+
+def _outside_record(extra: dict | None) -> dict:
+    if extra is None:
+        return {}
+    return {
+        "outside": {
+            "data": extra["data"],
+            "relevance": extra["relevance"],
+            "source": extra["source"],
+        }
     }
 
 
@@ -216,16 +293,23 @@ def _beta_closest(mean_log_p: float, mean_log_q: float) -> BetaBelief:
     return BetaBelief(a=float(a), b=float(b))
 
 
-def vulnerability_population(data: list[tuple[float, float]]) -> BetaBelief:
+def vulnerability_population(
+    data: list[tuple[float, float]], extra: tuple[float, float, float] | None = None
+) -> BetaBelief:
     """What members' attempts and losses say about a new member's chance
-    that an attempt becomes a loss, matched to the closest Beta."""
-    trials = np.array([n for n, _ in data])
-    losses = np.array([k for _, k in data])
+    that an attempt becomes a loss, matched to the closest Beta. `extra` is
+    outside data: (attempts, losses, relevance)."""
+    trials = np.array([n for n, _ in data], dtype=float)
+    losses = np.array([k for _, k in data], dtype=float)
     p = 1 / (1 + np.exp(-_LOGITS))
     pp, cc = np.meshgrid(p, _CONCENTRATIONS, indexing="ij")
     a, b = (pp * cc)[..., None], ((1 - pp) * cc)[..., None]
     # Each member's losses are beta-binomial once its chance is integrated out.
     loglik = (special.betaln(a + losses, b + trials - losses) - special.betaln(a, b)).sum(axis=-1)
+    if extra is not None:
+        # Attempts pooled across many firms: binomial about the population mean.
+        n, k, relevance = extra
+        loglik = loglik + relevance * (k * np.log(pp) + (n - k) * np.log1p(-pp))
     # Uniform on the log-odds of the mean: the logit grid is evenly spaced.
     weight = np.exp(loglik - loglik.max())
     weight /= weight.sum()
@@ -240,24 +324,48 @@ def vulnerability_population(data: list[tuple[float, float]]) -> BetaBelief:
 _SPREADS = np.exp(np.linspace(math.log(0.05), math.log(5.0), 60))
 
 
-def magnitude_population(data: list[tuple[float, int, float]]) -> tuple[float, float]:
+def magnitude_population(
+    data: list[tuple[float, int, float]], extra: tuple[float, float, float] | None = None
+) -> tuple[float, float]:
     """What members' costs say about a new member's typical loss (the centre
     of its log costs): a Normal (mean, variance). Each member gives the mean
-    of its log costs, how many, and its own spread of single losses."""
-    means = np.array([m for m, _, _ in data])
-    counts = np.array([n for _, n, _ in data])
-    spreads = np.array([s2 for _, _, s2 in data])
-    centre = float(means.mean())
+    of its log costs, how many, and its own spread of single losses. `extra`
+    is outside data: (centre of log costs, its sampling variance, relevance,
+    the variance of log costs across all the firms counted)."""
+    means = np.array([m for m, _, _ in data], dtype=float)
+    counts = np.array([n for _, n, _ in data], dtype=float)
+    spreads = np.array([s2 for _, _, s2 in data], dtype=float)
+    centre = float(means.mean()) if len(data) else extra[0]
     grid = centre + np.linspace(-6.0, 6.0, 241)
     M, S = np.meshgrid(grid, _SPREADS, indexing="ij")
     var = S[..., None] ** 2 + spreads / counts
     loglik = (-0.5 * (np.log(var) + (means - M[..., None]) ** 2 / var)).sum(axis=-1)
+    if extra is not None:
+        # Losses pooled across many firms: their mean log cost is about the
+        # population's centre.
+        at, sampling, relevance, spread = extra
+        loglik = loglik + relevance * (-0.5 * (at - M) ** 2 / sampling)
+        # Their spread is firms' typical losses differing and single losses
+        # differing within a firm together, so firms differ by no more.
+        loglik = np.where(S**2 <= max(spread, _SPREADS[0] ** 2), loglik, -np.inf)
     weight = np.exp(loglik - loglik.max())
     weight /= weight.sum()
     # A mixture of Normals is projected to the Normal with its mean and variance.
     mean = float((weight * M).sum())
     variance = float((weight * (S**2 + M**2)).sum()) - mean**2
     return mean, max(variance, 1e-6)
+
+
+def _magnitude_extra(extra: dict) -> tuple[float, float, float, float]:
+    centre, sampling, spread = magnitude_summary(extra["data"])
+    return centre, sampling, extra["relevance"], spread
+
+
+def can_pool(state: RegisterState, spec: RiskSpec, factor: str) -> bool:
+    """Whether a new risk like `spec` would have this factor pooled now."""
+    if outside(state, spec, factor) is not None:
+        return True
+    return len(members(state, spec, factor=factor)) >= MIN_MEMBERS
 
 
 # --- one entry point ------------------------------------------------------------
@@ -270,12 +378,19 @@ def pooled(state: RegisterState, spec: RiskSpec, factor: str, stated, exclude: s
     if factor == "frequency":
         return pooled_frequency(state, spec, stated, exclude)
     found = members(state, spec, exclude, factor)
-    if len(found) < MIN_MEMBERS:
+    extra = outside(state, spec, factor)
+    if len(found) < MIN_MEMBERS and extra is None:
         return stated, None
     record = {"reference_class": class_key(spec.reference_class), "members": len(found)}
+    record |= _outside_record(extra)
     if factor == "vulnerability":
         data = [attempts(r) for r in found]
-        cls = vulnerability_population(data)
+        cls = vulnerability_population(
+            data,
+            None
+            if extra is None
+            else (extra["data"]["attempts"], extra["data"]["losses"], extra["relevance"]),
+        )
         # A Beta(a, b) belief is worth a losses in a + b attempts, so they add.
         combined = BetaBelief(a=stated.a + cls.a, b=stated.b + cls.b)
         record |= {
@@ -289,7 +404,10 @@ def pooled(state: RegisterState, spec: RiskSpec, factor: str, stated, exclude: s
     for r in found:
         logs = costs(r)
         data.append((sum(logs) / len(logs), len(logs), r.priors.magnitude.sigma2))
-    mean, variance = magnitude_population(data)
+    mean, variance = magnitude_population(
+        data,
+        None if extra is None else _magnitude_extra(extra),
+    )
     # Two Normal beliefs about the same centre combine by precision. The
     # spread of a single loss stays the estimator's.
     precision = 1 / stated.tau2 + 1 / variance
