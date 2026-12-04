@@ -52,6 +52,9 @@ class RegisterState(Model):
     class_data: dict[str, dict[str, Any]] = {}
     # Reference classes merged into another: name key -> the class's key.
     class_aliases: dict[str, str] = {}
+    # Pairs of risks someone with authority has said are not the same, each
+    # as "a|b" with a < b, so that they are no longer offered as duplicates.
+    distinct_risks: list[str] = []
     scopes: dict[str, Scope] = {}
     drivers: dict[str, Driver] = {}
     risks: dict[str, Risk] = {}
@@ -203,6 +206,10 @@ def apply(state: RegisterState, entry: Entry) -> None:
                 state.diversification.pop(p["scope_id"], None)
             else:
                 state.diversification[p["scope_id"]] = p["share"]
+        case "risks_marked_distinct":
+            pair = "|".join(sorted(p["risk_ids"]))
+            if pair not in state.distinct_risks:
+                state.distinct_risks.append(pair)
         case "reference_classes_merged":
             into = p["into"]
             for key in p["merged"]:
@@ -236,6 +243,7 @@ def apply(state: RegisterState, entry: Entry) -> None:
                 risk = state.risks[p["risk_id"]]
                 if p.get("retire"):
                     risk.status, risk.retired_at = "retired", entry.recorded_at
+                    risk.duplicate_of = p.get("duplicate_of")
                 else:
                     risk.spec = RiskSpec(**p["spec"])
             elif p["status"] == "accepted" and proposal.kind == "driver_evidence":

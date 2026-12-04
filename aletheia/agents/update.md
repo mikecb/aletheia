@@ -77,8 +77,11 @@ about it, or what kind of risk it is:
   Usually that is the share of the work done. Where nothing protects until
   the whole is finished, as when an outage would still get through any part
   not yet moved, it is none until then: leave progress alone and say why in
-  your report. If it shows the control is fully in place, change
-  it to `planned_for: null`. If it reports tests of a control, record them as
+  your report. A plan may list `milestones`, the share due by each date; a
+  step marked late in `late_step` counts for nothing until progress catches
+  up. If a signal moves a plan's dates, change `milestones` or `planned_for`
+  to the new dates it gives, never to dates you choose. If it shows the
+  control is fully in place, change it to `planned_for: null`. If it reports tests of a control, record them as
   `tests`. Do not record a control as in place because a plan says it will be.
 - A control that protects only what comes after it, such as encrypting new
   data, does nothing for what already exists: mark it `from_now_on`, with

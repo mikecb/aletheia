@@ -21,6 +21,10 @@ Search before you propose. `search_register` and `list_risks` show what
 exists, including proposals still waiting. If a signal bears on a risk that is
 already there, it is not a new risk; leave it for the update agent and mention
 it in your report.
+If `propose_risk` answers with `possible_duplicates`, read them: where one is
+the same risk, say so in your report so its owner can reject your proposal,
+and do not propose it again; where it is not, say in your report what makes
+yours different.
 
 When you do find one, propose it with `propose_risk`, in the scope that would
 own it:

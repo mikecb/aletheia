@@ -256,6 +256,19 @@ evidence is thin and moves away as its own evidence accumulates.
   unless the class kept already has some for that factor. Like any change to
   a class, a merge does not reach back by itself: risks whose class has grown
   say so and can be re-pooled.
+- The same matching finds **risks that may be counted twice**. A scenario
+  described twice, in different words or by different people, adds its loss
+  to the scope twice. A proposed risk is told of the risks and pending
+  proposals its proposer can see whose title and description read like it,
+  and the owner deciding is shown the same from where they stand. Among
+  risks already accepted, pairs that read alike are listed on the scope and
+  put to the owner of either. Two answers are possible: retire one as a
+  duplicate of the other, which records which risk stays and leaves the
+  retired risk's evidence, controls and losses with it to be submitted again
+  where they apply, since moving them silently could count them twice in
+  turn; or say they are different, which is recorded with the reason and
+  stops the pair being offered. Words alone decide what is offered, so
+  nothing is merged or retired by the engine.
 
 **Uncertainty counts as exposure.** The simulation draws from the full
 posterior, so not knowing is itself part of the loss distribution. A thinly
@@ -408,7 +421,15 @@ then; for money, the loss in each of those years and in total.
   is. A plan can be recorded as part done: that share lowers the risk today,
   in the 12-month measures too, and the rest counts when the plan is due. A
   plan whose date has passed without being recorded as in place is overdue:
-  what was done still counts, the rest does not, and the horizon says so. Both are placed so as not to flatter, the risk at
+  what was done still counts, the rest does not, and the horizon says so. A
+  plan can be delivered in steps, each a date and the share to be done by
+  then: the horizon counts each step from the first full year after its
+  date, as it does the plan's own date. A step whose date passes with less
+  done than it promised is late, and is treated as the plan's due date would
+  be: what was done still counts, nothing from that step on does, and the
+  risk's owner is asked to record progress or move the dates. A slipped step
+  is the earliest sign a plan's later dates are doubtful too, so it is not
+  left to flatter the years after it. Both are placed so as not to flatter, the risk at
   the earlier edge of its year and the control at the later.
 - **Banked exposure.** For some risks the thing at risk is created before the
   event and stays exposed for years: traffic recorded now and read later. Such

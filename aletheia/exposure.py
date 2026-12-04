@@ -46,7 +46,7 @@ def created(by_year: dict[int, float] | None, start: datetime, end: datetime) ->
     return total
 
 
-def covered(control, risk, at: datetime | None, complete: bool = False):
+def covered(control, risk, at: datetime | None, counted: float = 0.0):
     """The control as it stands at a moment: the share of the risk's exposure
     it covers then.
 
@@ -54,8 +54,8 @@ def covered(control, risk, at: datetime | None, complete: bool = False):
     the still-live exposure created since, where exposure stays live for as
     long as the risk says it lasts and is created evenly unless the risk says
     how much was created in each year. A planned
-    control covers the part recorded as done, and the rest once the plan is
-    `complete`."""
+    control covers the part recorded as done, and of the rest the share
+    `counted`, each step's part from that step's date."""
     lasts = risk.spec.exposure_lasts_years
 
     def banked(since: datetime | None) -> float:
@@ -71,8 +71,12 @@ def covered(control, risk, at: datetime | None, complete: bool = False):
         share = banked(control.in_place_since)
     else:
         share = control.progress * banked(control.progress_at)
-        if complete:
-            share += (1 - control.progress) * banked(control.planned_for)
+        reached = control.progress
+        for on, step in steps(control):
+            top = min(step, counted)
+            if top > reached:
+                share += (top - reached) * banked(on)
+                reached = top
     return control if share == control.covers else control.model_copy(update={"covers": share})
 
 
@@ -289,6 +293,42 @@ def first_full_year(when: datetime, now: datetime) -> int | None:
     return math.ceil((when - now) / YEAR) + 1
 
 
+def steps(control) -> list[tuple[datetime, float]]:
+    """A plan's steps in order: each date and the share to be done by then,
+    ending with its due date and all of it."""
+    return [(m.on, m.share) for m in control.milestones] + [(control.planned_for, 1.0)]
+
+
+def late_step(control, now: datetime | None) -> tuple[datetime, float] | None:
+    """The first step of a plan whose date has passed with less done than it
+    promised, if there is one."""
+    if control.planned_for is None or now is None:
+        return None
+    for on, share in steps(control):
+        if on <= now and control.progress < share:
+            return on, share
+    return None
+
+
+def counted_share(control, year: int, now: datetime | None) -> float:
+    """The share of a plan the horizon counts in a year: what is done, and
+    each step from the first full year after its date; but nothing from the
+    first late step on, so a plan that has slipped does not flatter."""
+    share = control.progress
+    if now is None:
+        return share
+    for on, step in steps(control):
+        from_year = first_full_year(on, now)
+        if from_year is None:
+            if control.progress < step:
+                break  # late: neither this step nor any after it counts
+            continue
+        if from_year > year:
+            break
+        share = max(share, step)
+    return share
+
+
 def year_containing(when: datetime, now: datetime) -> int:
     """The horizon year a date falls in. Never the first: the first year is
     the 12-month view, which a risk joins only once it has started."""
@@ -345,22 +385,16 @@ def scope_horizon(
         r.id: 1 if r.live else (year_containing(r.spec.starts_on, now) if now else 2)
         for r in everything
     }
-    # The year each plan is taken as complete from; None if it is overdue.
-    plans = {
-        r.id: [
-            (first_full_year(c.planned_for, now) if now else None, c)
-            for c in state.controls_on(r.id, planned=True)
-        ]
-        for r in state.active_risks()
-    }
+    plans = {r.id: state.controls_on(r.id, planned=True) for r in state.active_risks()}
+    today = now  # `now` is reused below for each year's drivers
 
     def controls(risk_id: str, year: int) -> tuple:
         risk = state.risks[risk_id]
         # Coverage is taken at the start of each year, the least it is in it.
         at = state.as_of + (year - 1) * YEAR if state.as_of else None
         found = [covered(c, risk, at) for c in state.controls_on(risk_id)]
-        for from_year, c in plans[risk_id]:
-            found.append(covered(c, risk, at, from_year is not None and from_year <= year))
+        for c in plans[risk_id]:
+            found.append(covered(c, risk, at, counted_share(c, year, today)))
         return tuple(sorted((c for c in found if c.covers > 0), key=lambda c: c.id))
 
     happened = {r.id: np.zeros(settings.trials, dtype=bool) for r in harms}
