@@ -377,8 +377,8 @@ registers and scope trees:
 - a scope's exposure equals the element-wise sum of what lies beneath it;
 - expected annual loss adds exactly; tail loss never exceeds the sum of the
   children's;
-- if every child is within budget and the allocation invariant holds, the
-  parent is within budget;
+- if every child is within budget and the allocation invariant holds with no
+  diversification credit, the parent is within budget;
 - replaying a ledger reproduces the derived state exactly;
 - an estimate replayed from its prior and evidence equals the stored posterior;
 - changing one risk changes no other risk's trial vector;

@@ -43,6 +43,10 @@ class RegisterState(Model):
     # as a share added to its measures. A scope without one uses the nearest
     # one above it.
     unmodelled: dict[str, float] = {}
+    # The share of its children's measured diversification benefit a scope may
+    # allocate on (DESIGN 6.2). A scope without one uses the nearest one above
+    # it; none anywhere means no credit.
+    diversification: dict[str, float] = {}
     scopes: dict[str, Scope] = {}
     drivers: dict[str, Driver] = {}
     risks: dict[str, Risk] = {}
@@ -92,6 +96,14 @@ class RegisterState(Model):
         for current in (scope_id, *self.ancestors(scope_id)):
             if current in self.unmodelled:
                 return self.unmodelled[current]
+        return 0.0
+
+    def diversification_share(self, scope_id: str) -> float:
+        """The share of its children's diversification benefit a scope may
+        allocate on."""
+        for current in (scope_id, *self.ancestors(scope_id)):
+            if current in self.diversification:
+                return self.diversification[current]
         return 0.0
 
     def ancestors(self, scope_id: str) -> list[str]:
@@ -181,6 +193,11 @@ def apply(state: RegisterState, entry: Entry) -> None:
                 state.unmodelled.pop(p["scope_id"], None)
             else:
                 state.unmodelled[p["scope_id"]] = p["share"]
+        case "diversification_set":
+            if p["share"] is None:
+                state.diversification.pop(p["scope_id"], None)
+            else:
+                state.diversification[p["scope_id"]] = p["share"]
         case "proposal_endorsed":
             proposal = state.proposals[p["proposal_id"]]
             proposal.accepted_for = sorted({*proposal.accepted_for, *p["scopes"]})

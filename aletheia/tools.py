@@ -156,8 +156,9 @@ def build_server(
     @server.tool()
     def get_scope(scope_id: str | None = None, as_of: str | None = None) -> dict:
         """One scope: owner, budget, expected annual loss, tail loss, state
-        against each limit, children, and the risks contributing most to the
-        tail. Omit scope_id for your own scope. `as_of` (ISO 8601 with time
+        against each limit, children, the risks contributing most to the
+        tail, and what its children save by not all having their worst years
+        at once (`diversification`). Omit scope_id for your own scope. `as_of` (ISO 8601 with time
         zone) returns what was believed at that time."""
         return call(service.get_scope, scope_id, as_of)
 
@@ -669,7 +670,9 @@ def build_server(
         {harm_class: the highest acceptable chance over ten years of something
         that cannot be undone}, single_risk_limit?};
         `reserve` is what the owner holds back. Children plus reserve may not
-        exceed what the scope holds. `limits` sets the scope's own limits and
+        exceed what the scope holds, except that children's tail limits count
+        at (1 - credit) of their sum where the risk function allows a
+        diversification credit (see `get_scope`). `limits` sets the scope's own limits and
         is allowed only for the company scope."""
         return call(
             service.draft_budget_allocation,

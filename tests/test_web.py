@@ -603,3 +603,15 @@ def test_the_irreversible_row_is_marked_against_its_ten_year_limit(browser, comp
     page = browser.client.get(f"/scope/{company.platform}").text
     row = page[page.index("Of which cannot be undone") : page.index("Its ten-year limit")]
     assert row.count("breached") == 1 and "2.0%" in page
+
+
+def test_a_scope_page_says_what_its_children_save_together(browser, company):
+    from tests.test_diversification import measured
+
+    measured(company)
+    browser.sign_in("ceo")
+    page = browser.client.get(f"/scope/{company.root}").text
+    assert "taken one by one" in page and "it is headroom this scope holds" in page
+    company.service.set_diversification(browser_person("rita"), company.root, 0.5, "test")
+    page = browser.client.get(f"/scope/{company.root}").text
+    assert "may allocate tail budget on" in page and "as allowed for Acme" in page

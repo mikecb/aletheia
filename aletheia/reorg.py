@@ -126,7 +126,7 @@ def effects(state: RegisterState, trials: exp.Trials, payload: dict, now: dateti
         after.scopes.pop(removed, None)
     for scope in out.get("scopes", []):
         after.scopes[scope.id] = scope
-    problems = exp.check_allocations(after, set(after.budgets))
+    problems = exp.check_allocations(after, set(after.budgets), trials._cache)
     if problems:
         raise _bad("this would leave budgets over-allocated: " + "; ".join(problems))
     return {

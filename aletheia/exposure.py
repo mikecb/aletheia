@@ -581,35 +581,100 @@ def _components(limits: Limits) -> dict[str, float]:
     return out
 
 
+def diversification(state: RegisterState, trials: Trials, scope_id: str) -> dict | None:
+    """What a scope's children save by not all having their worst years at
+    once, measured on the shared trials (DESIGN 6.2), and how much of it the
+    scope may allocate on.
+
+    The benefit is one minus the tail of the children's combined exposure over
+    the sum of their tails. Dependence between children comes only from shared
+    drivers, so risks with no driver are treated as independent: an assumption,
+    not a measurement. `linked` is the share of the children's summed tail from
+    risks that have a driver, for whoever sets how much of the benefit counts.
+    None for a scope with fewer than two budgeted children."""
+    children = [c.id for c in state.children(scope_id) if c.id in state.budgets]
+    if len(children) < 2:
+        return None
+    exposures = [scope_exposure(state, trials, c) for c in children]
+    separate = sum(e.tail for e in exposures)
+    combined = simulation.tail_loss(sum(e.loss for e in exposures), state.settings)
+    benefit = max(0.0, 1 - combined / separate) if separate > _EPS else 0.0
+    with_driver = sum(
+        tail
+        for e in exposures
+        for rid, (_, tail) in e.contributions.items()
+        if state.risks[rid].spec.drivers
+    )
+    modelled = sum(tail for e in exposures for _, tail in e.contributions.values())
+    share = state.diversification_share(scope_id)
+    return {
+        "children": children,
+        "children_tail_separately": separate,
+        "children_tail_together": combined,
+        "benefit": benefit,
+        "linked": with_driver / modelled if modelled > _EPS else 0.0,
+        "share": share,
+        "credit": share * benefit,
+    }
+
+
+def credit_in_use(parent: Budget, children: list[Budget]) -> float:
+    """The share of the children's summed tail limits that the parent's tail
+    limit, less its reserve, does not cover."""
+    allocated = sum(c.limits.tail for c in children)
+    if allocated <= _EPS:
+        return 0.0
+    return max(0.0, 1 - (parent.limits.tail - parent.reserve.tail) / allocated)
+
+
 def allocation_violations(
-    parent: Budget, children: list[Budget], names: dict[str, str] | None = None
+    parent: Budget,
+    children: list[Budget],
+    names: dict[str, str] | None = None,
+    credit: float = 0.0,
 ) -> list[str]:
-    """Where `sum(child budgets) + reserve <= parent budget` fails (DESIGN 6.2)."""
+    """Where `sum(child budgets) + reserve <= parent budget` fails (DESIGN 6.2).
+    `credit` is the diversification credit the parent may take on its tail
+    limit: its children's tail limits count at (1 - credit) of their sum."""
     out = []
     held = _components(parent.limits)
     reserve = _components(parent.reserve)
     for name, limit in held.items():
-        allocated = sum(_components(c.limits)[name] for c in children) + reserve[name]
+        children_total = sum(_components(c.limits)[name] for c in children)
+        counted = children_total * (1 - credit) if name == "tail" else children_total
+        allocated = counted + reserve[name]
         if exceeds(allocated, limit):
             show = (
                 (lambda x: f"{x:g}") if name.startswith("intangible") else (lambda x: f"{x:,.0f}")
             )
+            credited = (
+                f" after a diversification credit of {credit:.0%}"
+                if name == "tail" and credit > 0
+                else ""
+            )
             out.append(
-                f"{name}: children and reserve total {show(allocated)}, "
+                f"{name}: children and reserve total {show(allocated)}{credited}, "
                 f"which exceeds the {show(limit)} held by "
                 f"{(names or {}).get(parent.scope_id, parent.scope_id)}"
             )
     return out
 
 
-def check_allocations(state: RegisterState, scope_ids: set[str]) -> list[str]:
-    """Check the invariant at each of the given scopes that has a budget."""
+def check_allocations(state: RegisterState, scope_ids: set[str], cache=None) -> list[str]:
+    """Check the invariant at each of the given scopes that has a budget,
+    with the diversification credit each may take as the register stands."""
     names = {s.id: s.name for s in state.scopes.values()}
     out: list[str] = []
+    trials: Trials | None = None
     for scope_id in sorted(scope_ids):
         parent = state.budgets.get(scope_id)
         if parent is None:
             continue
         children = [state.budgets[c.id] for c in state.children(scope_id) if c.id in state.budgets]
-        out.extend(allocation_violations(parent, children, names))
+        credit = 0.0
+        if state.diversification_share(scope_id) > 0 and len(children) > 1:
+            trials = trials or Trials(state, cache)
+            measured = diversification(state, trials, scope_id)
+            credit = measured["credit"] if measured else 0.0
+        out.extend(allocation_violations(parent, children, names, credit))
     return out

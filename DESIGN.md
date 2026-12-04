@@ -436,15 +436,43 @@ sum(child budgets) + reserve  <=  parent budget
 ```
 
 Because EAL is additive and tail loss is subadditive, this guarantees that if
-every child is within budget, the parent is too. For the tail this is
+every child is within budget, the parent is too (unless the parent takes the
+diversification credit below). For the tail this is
 conservative: diversification means the parent usually has headroom the
 children cannot see. That headroom is the parent's to reallocate.
 
-A parent may not allocate more than it holds on the strength of expected
-diversification. That would rest on the engine's estimate of how independent
-the child scopes are, which is the least trusted part of the model early on.
-The rule is to be revisited once the world model (10.4) supplies dependence
-between scopes that is measured from data rather than assumed.
+**Diversification credit.** A parent may allocate more tail budget than it
+holds on the strength of its children not all having their worst years at
+once, as far as the risk function allows:
+
+```
+sum(child tail budgets) × (1 − credit) + reserve  <=  parent tail budget
+```
+
+- **What is measured.** The children's tail losses taken one by one and
+  together, from the shared trials (5.3). The benefit is one minus the second
+  over the first. All dependence between scopes comes from shared drivers
+  (10.6), so the benefit is the world model's measure of it.
+- **What is assumed.** Risks with no driver are simulated as independent of
+  everything else. That is an assumption, not a measurement, and it is where
+  a benefit is most likely overstated. Beside the benefit the engine shows
+  how much of the children's tail comes from risks linked to a driver.
+- **Who decides.** The risk function sets, for a scope and those below it, the
+  share of the measured benefit that may be allocated on: none, by default,
+  which is the rule above unchanged. The credit is that share of the benefit
+  as the register stands when an allocation is drafted and when it is
+  committed.
+- **Tail only.** Expected loss adds exactly, so there is nothing to credit.
+  Intangible and irreversible limits get none either: a probability of harm
+  to life or to the licence to operate is not to be lent against.
+- **What is given up.** With a credit, a parent can breach while every child
+  is within its own limit: the children's bad years came together more than
+  the model expected. That breach is the parent's, which is right, since it
+  is the parent that allocated on the strength of the model. The benefit is
+  measured afresh every time; a credit allowed today is not kept if the
+  register later says less. Nothing already allocated is undone when the
+  credit falls, but the scope shows that its allocations rest on more than is
+  allowed, and the next change to them must fit.
 
 Moving budget between sibling scopes requires the approval of their common
 parent's owner. An owner can always reallocate among their own children.
@@ -765,8 +793,8 @@ agents, drivers). Two seams are kept deliberately open:
 
 - **Drivers** are the join with the **world model** (10.6), which supplies
   them with the risk model unchanged. Better-grounded drivers also mean better-measured
-  dependence between scopes, which is the precondition for allowing
-  diversification credit in budget allocation (6.2).
+  dependence between scopes, which is what diversification credit in budget
+  allocation rests on (6.2).
 - **What-if evaluation** is the join with the **decision model** (10.5): the
   simulation evaluates a hypothetical change to the register, which is what
   shows a decision's marginal effect on exposure and budget before it is
@@ -873,7 +901,7 @@ those conditions.
 | Deployment | One company, internal |
 | Org model | Own scope tree, seeded by sync |
 | Budget setting | Top-down; parent approves reallocation |
-| Diversification credit | Not allowed for now; child budgets plus reserve never exceed the parent's. Revisit once the world model gives measured cross-scope dependence |
+| Diversification credit | On the tail limit only, measured from shared drivers on the shared trials, and only as far as the risk function allows; none by default |
 | Estimation | Bayesian: priors updated by evidence and actual losses as they arrive |
 | Observed vs judged updates | Observed evidence updates automatically at any size; judged evidence follows the autonomy tiers |
 | Stack | Python, PostgreSQL, MCP tool interface; see [STACK.md](STACK.md) |
@@ -885,8 +913,7 @@ those conditions.
 ## 13. Open questions
 
 None outstanding at the design level. Upside and return are deferred to the
-decision model; diversification credit is deferred until the world model
-supplies measured dependence between scopes. The stack is in
+decision model. The stack is in
 [STACK.md](STACK.md) and the tool interface in [TOOLS.md](TOOLS.md).
 
 ## 14. References

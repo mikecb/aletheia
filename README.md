@@ -45,6 +45,11 @@ Phases 1 to 4 are built.
 
 36 tools are available.
 
+- **Diversification credit:** a parent's tail budget can be allocated on the
+  strength of its children not all having their worst years at once,
+  measured from shared drivers and only as far as the risk function allows
+  (`aletheia set-diversification`). None by default.
+
 - **Re-organisation:** scopes can be moved and merged and risks moved between
   them, with budget following the risks and open breaches passing to the new
   owner.
