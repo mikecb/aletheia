@@ -51,6 +51,7 @@ ALL_TOOLS = {
     "propose_repool",
     "record_control",
     "propose_risk_change",
+    "mark_risks_distinct",
     "get_driver",
     "submit_driver_evidence",
     "propose_decision",
@@ -523,7 +524,12 @@ def build_server(
         that is planned and not yet in place: it lowers nothing today and the
         longer horizon counts it from that date; change it to null when it is
         in place), progress? (for a planned control, the share already done,
-        between 0 and 1: that part counts today), from_now_on? (true for a control that protects only what is
+        between 0 and 1: that part counts today), milestones? (for a planned
+        control delivered in steps: [{on, share}], dates in order before
+        planned_for, each with the share to be done by then; the horizon
+        counts each step from its date, and a step whose date passes with
+        less done is late, so nothing from it on counts until progress is
+        recorded or the dates are moved), from_now_on? (true for a control that protects only what is
         created after it, on a risk with exposure_lasts_years: it covers
         nothing at first and more as older exposure ages out), also_affects?
         ([{risk_id, frequency_multiplier}]: other risks it makes more or less
@@ -556,15 +562,33 @@ def build_server(
         idempotency_key: str,
         changes: dict[str, Any] | None = None,
         retire: bool = False,
+        duplicate_of: str | None = None,
     ) -> dict:
         """Propose a change to a risk other than to its estimate, for its
         owner to decide: `changes` may set title, description, reference_class,
         arises_from, drivers, or apportionment; or set `retire` to propose
-        that the risk no longer exists. Estimates are changed with evidence or
-        challenge_estimate."""
+        that the risk no longer exists. With `retire`, `duplicate_of` names the
+        active risk that already covers it, when it was the same risk counted
+        twice; its evidence, controls and losses stay with it, and the result
+        lists them so what applies can be submitted to the other. Estimates
+        are changed with evidence or challenge_estimate."""
         return call(
-            service.propose_risk_change, risk_id, rationale, idempotency_key, changes, retire
+            service.propose_risk_change,
+            risk_id,
+            rationale,
+            idempotency_key,
+            changes,
+            retire,
+            duplicate_of,
         )
+
+    @server.tool()
+    def mark_risks_distinct(risk_ids: list[str], rationale: str, idempotency_key: str) -> dict:
+        """Say that two risks offered as possible duplicates (in get_scope's
+        `possible_duplicates` or a `check_possible_duplicate` action) are
+        different risks, so they are no longer offered. For the owner of
+        either risk's scope or a scope above it; say why in `rationale`."""
+        return call(service.mark_risks_distinct, risk_ids, rationale, idempotency_key)
 
     # --- the world model ---
 

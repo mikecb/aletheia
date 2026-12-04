@@ -32,6 +32,7 @@ from .model import (
     Job,
     Limits,
     LossEvent,
+    Milestone,
     Notification,
     Principal,
     Proposal,
@@ -69,6 +70,9 @@ AGENT_WRITES = {
 # suggested to it (a cosine of their words, 0 to 1). Listing on request shows
 # classes half as alike.
 SIMILAR_ENOUGH = 0.3
+# How alike two risks' titles and descriptions must be for them to be offered
+# as possibly the same risk, counted twice.
+DUPLICATE_LIKELY = 0.45
 
 CONNECTOR = "aletheia:connector"
 SCHEDULER = "aletheia:scheduler"
@@ -719,14 +723,17 @@ class Service:
             else:
                 is_mine = prop.scope_id in mine
             if prop.status == "pending" and is_mine:
-                items.append(
-                    {
-                        "type": "decide_proposal",
-                        "since": prop.created_at.isoformat(),
-                        "scope": self._scope_name(state, prop.scope_id),
-                        **self._proposal_view(state, prop),
-                    }
-                )
+                item = {
+                    "type": "decide_proposal",
+                    "since": prop.created_at.isoformat(),
+                    "scope": self._scope_name(state, prop.scope_id),
+                    **self._proposal_view(state, prop),
+                }
+                if prop.kind == "new_risk":
+                    twins = self._possible_duplicates(state, principal, prop.spec, prop.id)
+                    if twins:
+                        item["possible_duplicates"] = twins
+                items.append(item)
         for draft in state.drafts.values():
             if draft.status == "waiting" and draft.approver == principal.id:
                 items.append(
@@ -775,6 +782,47 @@ class Service:
                         "since": event.recorded_at.isoformat(),
                         "scope": self._scope_name(state, event.scope_id),
                         **self._loss_view(state, event),
+                    }
+                )
+        for pair in self._duplicate_pairs(
+            state, principal, {r.scope_id for r in state.active_risks() if r.scope_id in mine}
+        ):
+            a, b = (state.risks[x] for x in pair["risk_ids"])
+            if a.scope_id not in mine and b.scope_id not in mine:
+                continue
+            items.append(
+                {
+                    "type": "check_possible_duplicate",
+                    **pair,
+                    "how": "If they are the same, retire one with propose_risk_change "
+                    "(retire, duplicate_of) and move what applies to the other; if not, "
+                    "say so with mark_risks_distinct.",
+                    "since": max(a.created_at, b.created_at).isoformat(),
+                }
+            )
+        now = self.store.clock()
+        for risk in state.active_risks():
+            if risk.scope_id not in mine:
+                continue
+            for c in state.controls_on(risk.id, planned=True):
+                late = exp.late_step(c, now)
+                if late is None:
+                    continue
+                # A step has slipped: the horizon counts nothing from it on
+                # until progress is recorded or the plan is changed.
+                items.append(
+                    {
+                        "type": "update_plan",
+                        "control_id": c.id,
+                        "risk_id": risk.id,
+                        "scope": self._scope_name(state, risk.scope_id),
+                        "untrusted_title": f"{c.name} ({risk.spec.title})",
+                        "step_due": late[0].date().isoformat(),
+                        "share_due": late[1],
+                        "done": c.progress,
+                        "how": "Record progress, move the plan's dates, or record it as in "
+                        "place (record_control).",
+                        "since": late[0].isoformat(),
                     }
                 )
         for b in state.active_breaches():
@@ -867,7 +915,7 @@ class Service:
             out |= {
                 "risk_id": prop.risk_id,
                 "why": prop.reason,
-                "control": self._control_view(Control(**prop.control)),
+                "control": self._control_view(Control(**prop.control), state.as_of),
             }
         if prop.kind == "risk_change":
             out |= {"risk_id": prop.risk_id, "why": prop.reason, "change": prop.change}
@@ -1100,6 +1148,8 @@ class Service:
                 else None
             ),
             "diversification": self._diversification_view(state, trials, scope.id),
+            # Risks here that read alike and may be one risk counted twice.
+            "possible_duplicates": self._duplicate_pairs(state, principal, state.subtree(scope.id)),
             "children": [
                 {"scope_id": c.id, "name": c.name, "owner": c.owner}
                 | self._scope_view(state, trials, c.id)
@@ -1176,6 +1226,7 @@ class Service:
                         "counted_from_year": year,
                         "overdue": year is None,
                         "progress": c.progress,
+                        **self._plan_view(c, now),
                     }
                 )
         budget = state.budgets.get(scope.id)
@@ -1241,7 +1292,8 @@ class Service:
             "simulated at a time; a persistent driver, once present, stays, and a "
             "driver's yearly chance follows its `later` table. A risk with a start "
             "date counts from the year its date falls in; a planned control from the "
-            "first full year after its date, and not at all once overdue.",
+            "first full year after its date, each milestone's share from the first full "
+            "year after the milestone's, and nothing from a late step on.",
             "dated_changes": sorted(dated, key=lambda d: d["on"]),
             "money": money,
             # What the same risks would cost people outside the company, in
@@ -1303,7 +1355,7 @@ class Service:
             "live": risk.live,
             "irreversible": risk.spec.irreversible,
             "evidence_count": len(risk.evidence),
-        }
+        } | ({"duplicate_of": risk.duplicate_of} if risk.duplicate_of else {})
 
     def list_risks(
         self,
@@ -1399,7 +1451,7 @@ class Service:
                 if e.risk_id == risk.id
             ],
             "controls": [
-                self._control_view(exp.covered(c, risk, state.as_of))
+                self._control_view(exp.covered(c, risk, state.as_of), self.store.clock())
                 for c in (*state.controls_on(risk.id), *state.controls_on(risk.id, planned=True))
             ],
         }
@@ -1562,6 +1614,137 @@ class Service:
             }
             for s, k in alike[:3]
         ]
+
+    @staticmethod
+    def _risk_text(spec) -> str:
+        return " ".join(x for x in (spec.title, spec.description) if x)
+
+    @staticmethod
+    def _shared(state: RegisterState, a, b) -> list[str]:
+        """What two risks (or a risk and a draft) have in common besides
+        their words: where a duplicate would be counted twice."""
+        out = []
+        if a.scope_id == b.scope_id:
+            out.append("scope")
+        ka = pooling.canonical(state, a.reference_class)
+        if ka and ka == pooling.canonical(state, b.reference_class):
+            out.append("reference_class")
+        if {x.driver_id for x in a.drivers} & {x.driver_id for x in b.drivers}:
+            out.append("drivers")
+        if a.harm_class == b.harm_class:
+            out.append("priced" if a.harm_class is None else "harm_class")
+        return out
+
+    def _possible_duplicates(
+        self, state: RegisterState, principal: Principal, spec, exclude: str | None = None
+    ) -> list[dict]:
+        """Active risks and pending new risks you can see whose words are like
+        a draft's, most alike first."""
+        texts: dict[str, str] = {}
+        specs: dict[str, Any] = {}
+        for r in state.active_risks():
+            if r.id != exclude and self._can_see(state, principal, r.scope_id):
+                texts[r.id], specs[r.id] = self._risk_text(r.spec), r.spec
+        for prop in state.proposals.values():
+            if (
+                prop.kind == "new_risk"
+                and prop.status == "pending"
+                and prop.id != exclude
+                and self._can_see(state, principal, prop.scope_id)
+            ):
+                texts[prop.id], specs[prop.id] = self._risk_text(prop.spec), prop.spec
+        scores = pooling.similar(self._risk_text(spec), texts)
+        alike = sorted(
+            ((v, k) for k, v in scores.items() if v >= DUPLICATE_LIKELY),
+            key=lambda x: (-x[0], x[1]),
+        )
+        out = []
+        for score, key in alike[:5]:
+            other = specs[key]
+            item = {"risk_id": key} if key in state.risks else {"proposal_id": key, "pending": True}
+            out.append(
+                item
+                | {
+                    "title": other.title,
+                    "scope": self._scope_name(state, other.scope_id),
+                    "similarity": round(score, 2),
+                    "shares": self._shared(state, spec, other),
+                }
+            )
+        return out
+
+    def _duplicate_pairs(
+        self, state: RegisterState, principal: Principal, inside: set[str]
+    ) -> list[dict]:
+        """Pairs of active risks in a scope's subtree that read alike and have
+        not been marked distinct: each may be one risk counted twice."""
+        risks = {
+            r.id: r
+            for r in state.active_risks()
+            if r.scope_id in inside and self._can_see(state, principal, r.scope_id)
+        }
+        texts = {k: self._risk_text(r.spec) for k, r in risks.items()}
+        distinct = set(state.distinct_risks)
+        pairs = []
+        for a in sorted(risks):
+            scores = pooling.similar(texts[a], texts)
+            for b, score in scores.items():
+                if b <= a or score < DUPLICATE_LIKELY or f"{a}|{b}" in distinct:
+                    continue
+                pairs.append(
+                    {
+                        "risk_ids": [a, b],
+                        "titles": [risks[a].spec.title, risks[b].spec.title],
+                        "scopes": [
+                            self._scope_name(state, risks[a].scope_id),
+                            self._scope_name(state, risks[b].scope_id),
+                        ],
+                        "similarity": round(score, 2),
+                        "shares": self._shared(state, risks[a].spec, risks[b].spec),
+                    }
+                )
+        pairs.sort(key=lambda p: (-p["similarity"], p["risk_ids"]))
+        return pairs
+
+    def mark_risks_distinct(
+        self,
+        principal: Principal,
+        risk_ids: list[str],
+        rationale: str,
+        idempotency_key: str,
+    ) -> dict:
+        """Say that two risks offered as possible duplicates are not the same,
+        so they are no longer offered. The owner of either risk's scope, or of
+        a scope above it, may say so."""
+        if (
+            not isinstance(risk_ids, list)
+            or len(risk_ids) != 2
+            or len(set(map(str, risk_ids))) != 2
+        ):
+            raise AletheiaError("invalid_input", "risk_ids names two different risks")
+        if not str(rationale or "").strip():
+            raise AletheiaError("invalid_input", "say why they are different risks")
+
+        def run(tx, record):
+            state = tx.state
+            risks = [self._risk(state, principal, str(x)) for x in risk_ids]
+            for r in risks:
+                if r.status != "active":
+                    raise AletheiaError("conflict", f"{r.id} has been retired")
+            owned = {sc.id for sc in self._owned(state, principal)}
+            if not any({r.scope_id, *state.ancestors(r.scope_id)} & owned for r in risks):
+                raise AletheiaError(
+                    "not_permitted_for_tier",
+                    "only the owner of either risk's scope, or of a scope above it, "
+                    "can say they are different",
+                )
+            pair = sorted(r.id for r in risks)
+            result = {"risk_ids": pair, "marked_distinct": True}
+            if "|".join(pair) not in state.distinct_risks:
+                record("risks_marked_distinct", {"risk_ids": pair}, result)
+            return result
+
+        return self._write(principal, idempotency_key, rationale, run, "mark_risks_distinct")
 
     def list_reference_classes(self, principal: Principal, similar_to: str | None = None) -> dict:
         """The reference classes named by risks you can see, so that a new risk
@@ -2003,6 +2186,14 @@ class Service:
                 "proposal_id": proposal.id,
                 "awaiting": owner,
             }
+            twins = self._possible_duplicates(tx.state, principal, spec)
+            if twins:
+                result["possible_duplicates"] = twins
+                result["duplicate_note"] = (
+                    "Risks you can see read like this one. If it is one of them, it "
+                    "would be counted twice: submit what you know as evidence on that "
+                    "risk instead. Its owner sees these too when deciding."
+                )
             alike = self._similar_classes(tx.state, principal, spec)
             if alike:
                 result["similar_classes"] = alike
@@ -5222,6 +5413,7 @@ class Service:
             "from_now_on",
             "in_place_since",
             "progress",
+            "milestones",
             "also_affects",
         }
         if set(raw) - allowed:
@@ -5239,6 +5431,7 @@ class Service:
                 "planned_for": existing.planned_for,
                 "from_now_on": existing.from_now_on,
                 "progress": existing.progress,
+                "milestones": [{"on": m.on, "share": m.share} for m in existing.milestones],
                 "also_affects": [x.model_dump() for x in existing.also_affects],
             }
             if existing
@@ -5339,6 +5532,9 @@ class Service:
                     f"{what}: progress is for a planned control; one in place is done",
                 )
             progress = 0.0
+        if planned_for is None and "milestones" in given and raw.get("milestones"):
+            raise AletheiaError("invalid_input", f"{what}: milestones are for a planned control")
+        milestones = self._milestones(raw.get("milestones"), planned_for, what)
         unchanged = existing is not None and existing.progress == progress
         control = Control(
             id=control_id,
@@ -5346,6 +5542,7 @@ class Service:
             planned_for=planned_for,
             also_affects=also,
             progress=progress,
+            milestones=milestones,
             progress_at=(existing.progress_at if unchanged else now) if progress else None,
             from_now_on=from_now_on,
             in_place_since=since,
@@ -5367,7 +5564,73 @@ class Service:
         return control.model_copy(update={"baseline": inference.control_effect(untested)})
 
     @staticmethod
-    def _control_view(c: Control) -> dict:
+    def _milestones(raw, planned_for: datetime | None, what: str) -> list[Milestone]:
+        """The steps of a plan: dates in order before it is due, each with a
+        larger share to be done by then."""
+        if planned_for is None:
+            # In place, or never planned: there is nothing left to deliver.
+            return []
+        if raw is None:
+            return []
+        if not isinstance(raw, list):
+            raise AletheiaError("invalid_input", f"{what}: milestones is a list of steps")
+        out: list[Milestone] = []
+        for item in raw:
+            if not isinstance(item, dict) or set(item) != {"on", "share"}:
+                raise AletheiaError(
+                    "invalid_input",
+                    f"{what}: a milestone is {{on, share}}: a date and the share done by then",
+                )
+            on, share = item["on"], item["share"]
+            try:
+                on = on if isinstance(on, datetime) else _parse_date(on)
+            except (TypeError, ValueError):
+                raise AletheiaError(
+                    "invalid_input", f"{what}: a milestone's on is a date, such as 2029-06-30"
+                ) from None
+            if isinstance(share, bool) or not isinstance(share, (int, float)) or not 0 < share < 1:
+                raise AletheiaError(
+                    "invalid_input",
+                    f"{what}: a milestone's share is the part done by its date, between 0 and "
+                    "1; the whole plan is done by planned_for",
+                )
+            if out and (on <= out[-1].on or share <= out[-1].share):
+                raise AletheiaError(
+                    "invalid_input",
+                    f"{what}: milestones run in date order, each with more done than the last",
+                )
+            out.append(Milestone(on=on, share=share))
+        if out and out[-1].on >= planned_for:
+            raise AletheiaError(
+                "invalid_input", f"{what}: every milestone falls before planned_for"
+            )
+        return out
+
+    @staticmethod
+    def _plan_view(c: Control, now: datetime | None) -> dict:
+        """A plan's steps, and the first that is late, if one is."""
+        late = exp.late_step(c, now)
+        return {
+            "milestones": [
+                {
+                    "on": m.on.date().isoformat(),
+                    "share": m.share,
+                    "met": c.progress >= m.share,
+                }
+                for m in c.milestones
+            ],
+            # The first step whose date passed with less done than it promised.
+            # The horizon counts nothing from it on until progress catches up
+            # or the plan is changed.
+            "late_step": (
+                {"on": late[0].date().isoformat(), "share": late[1], "done": c.progress}
+                if late
+                else None
+            ),
+        }
+
+    @staticmethod
+    def _control_view(c: Control, now: datetime | None = None) -> dict:
         w = inference.control_reliability(c)
         extra = {}
         if c.from_now_on:
@@ -5398,6 +5661,7 @@ class Service:
             "planned_for": c.planned_for.date().isoformat() if c.planned_for else None,
             # The share of a planned control recorded as done, which counts today.
             "progress": c.progress if c.planned_for else None,
+            **(Service._plan_view(c, now) if c.planned_for else {}),
             # Other risks it makes more (or less) frequent while it is in place.
             "also_affects": [x.model_dump() for x in c.also_affects],
         }
@@ -5462,7 +5726,8 @@ class Service:
                     "outcome": "applied",
                     "reason": "Test results are observations and apply at any size.",
                     "control": self._control_view(
-                        exp.covered(after.controls[existing.id], risk, self.store.clock())
+                        exp.covered(after.controls[existing.id], risk, self.store.clock()),
+                        self.store.clock(),
                     ),
                     "effect": self._effect_on(state, after, risk.scope_id),
                 }
@@ -5517,7 +5782,9 @@ class Service:
                 "proposal_id": proposal.id,
                 "awaiting": state.scopes[risk.scope_id].owner,
                 "also_awaiting": self._needs_view(state, proposal.also_needs),
-                "control": self._control_view(exp.covered(proposed, risk, self.store.clock())),
+                "control": self._control_view(
+                    exp.covered(proposed, risk, self.store.clock()), self.store.clock()
+                ),
                 "effect": self._effect_on(state, after, risk.scope_id)
                 | {"note": "what it would do if the owner accepts"},
                 # What it would do to the risks it also affects, whoever owns them.
@@ -5564,11 +5831,15 @@ class Service:
         idempotency_key: str,
         changes: dict | None = None,
         retire: bool = False,
+        duplicate_of: str | None = None,
     ) -> dict:
         """Propose a change to a risk that is not to its estimate: its
-        description, drivers, or apportionment, or that it be retired."""
+        description, drivers, or apportionment, or that it be retired, as a
+        duplicate of another where it is one."""
         if bool(changes) == bool(retire):
             raise AletheiaError("invalid_input", "give changes, or retire, one of them")
+        if duplicate_of is not None and not retire:
+            raise AletheiaError("invalid_input", "duplicate_of is for retiring a risk")
 
         def run(tx, record):
             state = tx.state
@@ -5576,8 +5847,18 @@ class Service:
             if risk.status != "active":
                 raise AletheiaError("conflict", "this risk has been retired")
             after = state.model_copy(deep=True)
+            left: dict[str, Any] = {}
             if retire:
                 change: dict[str, Any] = {"retire": True}
+                if duplicate_of is not None:
+                    kept = self._risk(state, principal, str(duplicate_of))
+                    if kept.id == risk.id or kept.status != "active":
+                        raise AletheiaError(
+                            "invalid_input",
+                            "duplicate_of names another active risk, the one that stays",
+                        )
+                    change["duplicate_of"] = kept.id
+                    left = self._left_behind(state, risk)
                 after.risks[risk.id].status = "retired"
             else:
                 if not isinstance(changes, dict) or set(changes) - set(self._RISK_FIELDS):
@@ -5609,10 +5890,32 @@ class Service:
                 "effect": self._effect_on(state, after, risk.scope_id)
                 | {"note": "what it would do if the owner accepts"},
             }
+            if left:
+                # Nothing moves by itself: what applies is submitted to the
+                # risk that stays, so it is weighed there and not counted twice.
+                result["stays_with_the_retired_risk"] = left
             record("risk_proposed", {"proposal": proposal.model_dump(mode="json")}, result)
             return result
 
         return self._write(principal, idempotency_key, rationale, run, "propose_risk_change")
+
+    @staticmethod
+    def _left_behind(state: RegisterState, risk: Risk) -> dict:
+        """What a risk retired as a duplicate keeps: its evidence, controls
+        and losses, which do not move to the risk that stays."""
+        return {
+            "evidence": [
+                {"evidence_id": ev.id, "untrusted_summary": ev.summary} for ev in risk.evidence
+            ],
+            "controls": [
+                {"control_id": c.id, "name": c.name}
+                for c in (
+                    *state.controls_on(risk.id),
+                    *state.controls_on(risk.id, planned=True),
+                )
+            ],
+            "losses": sorted(e.id for e in state.losses.values() if e.risk_id == risk.id),
+        }
 
     def _accept_register_change(self, state, proposal: Proposal, amendments, record) -> dict:
         if amendments:
@@ -5640,8 +5943,15 @@ class Service:
             after.controls[control.id] = control
             payload["control"] = control.model_dump(mode="json")
         elif proposal.change.get("retire"):
+            kept = proposal.change.get("duplicate_of")
+            if kept is not None and (
+                kept not in state.risks or state.risks[kept].status != "active"
+            ):
+                raise AletheiaError("conflict", "the risk it duplicates is no longer active")
             after.risks[risk.id].status = "retired"
             payload["retire"] = True
+            if kept is not None:
+                payload["duplicate_of"] = kept
         else:
             spec = _parse(RiskSpec, risk.spec.model_dump() | proposal.change, "changes")
             for link in spec.drivers:

@@ -48,7 +48,7 @@ Phases 1 to 4 are built.
   of it update the reliability, so a control that stops working raises
   exposure. Risks can be changed or retired by proposal.
 
-41 tools are available.
+42 tools are available.
 
 - **Pooling:** a new risk's starting estimate (how often, how often an
   attempt succeeds, and the typical loss) is drawn toward what the other

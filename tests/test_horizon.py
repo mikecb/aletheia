@@ -752,6 +752,171 @@ def test_progress_is_a_share_of_a_plan(company):
     assert int(out["effect"]["eal"]["after"]) < eal
 
 
+# --- plans delivered in steps -----------------------------------------------------
+
+STEPPED = {
+    "name": "Second region",
+    "factor": "frequency",
+    "reduction": {"low": 0.9, "high": 0.99},
+    "reliability": {"low": 0.9, "high": 0.99},
+}
+
+
+def stepped(company, key="steps", **extra):
+    s = company.service
+    out = s.record_control(
+        agent("pat"),
+        company.risks["outage"],
+        "built in two halves",
+        key,
+        control=STEPPED | extra,
+    )
+    s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", f"ok:{key}")
+    return out
+
+
+def expected(view, title="Regional outage") -> dict[int, int]:
+    (row,) = [r for r in view["priced_risks"] if r["title"] == title]
+    return {int(y): int(v) for y, v in row["expected_loss_in_year"].items()}
+
+
+def test_each_step_of_a_plan_counts_from_its_own_date(company):
+    s = company.service
+    base = expected(s.get_horizon(agent("pat"), company.platform))
+    out = stepped(
+        company,
+        planned_for=on(company, days=7 * 365),
+        milestones=[{"on": on(company, days=int(2.5 * 365)), "share": 0.5}],
+    )
+    assert out["effect"]["eal"]["after"] == out["effect"]["eal"]["before"]
+    assert out["control"]["milestones"] == [
+        {"on": on(company, days=int(2.5 * 365)), "share": 0.5, "met": False}
+    ]
+    assert out["control"]["late_step"] is None
+    view = s.get_horizon(agent("pat"), company.platform)
+    money = expected(view)
+    # Nothing today; half of it from year four; all of it from year eight.
+    assert money[1] == base[1]
+    assert 0.35 * base[5] < money[5] < 0.7 * base[5]
+    assert money[10] < 0.2 * base[10]
+    (dated,) = view["dated_changes"]
+    assert dated["milestones"][0]["share"] == 0.5 and dated["late_step"] is None
+    assert not [a for a in s.list_my_actions(agent("pat"))["actions"] if a["type"] == "update_plan"]
+
+    # The first step's date passes with nothing recorded: it is late, and
+    # nothing from it on counts, not even the plan's later completion.
+    company.store.clock.now += timedelta(days=3 * 365)
+    view = s.get_horizon(agent("pat"), company.platform)
+    late = view["dated_changes"][0]["late_step"]
+    assert late == {"on": dated["milestones"][0]["on"], "share": 0.5, "done": 0.0}
+    assert view["dated_changes"][0]["overdue"] is False
+    assert expected(view)[10] == pytest.approx(base[10], rel=0.02)
+    (action,) = [
+        a for a in s.list_my_actions(agent("pat"))["actions"] if a["type"] == "update_plan"
+    ]
+    assert action["step_due"] == late["on"] and action["share_due"] == 0.5
+    (control,) = s.get_risk(agent("pat"), company.risks["outage"])["controls"]
+    assert control["late_step"]["share"] == 0.5
+
+    # Half recorded as done: the step is met, it counts today, and the rest
+    # counts again from the plan's date.
+    out = s.record_control(
+        agent("pat"),
+        company.risks["outage"],
+        "first half live",
+        "half",
+        control_id=control["control_id"],
+        control={"progress": 0.5},
+    )
+    s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "ok:half")
+    view = s.get_horizon(agent("pat"), company.platform)
+    money = expected(view)
+    assert view["dated_changes"][0]["late_step"] is None
+    assert view["dated_changes"][0]["milestones"][0]["met"] is True
+    assert money[1] < 0.7 * base[1] and money[10] < 0.2 * base[10]
+    assert not [a for a in s.list_my_actions(agent("pat"))["actions"] if a["type"] == "update_plan"]
+
+    # In place: the steps have nothing left to say.
+    out = s.record_control(
+        agent("pat"),
+        company.risks["outage"],
+        "done",
+        "done",
+        control_id=control["control_id"],
+        control={"planned_for": None},
+    )
+    s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "ok:done")
+    (control,) = s.get_risk(agent("pat"), company.risks["outage"])["controls"]
+    assert "milestones" not in control and control["planned_for"] is None
+    assert s.verify()["consistent"]
+
+
+def test_moving_a_late_plan_s_dates_counts_it_again(company):
+    s = company.service
+    stepped(
+        company,
+        planned_for=on(company, days=4 * 365),
+        milestones=[{"on": on(company, days=200), "share": 0.3}],
+    )
+    company.store.clock.now += timedelta(days=300)
+    base_after = s.get_horizon(agent("pat"), company.platform)
+    assert base_after["dated_changes"][0]["late_step"] is not None
+    (control,) = s.get_risk(agent("pat"), company.risks["outage"])["controls"]
+    out = s.record_control(
+        agent("pat"),
+        company.risks["outage"],
+        "replanned",
+        "replan",
+        control_id=control["control_id"],
+        control={"milestones": [{"on": on(company, days=400), "share": 0.3}]},
+    )
+    s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "ok:replan")
+    view = s.get_horizon(agent("pat"), company.platform)
+    assert view["dated_changes"][0]["late_step"] is None
+    assert expected(view)[10] < 0.2 * expected(base_after)[10]
+
+
+def test_milestones_must_make_sense(company):
+    s = company.service
+    due = on(company, days=1000)
+    for extra, word in (
+        ({"milestones": [{"on": on(company, days=100), "share": 0.5}]}, "planned control"),
+        ({"planned_for": due, "milestones": [{"on": due, "share": 0.5}]}, "before planned_for"),
+        (
+            {"planned_for": due, "milestones": [{"on": on(company, days=100), "share": 1}]},
+            "between 0 and 1",
+        ),
+        (
+            {
+                "planned_for": due,
+                "milestones": [
+                    {"on": on(company, days=300), "share": 0.5},
+                    {"on": on(company, days=200), "share": 0.7},
+                ],
+            },
+            "date order",
+        ),
+        (
+            {
+                "planned_for": due,
+                "milestones": [
+                    {"on": on(company, days=200), "share": 0.5},
+                    {"on": on(company, days=300), "share": 0.4},
+                ],
+            },
+            "more done",
+        ),
+        ({"planned_for": due, "milestones": [{"on": "soon", "share": 0.5}]}, "a date"),
+        ({"planned_for": due, "milestones": [{"date": due}]}, "{on, share}"),
+        ({"planned_for": due, "milestones": "quarterly"}, "list"),
+    ):
+        with pytest.raises(AletheiaError) as e:
+            s.record_control(
+                agent("pat"), company.risks["outage"], "x", "bad", control=STEPPED | extra
+            )
+        assert e.value.code == "invalid_input" and word in e.value.message, e.value.message
+
+
 # --- things that cannot be undone ------------------------------------------------
 
 

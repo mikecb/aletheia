@@ -544,6 +544,7 @@ def test_a_risk_has_a_page_of_its_own(browser, company):
             "reduction": {"low": 0.8, "high": 0.95},
             "planned_for": "2029-06-30",
             "progress": 0.35,
+            "milestones": [{"on": "2028-06-30", "share": 0.6}],
         },
     )
     s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "ok")
@@ -561,7 +562,7 @@ def test_a_risk_has_a_page_of_its_own(browser, company):
         "The machine exists",
         "cannot happen without it",
         "New signing scheme",
-        "planned for 2029-06-30, 35% done",
+        "planned for 2029-06-30, 35% done (in steps: 60% by 2028-06-30)",
         "Expected annual loss to people outside the company",
         "Loss to others",
     ):
@@ -686,3 +687,28 @@ def test_a_risk_page_says_when_its_class_has_moved(browser, company):
     page = " ".join(browser.client.get(f"/risk/{rid}").text.split())
     assert "Its reference class has changed since its starting estimate was set" in page
     assert "for frequency, 0 other risks then, 0 and outside data now" in page
+
+
+def test_a_scope_page_shows_risks_that_may_be_counted_twice(browser, company):
+    s = company.service
+    out = s.propose_risk_change(
+        agent("pat"),
+        company.risks["outage"],
+        "describe",
+        "describe",
+        changes={
+            "description": "The primary cloud region goes down and the service is unavailable."
+        },
+    )
+    s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "ok:describe")
+    add_risk(
+        s,
+        "pat",
+        company.platform,
+        "Cloud region outage",
+        description="Our main cloud region fails and the service goes down.",
+    )
+    browser.sign_in("pat")
+    text = browser.client.get(f"/scope/{company.platform}").text
+    assert "Possibly counted twice" in text and "Cloud region outage" in text
+    assert "sharing scope" in text

@@ -229,6 +229,12 @@ class Control(Model):
     # when the plan is due.
     progress: float = Field(default=0.0, ge=0.0, le=1.0)
     progress_at: datetime | None = None
+    # The steps a plan is to be delivered in, before its due date: each a date
+    # and the share to be done by then. The horizon counts each step from the
+    # first full year after its date. A step whose date passes with less done
+    # than it promised is late, and the horizon then counts nothing from that
+    # step on until progress catches up or the plan is changed.
+    milestones: list[Milestone] = []
     # For a control that protects only what is created after it is in place:
     # encrypting new traffic does nothing for traffic already recorded. Its
     # effect then grows as the older, unprotected exposure ages out, over the
@@ -242,6 +248,15 @@ class Control(Model):
     also_affects: list[SideEffect] = []
 
     _planned_utc = field_validator("planned_for", "in_place_since", "progress_at")(_in_utc)
+
+
+class Milestone(Model):
+    """One step of a planned control: the share to be done by a date."""
+
+    on: datetime
+    share: float = Field(gt=0.0, lt=1.0)
+
+    _on_utc = field_validator("on")(_in_utc)
 
 
 class SideEffect(Model):
@@ -381,6 +396,8 @@ class Risk(Model):
     # The decision that created this risk, if one did.
     decision_id: str | None = None
     retired_at: datetime | None = None
+    # For a risk retired because another already covers it: that risk.
+    duplicate_of: str | None = None
     # When a risk with a start date became live.
     started_at: datetime | None = None
     # How its starting frequency drew on its reference class, if it did
@@ -673,6 +690,7 @@ EntryType = Literal[
     "diversification_set",
     "class_data_recorded",
     "reference_classes_merged",
+    "risks_marked_distinct",
     "evidence_applied",
     "draft_created",
     "draft_committed",

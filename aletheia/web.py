@@ -171,6 +171,12 @@ agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
 <td>{{ pair(c.tail, c.eal, child_scale) }}</td>
 <td class="n">{{ c.eal|money }}</td><td class="n">{{ c.tail|money }}</td>
 <td class="state {{ c.budget_state }}">{{ c.budget_state }}</td></tr>{% endfor %}</table></div>{% endif %}
+{% if s.possible_duplicates %}<h2>Possibly counted twice</h2>
+<p class="muted">These risks read alike. If two are one risk, it is counted twice in the figures above:
+retire one as a duplicate of the other, or say they are different.</p><ul>
+{% for d in s.possible_duplicates %}<li><a href="/risk/{{ d.risk_ids[0] }}">{{ d.titles[0] }}</a> ({{ d.scopes[0] }})
+and <a href="/risk/{{ d.risk_ids[1] }}">{{ d.titles[1] }}</a> ({{ d.scopes[1] }}),
+{{ "%.0f"|format(d.similarity * 100) }}% alike{% if d.shares %}; sharing {{ d.shares|join(", ")|replace("_", " ") }}{% endif %}.</li>{% endfor %}</ul>{% endif %}
 {% if decisions %}<h2>Decisions</h2><div class="wrap"><table>
 <tr><th>Decision</th><th>Status</th><th>Proposed</th></tr>
 {% for d in decisions %}<tr><td><a href="/decision/{{ d.decision_id }}">{{ d.untrusted_title }}</a></td>
@@ -201,8 +207,9 @@ agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
 {% for y in horizon.years %}<td class="n muted">{{ c.limit_allows_within[y|string]|pct }}</td>{% endfor %}</tr>{% endif %}
 {% endfor %}</table></div>{% endif %}
 {% if horizon.dated_changes %}<p class="muted">Dated changes counted in these figures:
-{% for d in horizon.dated_changes %}{{ d.title }}, {{ "starts" if d.what == "risk starts" else "planned for" }} {{ d.on }}{% if d.progress %}, {{ "%.0f"|format(d.progress * 100) }}% done{% endif %}{% if d.overdue %}
- <span class="state breached">(overdue, so only what is done is counted)</span>{% else %} (from year {{ d.counted_from_year }}){% endif %}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
+{% for d in horizon.dated_changes %}{{ d.title }}, {{ "starts" if d.what == "risk starts" else "planned for" }} {{ d.on }}{% if d.progress %}, {{ "%.0f"|format(d.progress * 100) }}% done{% endif %}{% for m in d.milestones %}{% if loop.first %} (in steps:{% endif %} {{ "%.0f"|format(m.share * 100) }}% by {{ m.on }}{% if not loop.last %},{% else %}){% endif %}{% endfor %}{% if d.overdue %}
+ <span class="state breached">(overdue, so only what is done is counted)</span>{% elif d.late_step %}
+ <span class="state breached">(the step due {{ d.late_step.on }} is late, so only what is done is counted)</span>{% else %} (from year {{ d.counted_from_year }}){% endif %}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
 {% if horizon.drivers %}<p class="muted">Conditions these depend on, and the chance each is present in that year:
 {% for d in horizon.drivers %}{{ d.name }}{% if d.persistent %} (stays once present){% endif %}
  {{ d.present_in_year["1"]|pct }}, {{ d.present_in_year["5"]|pct }}, {{ d.present_in_year["10"]|pct }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
@@ -476,6 +483,16 @@ def _standing(control: dict) -> str:
     if control.get("planned_for"):
         done = control.get("progress") or 0
         part = f", {done * 100:.0f}% done" if done else ""
+        steps = control.get("milestones") or []
+        if steps:
+            part += (
+                " (in steps: "
+                + ", ".join(f"{m['share'] * 100:.0f}% by {m['on']}" for m in steps)
+                + ")"
+            )
+        late = control.get("late_step")
+        if late:
+            part += f"; the step due {late['on']} is late"
         return f"planned for {control['planned_for']}{part}"
     if control.get("from_now_on"):
         return (
