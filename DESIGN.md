@@ -1025,6 +1025,27 @@ differ from conditions outside in four ways, and each changes how one is held.
 - **A reading goes stale.** One older than its cadence allows is marked stale.
   Past twice its cadence, the condition is treated as unmeasured and drawn
   from its belief.
+- **Readings arrive by feed.** Aletheia reads indicators in the family's feed
+  shape (snapshot and changes, by cursor, as in Pallas's feed convention),
+  from any publisher. A line is one reading: the indicator, the value, the
+  time or period it describes, its unit, and the publisher's own identifier
+  for the indicator. The publisher says nothing about bands or conditions;
+  which condition an indicator measures, and the bands that map its values
+  onto the condition's states, are held in Aletheia and decided there. A
+  file in the same shape stands in for a feed, so one reader serves both. A
+  publisher that only counts or measures (an observability stack, a ticket
+  system, Horae once it publishes in the convention) needs to know nothing
+  about risk.
+- **The indicators read before this.** The existing indicator connector reads
+  a value with amber and red thresholds chosen by hand, and turns amber and
+  red readings into signals that the update agent weighs as judgement on
+  risks. That is the double counting this section rules out. It changes in
+  two steps. An indicator that measures no registered condition keeps the
+  old path, so nothing already in use stops working. Once an indicator is
+  registered as measuring a condition, its thresholds become that
+  condition's band boundaries (green, amber and red become three bands),
+  its readings set the condition's state, and it no longer produces signals.
+  The update agent is told to leave such an indicator alone.
 
 #### Learning the links
 

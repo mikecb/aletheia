@@ -66,6 +66,10 @@ uv run aletheia ingest kris kris.csv
 
 Only indicators at amber or red become signals, one per indicator and period.
 
+This is the path for an indicator that measures no condition. An indicator
+registered as measuring a condition inside the company sets that
+condition's state instead and produces no signal (DESIGN 10.7).
+
 ### Audit and control-test findings
 
 ```sh
