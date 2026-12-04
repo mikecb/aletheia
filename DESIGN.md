@@ -68,7 +68,8 @@ Non-goals (for now)
 | **Risk** | A loss scenario: something of value, something that can harm it, and the resulting loss. Owned by one scope. |
 | **Origin** | *Endogenous* (arises from the company's own conditions or decisions) or *exogenous* (arises outside it). |
 | **Intangible risk** | A risk whose central harm the company will not price, such as loss of life or loss of licence. Limited by probability, not money. |
-| **Driver** | A shared uncertain factor that several risks depend on, e.g. a recession, a regional outage, a regulatory change. |
+| **Driver** | A shared uncertain condition that several risks depend on. It may be outside the company (a recession, a regional outage, a regulatory change) or inside it (a major migration in flight, a team below strength). |
+| **Indicator** | A key risk indicator: a measurement of a condition inside the company, read regularly, that sets the condition's current state. |
 | **Estimate** | The current belief about a risk's frequency and magnitude: a prior, updated by each piece of evidence since. |
 | **Evidence** | An observation that bears on an estimate: a loss, a near miss, a control test, an outside signal, a quiet period. |
 | **Control** | Something that reduces a risk's frequency or magnitude. |
@@ -107,7 +108,9 @@ Both origins count against the budget. The distinction matters in three places:
   it is a different conversation from one caused by the owner's choices.
 
 Endogenous risks link to the decision or condition that produced them.
-Exogenous risks link to one or more drivers.
+Exogenous risks link to one or more drivers. A condition inside the company
+that several risks share is held as a driver too (10.7), and a movement it
+causes is attributed to the scope that owns it, not to the outside world.
 
 ## 5. Quantification
 
@@ -757,6 +760,8 @@ forecasts can be scored.
 - **Sparse data.** Most individual risks never occur in a given year, so
   calibration pools across similar risks and leans on near misses, leading
   indicators, and outside loss data rather than waiting for each risk to happen.
+  An indicator is scored through the links of the condition it measures
+  (10.7).
 - **Model checks.** At the scope level, realised annual loss is compared with
   the predicted distribution over time.
 
@@ -917,7 +922,8 @@ recorded as such.
 
 Exogenous risk comes from conditions outside the company, and several risks
 usually share the same one. The world model is the company's beliefs about
-those conditions.
+those conditions. Conditions inside the company are held the same way, with
+the differences set out in 10.7.
 
 - **A driver is a belief.** The risk function gives a driver a calibrated range
   for how likely it is in a year. That becomes a prior, updated by evidence
@@ -950,6 +956,85 @@ those conditions.
   influences it is present. The probability shown for it includes its
   influences.
 
+### 10.7 Conditions inside the company, and indicators
+
+Much internal risk is shared the same way outside risk is. A major migration,
+a run of reorganisation, a team below strength or a backlog nobody is
+clearing raises the chance of many risks at once, and often weakens the
+defences against them at the same moment. These conditions are drivers. They
+differ from conditions outside in four ways, and each changes how one is held.
+
+- **It belongs to a scope.** An inside condition names the scope it describes.
+  That scope's owner answers for it, and exposure it moves is attributed to
+  that scope. The catalogue and its structure stay with the risk function.
+- **Its state is observed, not drawn.** Whether a migration is in flight is
+  known. The 12-month measures use the condition's present state as measured.
+  Over the longer horizon it moves by a stated persistence: the chance it is
+  still present a year later, and the chance it arises when absent. A
+  condition with no current measurement is drawn from its belief, as an
+  outside driver is, and every view that uses it says it is unmeasured.
+- **It can have levels.** A condition may have a few ordered states rather
+  than present or absent: normal, stretched, critical. Each state carries its
+  own effect on the risks and defences linked to it. Levels are bands, a
+  handful at most, not a continuous effect: each band's effect is a range
+  someone must give and the record must later score, and a continuous curve
+  would be fitted to data nobody has.
+- **It can act on defences.** A condition can be linked to controls as well as
+  to risks. While it is present, those controls work less reliably, by a
+  stated change in the odds that each works in a year. Without this, each
+  control works or fails independently of every other, which understates the
+  tail where one cause takes out several defences together, as an
+  understaffed monitoring team misses everything at once. The condition is
+  drawn once in each simulated year and shared, so the controls it touches
+  fail together in the same trials.
+- **A decision can set it.** A decision may say which conditions it starts or
+  changes, and for how long: a migration sets "major change in flight" for
+  eighteen months. Its evaluation then reaches every risk and control linked
+  to those conditions, and attribution names it.
+
+#### Indicators
+
+- **An indicator measures a condition.** A key risk indicator is a metric with
+  a source (a connector, or a person), an expected cadence, and the bands that
+  map its value onto the condition's states. It is not a measure of risk in
+  its own right. Metrics that already have a home keep it: a count of
+  precursors is near misses, and a control's test results are tests. An
+  indicator is only for a condition that reaches risks through links.
+- **A reading is an observation.** It sets the condition's current state and
+  applies at once, as observed evidence does. It is not also submitted as
+  evidence on the risks the condition touches. A linked risk's rate is its
+  base rate times the effect of the condition's state, and confirmed losses
+  update the base rate given the state when they happened. The indicator and
+  the losses it predicts are not counted twice.
+- **Where red begins is worked out.** For each indicator the engine shows what
+  the scope's measures would be with its condition in each band, and marks
+  the lowest band that would change the scope's budget state. That is the
+  indicator's red line, derived from the budget rather than chosen. The bands
+  themselves are a judgement: changing them is a proposal to the risk
+  function.
+- **A reading goes stale.** One older than its cadence allows is marked stale.
+  Past twice its cadence, the condition is treated as unmeasured and drawn
+  from its belief.
+
+#### Learning the links
+
+- **Losses record conditions.** When a loss is confirmed, the state of every
+  condition linked to its risk at the time is recorded with it, from the
+  readings then current.
+- **A link is a belief.** Its effect has a stated range and is updated by how
+  often losses occurred in each state against the time spent in it, pooled
+  across the risks that share the condition, as reference classes pool. A link
+  to controls is updated by the tests that failed in each state.
+- **A link is scored.** Outcomes are predicted with the link and without it,
+  as judgements are scored by replay. A link that has not made predictions
+  better is counted for less, down to a floor, and flagged to the risk
+  function. This is also how an indicator that people have learned to manage,
+  rather than the condition it measured, stops counting.
+- **Start small.** Every link is a range someone has to give. The catalogue
+  begins with a few conditions that touch many risks, not a causal graph of
+  the company. Agents may propose conditions, indicators and links; owners
+  and the risk function accept them.
+
 ## 11. Phasing
 
 1. **Core.** Scope tree, register, ledger, simulation, roll-up, budgets and
@@ -966,6 +1051,11 @@ those conditions.
    and world models are built, and two further domains, third parties and
    suppliers and operational risk, have their connectors and evaluation
    scenarios.*
+6. **Conditions inside the company.** Inside conditions with observed state
+   and bands, and the indicators that measure them, with red lines derived
+   from budgets; then links from conditions to controls; then losses that
+   record conditions, and links that are learned and scored (10.7).
+   *Designed, not built.*
 
 ## 12. Decisions taken
 
@@ -995,12 +1085,25 @@ those conditions.
 | Tool interface | Task-level tools; see [TOOLS.md](TOOLS.md) |
 | What-if | In the first tool interface, read-only |
 | Human UI | Read-only web view plus approvals for human-only actions |
+| Internal conditions | Held as drivers owned by a scope, with observed state in a few bands; they may weaken controls as well as raise risks |
+| Key risk indicators | Measurements of a condition's state, not risk measures; where red begins is derived from the budget; scored through the condition's links |
 
 ## 13. Open questions
 
-None outstanding at the design level. Upside is carried by decisions,
-weighed beside risk and never netted (10.5). The stack is in
-[STACK.md](STACK.md) and the tool interface in [TOOLS.md](TOOLS.md).
+Upside is carried by decisions, weighed beside risk and never netted (10.5).
+The stack is in [STACK.md](STACK.md) and the tool interface in
+[TOOLS.md](TOOLS.md). Open for conditions inside the company (10.7):
+
+- **Which conditions first.** The first few should touch many risks and have
+  a metric already collected. Candidates: change volume, a major migration in
+  flight, staffing against plan in teams that run controls, and the age of
+  the patch backlog.
+- **Whether bands are enough.** Bands are chosen so that each effect can be
+  stated and scored. If an indicator turns out to matter across its whole
+  range, a stepped effect with more bands is the next step, before a curve.
+- **How a condition weakens controls.** One change in odds for every control
+  it touches is the simplest form. Whether some controls need their own
+  figure is to be decided from the first conditions modelled.
 
 ## 14. References
 
