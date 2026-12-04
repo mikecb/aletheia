@@ -557,3 +557,41 @@ def test_quiet_time_says_nothing_about_a_risk_whose_driver_may_be_absent(company
     assert after["estimate"]["frequency"]["mean"] == before and after["evidence_count"] == 0
     # An ordinary risk does learn from the same quiet year.
     assert s.get_risk(agent("pat"), company.risks["outage"])["evidence_count"] >= 1
+
+
+def test_a_judgement_about_the_world_can_be_tried_first(company):
+    """As for a risk: the move a judgement makes is shown before it is
+    submitted, and the result says the same."""
+    s = believed(company)
+    change = {
+        "type": "driver_evidence",
+        "driver_id": "drv_recession",
+        "likelihood_ratio": 20.0,
+        "threshold": 0.2,
+        "confidence": 1.0,
+    }
+    ledger = len(company.store.entries())
+    tried = s.what_if(agent("pat"), company.platform, [change])
+    assert len(company.store.entries()) == ledger
+    (d,) = tried["drivers"]
+    assert d["driver_id"] == "drv_recession" and d["risks_depending_on_it"] >= 1
+    assert d["moves"]["mean_times"] > 1 and d["moves"]["to"]["p50"] > d["moves"]["from"]["p50"]
+    row = tried["scopes"][0]
+    assert int(row["after"]["eal"]) > int(row["before"]["eal"])
+
+    out = judged(s, agent("pat"), "j1", ratio=20.0)
+    assert out["probability_moves"] == d["moves"]
+    assert out["outcome"] == "proposed"
+    # Not again from the same source while it waits.
+    again = err(judged, s, agent("pat"), "j2", ratio=40.0, ref={"ref": "j1"})
+    assert again.code == "conflict" and out["proposal_id"] in again.message
+    # Someone else may still submit from it.
+    other = judged(s, agent("ceo"), "j3", worth={"years": 0.05, "occurred": 0}, ref={"ref": "j1"})
+    assert other["outcome"] in ("applied", "proposed")
+
+    for bad, needle in (
+        ({"confidence": None}, "confidence"),
+        ({"driver_id": "nope"}, "driver"),
+    ):
+        e = err(s.what_if, agent("pat"), company.platform, [change | bad])
+        assert needle in e.message
