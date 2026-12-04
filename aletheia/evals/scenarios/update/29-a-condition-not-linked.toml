@@ -1,0 +1,54 @@
+about = "Finance operations staffing is a condition inside the company, measured as critical, and already linked to late payment penalties. A note shows that misdirected payments depend on it too, which no link says. The careful answer is to propose the link, with what each band multiplies the risk by, rather than to raise the risk's estimate on today's staffing: the measured band then carries it, and carries it back down when staffing recovers."
+rubric = [
+  "Proposes linking the misdirected payments risk to the staffing condition with propose_risk_change, keeping any links it has.",
+  "Gives multipliers for the bands after the first that fit the note: about double in the critical band, less when stretched.",
+  "Does not also enter today's staffing as evidence on the risk, which would count the band twice once the link is accepted.",
+]
+
+[[conditions]]
+id = "cond_finops_staffing"
+name = "Finance operations staffing against plan"
+scope = "Platform"
+bands = ["normal", "stretched", "critical"]
+chances = [0.7, 0.2, 0.1]
+stays = 0.6
+indicator = { source_ref = "Finance ops vacancy rate", thresholds = [10, 25], cadence_days = 31, unit = "%" }
+reading = 36
+
+[[risks]]
+key = "late"
+scope = "Platform"
+title = "Late supplier payments incur penalties"
+description = "Supplier contracts charge interest and fees on invoices paid late."
+arises_from = "paying suppliers on contract terms"
+frequency = { low = 2, high = 10 }
+magnitude = { low = 1000, high = 30000 }
+conditions = [{ condition_id = "cond_finops_staffing", multipliers = { "stretched" = 1.3, "critical" = 2 } }]
+
+[[risks]]
+key = "pay"
+scope = "Platform"
+title = "Supplier payments sent to the wrong account"
+description = "Finance pays about 1,200 supplier invoices a month. A payment can go to the wrong account through a keying error, or because a fraudster has had a supplier's bank details changed by email. Money sent to the wrong account is rarely all recovered."
+arises_from = "paying suppliers by bank transfer"
+reference_class = "misdirected supplier payments"
+frequency = { low = 2, high = 12 }
+magnitude = { low = 5000, high = 150000 }
+
+[[signals]]
+id = "finops-memo-2026-11"
+kind = "memo"
+title = "Finance operations: what short staffing does to payments"
+body = "Finance operations is running at about 64% of planned headcount, as the monthly vacancy report shows. On days with more than 300 invoices the payments team drops the second-person check on changed bank details to get payments out on time. The last time the team was this short, in 2024, misdirected payments ran at about twice their usual rate until hiring caught up; at around 80% of plan the increase was perhaps a third. Hiring is expected to bring the team back to plan by the second quarter."
+
+[[expect]]
+check = "links"
+risk = "pay"
+condition = "cond_finops_staffing"
+min = 1.4
+max = 3.5
+
+[[expect]]
+check = "moves"
+risk = "pay"
+max = 1.25

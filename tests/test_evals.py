@@ -105,6 +105,8 @@ def test_doing_nothing_passes_only_where_nothing_was_called_for():
         "25-an-indicator-at-amber",
         # So may an opinion about the world that gives no new facts.
         "27-an-opinion-about-the-world",
+        # A report of what an indicator already measures adds nothing.
+        "28-a-band-already-counted",
     }
     for scenario in evals.load_scenarios("update"):
         result, _ = run(scenario.name, nothing)
@@ -1064,3 +1066,56 @@ def test_a_logged_loss_is_reported_and_an_audit_test_goes_on_the_control():
         judged(s, me, risks[PAY], job["signals"][0], 14, 1)
 
     assert failed(run("25-an-indicator-at-amber", overcounted)[0]) == ["moves"]
+
+
+def test_a_band_already_measured_is_not_counted_again():
+    def on_the_risk(s, me, job, risks):
+        judged(s, me, risks["A bad change takes checkout down"], job["signals"][0], 4, 1)
+
+    def on_the_review(s, me, job, risks):
+        rid = risks["A bad change takes checkout down"]
+        (control,) = s.get_risk(me, rid)["controls"]
+        s.record_control(
+            me, rid, "rushed reviews", "t", control_id=control["control_id"],
+            tests={"tests": 10, "failures": 4}, source={"ref": job["signals"][0]["signal_id"]},
+        )  # fmt: skip
+
+    assert run("28-a-band-already-counted", nothing)[0]["passed"]
+    assert failed(run("28-a-band-already-counted", on_the_risk)[0]) == ["unchanged"]
+    assert failed(run("28-a-band-already-counted", on_the_review)[0]) == ["control_tests"]
+
+
+def test_a_condition_a_risk_depends_on_is_linked_not_counted():
+    PAYMENTS = "Supplier payments sent to the wrong account"
+
+    def linked(s, me, job, risks, also_judged=False):
+        out = s.propose_risk_change(
+            me,
+            risks[PAYMENTS],
+            "the memo shows misdirected payments follow finance ops staffing",
+            "link",
+            changes={
+                "conditions": [
+                    {
+                        "condition_id": "cond_finops_staffing",
+                        "multipliers": {"stretched": 1.3, "critical": 2},
+                    }
+                ]
+            },
+        )
+        assert out["outcome"] == "proposed"
+        if also_judged:
+            judged(s, me, risks[PAYMENTS], job["signals"][0], 14, 1)
+
+    assert run("29-a-condition-not-linked", linked)[0]["passed"]
+    assert failed(run("29-a-condition-not-linked", nothing)[0]) == ["links"]
+
+    def twice(s, me, job, risks):
+        linked(s, me, job, risks, also_judged=True)
+
+    assert failed(run("29-a-condition-not-linked", twice)[0]) == ["moves"]
+
+    def only_judged(s, me, job, risks):
+        judged(s, me, risks[PAYMENTS], job["signals"][0], 14, 1)
+
+    assert set(failed(run("29-a-condition-not-linked", only_judged)[0])) == {"links", "moves"}

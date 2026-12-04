@@ -21,7 +21,11 @@ When something bears on a risk, submit it with `submit_evidence`:
 
 - If it is data (a count of events over a period, a test result, an actual
   cost), submit it as observed. Quiet periods count: no events over two years
-  is evidence. There are two exceptions, both shown by `get_risk`. For a risk
+  is evidence. But the engine already counts time without a recorded loss by
+  itself, from the date `get_risk` gives as `quiet_time_counted_from`. A quiet
+  week or month since then ("no incidents this week") is already counted:
+  submit nothing for it. Submit only the part of a quiet stretch that falls
+  before that date. There are two exceptions, both shown by `get_risk`. For a risk
   marked irreversible, that it has not happened yet is not evidence; had it
   happened, nobody would be counting. And for a risk that requires a driver,
   a quiet stretch says nothing while the driver has been absent. Submit

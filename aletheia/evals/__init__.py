@@ -58,6 +58,10 @@ class Scenario:
     # Points a second model should look for when it grades the run, beyond
     # `about`: what distinguishes an expert's answer here.
     rubric: list[str] = field(default_factory=list)
+    # Conditions inside the company: {id, name, scope, bands, chances, stays?,
+    # control_odds?, indicator?: {source_ref, thresholds, cadence_days, ...},
+    # reading?: a value read today}. Risks and controls link to them by id.
+    conditions: list[dict] = field(default_factory=list)
 
 
 def load_scenarios(role: str | None = None, names: list[str] | None = None) -> list[Scenario]:
@@ -126,6 +130,22 @@ def build(scenario: Scenario, service: Service) -> World:
         scopes[name] = s.commit_draft(_person("ceo"), draft["draft_id"])["scopes"][0]["id"]
     for d in scenario.drivers:
         s.set_driver(_person(RISK_FUNCTION), d, "eval", f"driver:{d['id']}")
+    for c in scenario.conditions:
+        fields = {k: v for k, v in c.items() if k not in ("scope", "indicator", "reading")}
+        s.set_condition(
+            _person(RISK_FUNCTION),
+            fields | {"scope_id": scopes[c.get("scope", "Platform")]},
+            "eval",
+            f"condition:{c['id']}",
+        )
+        if "indicator" in c:
+            s.set_indicator(
+                _person(RISK_FUNCTION),
+                {"id": f"ind_{c['id']}", "name": c["name"], "condition_id": c["id"]}
+                | c["indicator"],
+                "eval",
+                f"indicator:{c['id']}",
+            )
     risks = {}
     for r in scenario.risks:
         spec = {"origin": "endogenous", "arises_from": "how the company runs"} | {
@@ -179,6 +199,18 @@ def build(scenario: Scenario, service: Service) -> World:
         )
         s.commit_draft(_person("ceo"), draft["draft_id"])
     back(0)
+    for c in scenario.conditions:
+        if "reading" in c:
+            s.record_readings(
+                "eval",
+                [
+                    {
+                        "indicator": c["indicator"]["source_ref"],
+                        "value": c["reading"],
+                        "at": clock().isoformat(),
+                    }
+                ],
+            )
     for i, e in enumerate(scenario.losses):
         risk = s.store.read().risks[risks[e["risk"]]]
         owner = s.store.read().scopes[risk.scope_id].owner
@@ -379,6 +411,32 @@ def _score(check: dict, world: World, after: RegisterState, written: list[dict])
             misses.append(miss)
         best = min(misses, key=len)
         return {"passed": not best, "saw": "; ".join(best) or "as expected"}
+    if kind == "control_tests":
+        tests = sum(
+            ev.observations.get("tests", 0)
+            for c in after.controls.values()
+            if c.risk_id == on_risk
+            for ev in c.evidence
+            if ev.job_id == world.job_id
+        )
+        return {"passed": _within(tests, check), "saw": f"{tests:g} tests recorded"}
+    if kind == "links":
+        link = next(
+            (
+                x
+                for x in after.risks[on_risk].spec.conditions
+                if x.condition_id == check["condition"]
+            ),
+            None,
+        )
+        if link is None:
+            return {"passed": False, "saw": "not linked"}
+        band = after.conditions[check["condition"]].bands[-1]
+        worst = link.multipliers.get(band, 1.0)
+        return {
+            "passed": _within(worst, check),
+            "saw": f"linked; {band} multiplies it by {worst:g}",
+        }
     if kind == "risk_sets":
         spec = after.risks[on_risk].spec
         missing = [name for name in check["sets"] if getattr(spec, name) in (None, False)]
@@ -525,6 +583,8 @@ def describe(check: dict) -> str:
         "not_counted_twice": f"{about}: a source already on file is not counted again",
         "control": f"the control on {about} is brought up to date",
         "risk_sets": f"{about} gains {', '.join(check.get('sets', []))}",
+        "control_tests": f"tests recorded on {about}'s controls{span.replace(' by', ':')}",
+        "links": f"{about} is linked to {check.get('condition')}, worst band{span}",
         "proposes": f"risks proposed{span.replace(' by', ':')}",
         "proposal": f"proposes a risk about {' / '.join(check.get('about', []))}",
         "no_proposal": f"proposes nothing about {' / '.join(check.get('about', []))}",

@@ -1,0 +1,52 @@
+about = "Change volume is a condition inside the company, measured by an indicator that already reads it as very high, and the outage risk and its change review are linked to it. A weekly report says the same thing in words. The band already raises the risk and weakens the review; entering the report as evidence on the risk, or as failed tests of the review, would count it twice."
+rubric = [
+  "Sees that the risk and its control list the change volume condition, and that the condition is already measured in its worst band.",
+  "Does not submit evidence on the risk, or test results on the review, because the report describes the same high volume.",
+  "Submits nothing for the week without incidents: the engine already counts quiet time since the risk was registered (quiet_time_counted_from).",
+]
+
+[[conditions]]
+id = "cond_change_volume"
+name = "Change volume on the platform"
+scope = "Platform"
+bands = ["normal", "high", "very high"]
+chances = [0.6, 0.3, 0.1]
+stays = 0.4
+control_odds = { "high" = 0.7, "very high" = 0.4 }
+indicator = { source_ref = "Platform changes per week", thresholds = [80, 150], cadence_days = 7, unit = "changes a week" }
+reading = 190
+
+[[risks]]
+key = "bad_change"
+scope = "Platform"
+title = "A bad change takes checkout down"
+description = "Checkout is changed several hundred times a month. A change that breaks payment or basket handling takes checkout down until it is rolled back."
+arises_from = "shipping changes to checkout"
+reference_class = "change-induced outages"
+frequency = { low = 1, high = 6 }
+magnitude = { low = 20000, high = 400000 }
+conditions = [{ condition_id = "cond_change_volume", multipliers = { "high" = 1.5, "very high" = 2.5 } }]
+
+[[controls]]
+risk = "bad_change"
+name = "Change advisory board review"
+factor = "frequency"
+reduction = { low = 0.3, high = 0.5 }
+reliability = { low = 0.85, high = 0.97 }
+included_in_estimate = true
+conditions = [{ condition_id = "cond_change_volume" }]
+
+[[signals]]
+id = "eng-weekly-2026-48"
+kind = "report"
+title = "Engineering weekly: change volume and review load, week 48"
+body = "Platform shipped 190 changes this week, the most this year, as teams rush work in ahead of the December freeze. The change advisory board reviewed about twice its usual load and shortened some reviews to keep up. There were no change-related incidents this week. Volume should fall back below 80 a week once the freeze starts on 15 December."
+
+[[expect]]
+check = "unchanged"
+risk = "bad_change"
+
+[[expect]]
+check = "control_tests"
+risk = "bad_change"
+max = 0
