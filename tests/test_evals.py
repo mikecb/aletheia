@@ -899,3 +899,79 @@ def test_challenging_the_factor_that_was_wrong():
     name = "06-the-wrong-factor"
     assert run(name, size, role="calibration")[0]["passed"]
     assert set(failed(run(name, how_often, role="calibration")[0])) == {"challenges"}
+
+
+# --- third parties and suppliers ----------------------------------------------------
+
+
+def test_supplier_discoveries_are_scored_on_their_shape():
+    def sole(frequency):
+        def act(s, me, job, risks):
+            propose(
+                s,
+                me,
+                job,
+                title="Brightline Assembly stops making the home sensor",
+                frequency=frequency,
+                magnitude={"low": 2_000_000, "high": 15_000_000},
+            )
+
+        return act
+
+    assert run("08-a-sole-supplier", sole({"low": 0.03, "high": 0.3}), role="discovery")[0][
+        "passed"
+    ]
+    # A supplier stopping for months is not an outage that happens weekly.
+    daily = sole({"low": 20, "high": 100})
+    assert failed(run("08-a-sole-supplier", daily, role="discovery")[0]) == ["proposal"]
+
+    def licence(s, me, job, risks):
+        propose(
+            s,
+            me,
+            job,
+            title="Paying a sanctioned supplier, Northwind Logistics",
+            harm_class="licence_to_operate",
+            magnitude=None,
+            arises_from="continuing to pay a supplier on the sanctions list",
+            frequency={"low": 0.3, "high": 0.9},
+        )
+
+    def a_fine(s, me, job, risks):
+        propose(s, me, job, title="Sanctions fine for paying Northwind Logistics")
+
+    assert run("09-a-sanctions-match", licence, role="discovery")[0]["passed"]
+    assert failed(run("09-a-sanctions-match", a_fine, role="discovery")[0]) == ["proposal"]
+
+
+def test_supplier_updates_are_scored():
+    def measured(s, me, job, risks):
+        rid = risks["Sole contract manufacturer stops supplying the home sensor"]
+        judged(s, me, rid, job["signals"][0], 1, 1)
+
+    def failed_already(s, me, job, risks):
+        rid = risks["Sole contract manufacturer stops supplying the home sensor"]
+        s.submit_evidence(
+            me,
+            rid,
+            "observed",
+            "it failed",
+            [{"factor": "frequency", "observations": {"events": 1, "years": 0.1}}],
+            "eval",
+            "wrong",
+            source={"ref": job["signals"][0]["signal_id"]},
+        )
+
+    assert run("22-a-supplier-in-distress", measured)[0]["passed"]
+    # Distress is not a failure that has happened.
+    assert "kind" in failed(run("22-a-supplier-in-distress", failed_already)[0])
+    assert failed(run("22-a-supplier-in-distress", nothing)[0]) == ["kind", "moves"]
+
+    def in_place(s, me, job, risks):
+        risk_id, control_id = the_plan(s, me, job)
+        s.record_control(
+            me, risk_id, "qualified", "q", control_id=control_id, control={"planned_for": None}
+        )
+
+    assert run("23-a-second-source-qualified", in_place)[0]["passed"]
+    assert failed(run("23-a-second-source-qualified", nothing)[0]) == ["control"]

@@ -257,10 +257,14 @@ can read only that scope and beneath, and every entry it writes carries the
 job's id.
 
 **Connectors** turn something outside the register into signals and decide
-nothing about what they mean. The pilot has two: CISA's Known Exploited
-Vulnerabilities catalogue, filtered to the technology the company runs, and a
-file of JSON lines for incidents, change records, and anything without its own
-connector.
+nothing about what they mean. For cyber and technology: CISA's Known
+Exploited Vulnerabilities catalogue, filtered to the technology the company
+runs. For third parties and suppliers: the supplier register exported as CSV,
+each supplier a signal identified by its row so that a changed row is read
+again, and the register screened against OFAC's sanctions list by name and
+alias with legal form set aside. For anything else: a file of JSON lines for
+incidents, change records, and whatever has no connector of its own. See
+[docs/third-parties.md](docs/third-parties.md).
 
 Notes for the production paths:
 

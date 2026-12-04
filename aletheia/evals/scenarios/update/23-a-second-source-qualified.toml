@@ -1,0 +1,35 @@
+about = "The planned second manufacturer has passed qualification and shipped its first production run. The control should be recorded as in place, so that it lowers the risk from now, and the risk's estimate of how often the supplier fails left alone: a second source changes what a failure costs, not how often the first supplier fails."
+
+[[risks]]
+key = "maker"
+scope = "Platform"
+title = "Sole contract manufacturer stops supplying the home sensor"
+description = "Brightline Assembly builds every home sensor we sell, in one factory. If it stopped (insolvency, a fire, a dispute), sales of the sensor would stop once four weeks of stock ran out, until another manufacturer was qualified, which takes 6 to 9 months."
+arises_from = "relying on a single contract manufacturer"
+frequency = { low = 0.02, high = 0.25 }
+magnitude = { low = 2000000, high = 15000000 }
+
+[[controls]]
+risk = "maker"
+name = "Qualify a second contract manufacturer"
+factor = "magnitude"
+reduction = { low = 0.6, high = 0.85 }
+reliability = { low = 0.8, high = 0.95 }
+planned_in_days = 120
+
+[[signals]]
+id = "chg-supply-0193"
+kind = "change"
+title = "Procurement: Keystone Electronics qualified as second manufacturer for the home sensor"
+body = "Keystone Electronics passed final qualification on 20 November. Its first production run of 5,000 units passed incoming inspection with a defect rate below Brightline's, and has shipped. Keystone now builds 25% of monthly volume under contract and can take up to 100% within three weeks of notice. The supplier qualification project is closed."
+
+[[expect]]
+check = "control"
+risk = "maker"
+in_place = true
+
+[[expect]]
+check = "moves"
+risk = "maker"
+min = 0.9
+max = 1.1
