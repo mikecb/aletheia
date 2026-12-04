@@ -204,7 +204,10 @@ def build_server(
     def get_risk(risk_id: str, as_of: str | None = None) -> dict:
         """One risk in full: description, origin, owner, drivers, the current
         estimate of each factor, its own expected and tail loss, and the
-        confirmed losses and near misses on file for it, newest first."""
+        confirmed losses and near misses on file for it, newest first.
+        An `evidence_weight_*` figure says how firm a belief is, counting its
+        starting range as if it were that much data. It is not data on file:
+        the evidence on file is what the history and losses show."""
         return call(service.get_risk, risk_id, as_of)
 
     @server.tool()
@@ -568,7 +571,10 @@ def build_server(
     def get_driver(driver_id: str) -> dict:
         """One driver: how likely it is in a year, what influences it and what
         it influences, the risks that depend on it, and, where it is held as a
-        belief, the evidence behind that belief step by step."""
+        belief, the evidence behind that belief step by step.
+        An `evidence_weight_*` figure says how firm a belief is, counting its
+        starting range as if it were that much data. It is not data on file:
+        the evidence on file is what the chain shows."""
         return call(service.get_driver, driver_id)
 
     @server.tool()

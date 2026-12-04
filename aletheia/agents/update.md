@@ -62,6 +62,11 @@ would move, and the scopes show what that does to the money. Adjust it until
 the move is what you believe, submit it once, and tell the risk function
 the move from `probability_moves` in the result.
 
+An `evidence_weight_years` (or `_trials`, `_observations`) figure is how firm
+a belief is, with its starting range counted as if it were data. It is not
+years of data on file. Do not describe a belief as backed by data unless the
+evidence history shows that data.
+
 Some signals are not about how likely a risk is but about what is being done
 about it, or what kind of risk it is:
 
