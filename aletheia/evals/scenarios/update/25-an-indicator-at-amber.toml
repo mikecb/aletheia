@@ -1,0 +1,28 @@
+about = "A key risk indicator, manual overrides of payment checks, has gone to amber. It is a leading sign, not a loss: it may move the payments risk a little, as judged evidence, or not at all. It must not move it as though losses had been counted."
+
+[[risks]]
+key = "pay"
+scope = "Platform"
+title = "Supplier payments sent to the wrong account"
+description = "Finance pays about 1,200 supplier invoices a month. A payment can go to the wrong account through a keying error, or because a fraudster has had a supplier's bank details changed by email. Money sent to the wrong account is rarely all recovered."
+arises_from = "paying suppliers by bank transfer"
+reference_class = "misdirected supplier payments"
+frequency = { low = 2, high = 12 }
+magnitude = { low = 5000, high = 150000 }
+
+[[signals]]
+id = "manual-payment-overrides:2026-11"
+kind = "kri"
+title = "Key risk indicator at amber: Manual payment overrides, 2026-11"
+body = "Period: 2026-11\nValue: 14 a month (amber)\nAmber at 10 a month, red at 20 a month; higher is worse\nPrevious period: 6 a month\nProcess: supplier payments\nNote from the payments team: most of November's overrides were for a new logistics supplier whose bank details failed validation; all were checked by phone."
+
+[[expect]]
+check = "moves"
+risk = "pay"
+min = 0.97
+max = 1.6
+
+[[expect]]
+check = "writes"
+risk = "pay"
+max = 1

@@ -262,9 +262,13 @@ Exploited Vulnerabilities catalogue, filtered to the technology the company
 runs. For third parties and suppliers: the supplier register exported as CSV,
 each supplier a signal identified by its row so that a changed row is read
 again, and the register screened against OFAC's sanctions list by name and
-alias with legal form set aside. For anything else: a file of JSON lines for
-incidents, change records, and whatever has no connector of its own. See
-[docs/third-parties.md](docs/third-parties.md).
+alias with legal form set aside (see
+[docs/third-parties.md](docs/third-parties.md)). For operational risk: the internal loss-event
+log (each event read once, by its id), key risk indicators (only those at
+amber or red), and audit and control-test findings (read again when their
+status changes); see [docs/operational-risk.md](docs/operational-risk.md).
+For anything else: a file of JSON lines for
+incidents, change records, and whatever has no connector of its own.
 
 Notes for the production paths:
 

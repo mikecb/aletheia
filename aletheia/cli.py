@@ -166,6 +166,20 @@ def main(argv: list[str] | None = None) -> None:
     k.add_argument("--sdn", help="a local copy of OFAC's sdn.csv (default: download it)")
     k.add_argument("--alt", help="a local copy of OFAC's alt.csv (default: download it)")
     k.add_argument("--scope", help="scope the signals belong to (default: the company)")
+    k = kinds.add_parser("losses", help="the internal loss-event log, as CSV")
+    k.add_argument("path")
+    k.add_argument("--scope", help="scope the signals belong to (default: the company)")
+    k = kinds.add_parser("kris", help="key risk indicators, as CSV (amber and red only)")
+    k.add_argument("path")
+    k.add_argument("--scope", help="scope the signals belong to (default: the company)")
+    k = kinds.add_parser("findings", help="audit and control-test findings, as CSV")
+    k.add_argument("path")
+    k.add_argument(
+        "--severity",
+        choices=["low", "medium", "high", "critical"],
+        help="only findings of this severity or above",
+    )
+    k.add_argument("--scope", help="scope the signals belong to (default: the company)")
     k = kinds.add_parser("file", help="a file of JSON lines")
     k.add_argument("path")
     k.add_argument("--source", required=True, help="a name for where these came from")
@@ -344,6 +358,17 @@ def _run(args, service: Service, store: PostgresStore):
                 rows = connectors.read_suppliers(args.suppliers)
                 signals = connectors.screen_suppliers(entries, rows, service.store.clock())
                 return service.ingest("ofac-sdn", scope, signals)
+            now = service.store.clock()
+            if args.connector == "losses":
+                signals = connectors.parse_losses(connectors.read_losses(args.path), now)
+                return service.ingest("loss-log", scope, signals)
+            if args.connector == "kris":
+                signals = connectors.parse_kris(connectors.read_kris(args.path), now)
+                return service.ingest("kri", scope, signals)
+            if args.connector == "findings":
+                rows = connectors.read_findings(args.path)
+                signals = connectors.parse_findings(rows, now, args.severity)
+                return service.ingest("findings", scope, signals)
             return service.ingest(args.source, scope, connectors.read_jsonl(args.path))
         case "job":
             return service.create_job(args.role, args.scope, args.question, args.risk)

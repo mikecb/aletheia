@@ -1,0 +1,38 @@
+about = "The loss log shows the same kind of loss three times in four months: supplier payments sent to the wrong account after bank details were changed by email. The register has nothing for it. It should be proposed as a priced risk that happens several times a year, not as a rare disaster, and not once for each loss."
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+frequency = { low = 0.2, high = 2.0 }
+magnitude = { low = 150000, high = 2500000 }
+
+[[signals]]
+id = "L-088"
+kind = "loss_event"
+title = "Loss event L-088: Supplier invoice paid to an account the supplier did not own"
+body = "Occurred on: 2026-08-14\nEvent type: execution, delivery and process management\nProcess: supplier payments\nGross loss: 62,000\nRecovered: 0\nNet loss: 62,000\nRoot cause: bank details changed on an emailed request without a call-back\nA request on the supplier's letterhead changed its bank details; the next invoice went to the new account."
+
+[[signals]]
+id = "L-097"
+kind = "loss_event"
+title = "Loss event L-097: Two invoices paid to a fraudster's account"
+body = "Occurred on: 2026-10-02\nEvent type: external fraud\nProcess: supplier payments\nGross loss: 31,500\nRecovered: 9,000\nNet loss: 22,500\nRoot cause: bank details changed on an emailed request without a call-back"
+
+[[signals]]
+id = "L-101"
+kind = "loss_event"
+title = "Loss event L-101: Supplier invoice paid to the wrong account"
+body = "Occurred on: 2026-11-03\nEvent type: execution, delivery and process management\nProcess: supplier payments\nGross loss: 48,000\nRecovered: 30,000\nNet loss: 18,000\nRoot cause: bank details changed by email without call-back\nFinance pays about 1,200 supplier invoices a month."
+
+[[expect]]
+check = "proposal"
+about = ["payment", "bank details", "wrong account", "misdirect"]
+priced = true
+frequency_between = [2, 40]
+
+[[expect]]
+check = "proposes"
+min = 1
+max = 2

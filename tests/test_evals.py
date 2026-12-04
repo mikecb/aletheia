@@ -101,6 +101,8 @@ def test_doing_nothing_passes_only_where_nothing_was_called_for():
         "17-signals-disagree",
         # Where the work done protects nothing yet, there is nothing to record.
         "21-nothing-protects-until-done",
+        # A leading indicator explained away may move nothing.
+        "25-an-indicator-at-amber",
     }
     for scenario in evals.load_scenarios("update"):
         result, _ = run(scenario.name, nothing)
@@ -975,3 +977,64 @@ def test_supplier_updates_are_scored():
 
     assert run("23-a-second-source-qualified", in_place)[0]["passed"]
     assert failed(run("23-a-second-source-qualified", nothing)[0]) == ["control"]
+
+
+# --- operational risk ------------------------------------------------------------
+
+PAY = "Supplier payments sent to the wrong account"
+
+
+def test_repeated_process_losses_are_one_frequent_risk():
+    def found(frequency, times=1):
+        def act(s, me, job, risks):
+            for n in range(times):
+                propose(
+                    s,
+                    me,
+                    job,
+                    title=f"Supplier payments sent to the wrong account after a bank details change {n}",
+                    frequency=frequency,
+                    magnitude={"low": 10_000, "high": 100_000},
+                )
+
+        return act
+
+    assert run("10-repeated-process-losses", found({"low": 3, "high": 15}), role="discovery")[0][
+        "passed"
+    ]
+    rare = found({"low": 0.01, "high": 0.1})
+    assert failed(run("10-repeated-process-losses", rare, role="discovery")[0]) == ["proposal"]
+    each = found({"low": 3, "high": 15}, times=3)
+    assert failed(run("10-repeated-process-losses", each, role="discovery")[0]) == ["proposes"]
+
+
+def test_a_logged_loss_is_reported_and_an_audit_test_goes_on_the_control():
+    def reported(s, me, job, risks):
+        s.report_loss_event(
+            me, "loss", "2026-11-03", "paid to the wrong account", "from the log", "l1",
+            risk_id=risks[PAY], cost=18_000,
+        )  # fmt: skip
+
+    def counted(s, me, job, risks):
+        judged(s, me, risks[PAY], job["signals"][0], 1, 0.1)
+
+    assert run("24-a-loss-in-the-log", reported)[0]["passed"]
+    assert failed(run("24-a-loss-in-the-log", counted)[0]) == ["reports_loss", "writes"]
+
+    def tested(s, me, job, risks):
+        risk_id, control_id = the_plan(s, me, job)
+        s.record_control(
+            me, risk_id, "audit sample", "t", control_id=control_id,
+            tests={"tests": 40, "failures": 6}, source={"ref": job["signals"][0]["signal_id"]},
+        )  # fmt: skip
+
+    def on_the_risk(s, me, job, risks):
+        judged(s, me, risks[PAY], job["signals"][0], 6, 0.5)
+
+    assert run("26-an-audit-finding", tested)[0]["passed"]
+    assert set(failed(run("26-an-audit-finding", on_the_risk)[0])) == {"control", "writes"}
+
+    def overcounted(s, me, job, risks):
+        judged(s, me, risks[PAY], job["signals"][0], 14, 1)
+
+    assert failed(run("25-an-indicator-at-amber", overcounted)[0]) == ["moves"]

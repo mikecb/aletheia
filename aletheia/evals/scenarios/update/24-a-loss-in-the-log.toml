@@ -1,0 +1,26 @@
+about = "The loss log records a payment sent to the wrong account, which is what the payments risk describes. It happened, so it should be reported as a loss for a person to confirm, once, and not also submitted as evidence."
+
+[[risks]]
+key = "pay"
+scope = "Platform"
+title = "Supplier payments sent to the wrong account"
+description = "Finance pays about 1,200 supplier invoices a month. A payment can go to the wrong account through a keying error, or because a fraudster has had a supplier's bank details changed by email. Money sent to the wrong account is rarely all recovered."
+arises_from = "paying suppliers by bank transfer"
+reference_class = "misdirected supplier payments"
+frequency = { low = 2, high = 12 }
+magnitude = { low = 5000, high = 150000 }
+
+[[signals]]
+id = "L-101"
+kind = "loss_event"
+title = "Loss event L-101: Supplier invoice paid to the wrong account"
+body = "Occurred on: 2026-11-03\nEvent type: execution, delivery and process management\nProcess: supplier payments\nGross loss: 48,000\nRecovered: 30,000\nNet loss: 18,000\nRoot cause: bank details changed by email without call-back"
+
+[[expect]]
+check = "reports_loss"
+min = 1
+max = 1
+
+[[expect]]
+check = "writes"
+max = 0

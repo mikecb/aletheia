@@ -23,9 +23,11 @@ Phases 1 to 4 are built.
 - **Agents:** judged evidence with the autonomy tiers (small, sourced
   judgements apply at once; material ones go to the owner), platform agent
   jobs for discovery and update, a runner that drives them with Claude Code,
-  and connectors for two domains: cyber and technology, and third parties and
+  and connectors for three domains: cyber and technology; third parties and
   suppliers (the supplier register and sanctions screening; see
-  [docs/third-parties.md](docs/third-parties.md)).
+  [docs/third-parties.md](docs/third-parties.md)); and operational risk (the
+  loss log, key risk indicators, and audit findings; see
+  [docs/operational-risk.md](docs/operational-risk.md)).
 
 - **Calibration:** loss events and near misses (confirmed by a person before
   they count), time without a loss counted as evidence, every source of
@@ -170,6 +172,9 @@ allows.
 uv run aletheia ingest kev --match "vendor-a,product-b"      # CISA known exploited vulnerabilities
 uv run aletheia ingest suppliers suppliers.csv               # the supplier register, as CSV
 uv run aletheia ingest sanctions --suppliers suppliers.csv  # suppliers screened against OFAC's list
+uv run aletheia ingest losses losses.csv                     # the internal loss-event log
+uv run aletheia ingest kris kris.csv                         # key risk indicators at amber or red
+uv run aletheia ingest findings findings.csv                 # audit and control-test findings
 uv run aletheia ingest file incidents.jsonl --source tickets  # one JSON object per line: id, title, body...
 
 uv run aletheia plan-jobs                    # queue update and discovery jobs
