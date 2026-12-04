@@ -1254,6 +1254,10 @@ class Service:
             "exposure_lasts_years": risk.spec.exposure_lasts_years,
             "exposure_by_year": risk.spec.exposure_by_year,
             "precursor": risk.spec.precursor.model_dump() if risk.spec.precursor else None,
+            # What has actually happened to it, as confirmed: the losses and
+            # near misses (for a risk with a precursor, its precursors) that
+            # calibration scores the estimate against.
+            "loss_events_on_file": self._risk_losses(state, risk),
             "loss_to_others": self._risk_others(state, risk, own.events),
             # Controls on other risks that change how often this one happens.
             "affected_by_controls": [
@@ -1280,6 +1284,25 @@ class Service:
                 "tail": _money(simulation.tail_loss(own.loss, state.settings)),
             }
         return out
+
+    def _risk_losses(self, state: RegisterState, risk: Risk, limit: int = 50) -> dict:
+        events = sorted(
+            (e for e in state.losses.values() if e.risk_id == risk.id and e.status == "confirmed"),
+            key=lambda e: e.occurred_at,
+            reverse=True,
+        )
+        return {
+            "losses": sum(e.kind == "loss" for e in events),
+            "near_misses": sum(e.kind == "near_miss" for e in events),
+            "latest": [
+                {
+                    k: v
+                    for k, v in self._loss_view(state, e).items()
+                    if k not in ("scope_id", "risk_id", "risk", "status")
+                }
+                for e in events[:limit]
+            ],
+        }
 
     @staticmethod
     def _risk_calibration(state: RegisterState, risk: Risk) -> dict:

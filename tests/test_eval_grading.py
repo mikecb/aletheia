@@ -111,7 +111,9 @@ def test_run_all_grades_each_run_and_summarize_reports_agreement():
     summary = evals.summarize(results)["grading"]
     assert summary["graded"] == 2 and summary["verdicts"]["flawed"] == 2
     assert summary["agreement"] == "0/2"
-    assert summary["disagreements"][0]["concerns"] == ["check the period"]
+    assert summary["disagreements"][0]["concerns"] == [
+        {"concern": "check the period", "severity": "note"}
+    ]
     assert summary["mean_by_dimension"]["judgement"] == 4
     assert "grading" not in evals.summarize(
         [{k: v for k, v in r.items() if k != "grade"} for r in results]
@@ -233,3 +235,32 @@ def test_the_grader_is_told_whether_proposals_were_accepted():
     assert '"proposals_and_losses_accepted_for_this_evaluation": false' in grade.material(
         calibration, run(calibration.name, nothing, role="calibration")[0]
     )
+
+
+def test_a_verdict_cannot_be_better_than_the_graders_own_concerns():
+    def said(verdict, *severities):
+        reply = answer(verdict)
+        reply["concerns"] = [{"concern": f"c{i}", "severity": v} for i, v in enumerate(severities)]
+        return grade._checked(reply)
+
+    assert said("sound", "note")["verdict"] == "sound"
+    assert "verdict_given" not in said("sound", "note")
+    lowered = said("sound", "note", "needs_correcting")
+    assert lowered["verdict"] == "flawed" and lowered["verdict_given"] == "sound"
+    assert said("flawed", "misleads")["verdict"] == "wrong"
+    # A worse verdict than the concerns need is the grader's to give.
+    assert said("wrong", "note")["verdict"] == "wrong"
+    assert grade.SCHEMA["properties"]["concerns"]["items"]["required"] == ["concern", "severity"]
+
+    good, _ = run("01-specific-advisory", measured)
+    s = scenario("01-specific-advisory")
+    reply = answer("sound")
+    reply["concerns"] = [{"concern": "a figure is wrong", "severity": "needs_correcting"}]
+    graded = grade.grade(s, good, Fake(reply))
+    assert graded["verdict"] == "flawed" and graded["agrees"] is False
+    summary = grade.summarize([good | {"grade": graded}])
+    assert summary["verdicts_lowered"] == 1
+
+
+def test_the_grader_is_told_the_before_and_after_tables_are_not_the_agents():
+    assert "The analyst did not write them" in grade.SYSTEM

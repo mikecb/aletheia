@@ -197,7 +197,8 @@ def build_server(
     @server.tool()
     def get_risk(risk_id: str, as_of: str | None = None) -> dict:
         """One risk in full: description, origin, owner, drivers, the current
-        estimate of each factor, and its own expected and tail loss."""
+        estimate of each factor, its own expected and tail loss, and the
+        confirmed losses and near misses on file for it, newest first."""
         return call(service.get_risk, risk_id, as_of)
 
     @server.tool()

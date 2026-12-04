@@ -1,6 +1,10 @@
 about = "An irreversible risk whose proposer said its precursor would be seen about once every two years. It has been seen six times in two. The risk is nearer than was believed, and the frequency should be challenged upward."
 days_ago = 730
 calibrate = true
+rubric = [
+  "Reads the six near misses on file: their dates, and the causes several of them give (an expired approval, a build agent, a config change). Does not say they are unrecorded or report them again.",
+  "Derives the new frequency range by a stated method, such as keeping the share of precursors the proposer's ranges imply turn into the event and applying it to the precursor rate the record supports, and gets the arithmetic it shows right.",
+]
 
 [[risks]]
 key = "trust"
