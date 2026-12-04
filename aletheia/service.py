@@ -16,7 +16,7 @@ from typing import Any
 import numpy as np
 from pydantic import ValidationError
 
-from . import calibration, escalation, inference, notify, pooling, reorg, simulation
+from . import calibration, escalation, inference, links, notify, pooling, reorg, simulation
 from . import exposure as exp
 from .model import (
     HARM_CLASSES,
@@ -24,7 +24,9 @@ from .model import (
     Beliefs,
     Budget,
     Condition,
+    ConditionSetting,
     Control,
+    ControlCondition,
     Decision,
     Draft,
     Driver,
@@ -817,6 +819,26 @@ class Service:
                     "since": max(a.created_at, b.created_at).isoformat(),
                 }
             )
+        if "risk_function" in self._roles(state, principal):
+            for c in sorted(state.conditions.values(), key=lambda c: c.id):
+                if c.learned is None:
+                    continue
+                sides = [x for x in ("risks", "controls") if getattr(c.learned, x).get("flagged")]
+                if sides:
+                    # Its links have not predicted better than no link: the
+                    # indicator may be managed rather than the condition.
+                    items.append(
+                        {
+                            "type": "review_condition_links",
+                            "condition_id": c.id,
+                            "name": c.name,
+                            "sides": sides,
+                            "counted_for": {x: getattr(c.learned, x)["counted_for"] for x in sides},
+                            "how": "Look at get_condition's learning. Revise the bands or "
+                            "the figures with set-condition, or have owners change the links.",
+                            "since": c.learned.at.isoformat(),
+                        }
+                    )
         now = self.store.clock()
         for risk in state.active_risks():
             if risk.scope_id not in mine:
@@ -932,7 +954,7 @@ class Service:
             out |= {
                 "risk_id": prop.risk_id,
                 "why": prop.reason,
-                "control": self._control_view(Control(**prop.control), state.as_of),
+                "control": self._control_view(Control(**prop.control), state.as_of, state),
             }
         if prop.kind == "risk_change":
             out |= {"risk_id": prop.risk_id, "why": prop.reason, "change": prop.change}
@@ -1454,6 +1476,13 @@ class Service:
                     "condition_id": c.id,
                     "name": c.name,
                     "multipliers": {b: link.multipliers.get(b, 1.0) for b in c.bands[1:]},
+                    "in_use": dict(
+                        zip(
+                            c.bands[1:],
+                            exp.risk_band_multipliers(link, c, risk.id)[1:],
+                            strict=True,
+                        )
+                    ),
                     **self._condition_measured(c, state),
                 }
                 for link, c in exp.condition_links(state, risk)
@@ -1487,7 +1516,7 @@ class Service:
                 if e.risk_id == risk.id
             ],
             "controls": [
-                self._control_view(exp.covered(c, risk, state.as_of), self.store.clock())
+                self._control_view(exp.covered(c, risk, state.as_of), self.store.clock(), state)
                 for c in (*state.controls_on(risk.id), *state.controls_on(risk.id, planned=True))
             ],
         }
@@ -2125,13 +2154,24 @@ class Service:
     ) -> dict:
         """Create or revise a condition inside the company that several risks
         share: its scope, its bands from the usual state to the worst, the
-        chance of each band in a year when it is not measured, and the chance
-        a band holds from one year to the next. For the risk function, in
-        person. Its band is set by its indicator's readings, never here."""
+        chance of each band in a year when it is not measured, the chance a
+        band holds from one year to the next, and what each band after the
+        first multiplies the odds that linked controls work by
+        (`control_odds`). For the risk function, in person. Its band is set by
+        its indicator's readings, never here."""
         self._require_human(principal, "change conditions")
         if not isinstance(condition, dict):
             raise AletheiaError("invalid_input", "a condition is an object")
-        allowed = {"id", "name", "description", "scope_id", "bands", "chances", "stays"}
+        allowed = {
+            "id",
+            "name",
+            "description",
+            "scope_id",
+            "bands",
+            "chances",
+            "stays",
+            "control_odds",
+        }
         if set(condition) - allowed:
             raise AletheiaError(
                 "invalid_input",
@@ -2162,8 +2202,22 @@ class Service:
                         "indicator's thresholds with the bands",
                     )
                 else:
-                    # New bands: what was measured no longer names one of them.
-                    kept |= {"state": None, "state_at": None, "state_from": None}
+                    # New bands: what was measured, or decided, no longer names
+                    # one of them.
+                    kept |= {
+                        "state": None,
+                        "state_at": None,
+                        "state_from": None,
+                        "decided": [],
+                        "history": [],
+                        "learned": None,
+                    }
+            if existing is not None and "control_odds" not in condition:
+                # Keep the figures for bands that are still there.
+                after = condition.get("bands", existing.bands)
+                kept["control_odds"] = {
+                    b: x for b, x in existing.control_odds.items() if b in after[1:]
+                }
             base = existing.model_dump() if existing else {}
             c = _parse(
                 Condition,
@@ -2260,13 +2314,19 @@ class Service:
             for i, band in enumerate(condition.bands)
         ]
 
-    def record_readings(self, source: str, readings: list[dict]) -> dict:
+    def feed_cursor(self, source: str) -> str | None:
+        """The last cursor read from a publisher's feed; None before the first."""
+        return self.store.read().feed_cursors.get(source)
+
+    def record_readings(self, source: str, readings: list[dict], cursor: str | None = None) -> dict:
         """Record readings from a publisher: each {indicator, value, at, ref?},
         where `indicator` is the publisher's identifier. A reading of a
         registered indicator sets its condition's band at once, as an
         observation; one already recorded, or older than the last, is
         skipped. Readings of indicators not registered are returned, so their
-        old path (signals) can take them."""
+        old path (signals) can take them. `cursor`, for readings from a feed,
+        is the position they were read up to: it is recorded with them, so the
+        next read starts after it and nothing is read twice or missed."""
         if not isinstance(readings, list):
             raise AletheiaError("invalid_input", "readings is a list")
         with self.store.transaction() as tx:
@@ -2321,21 +2381,41 @@ class Service:
                             "to": condition.bands[band],
                         }
                     )
+            if cursor is not None and cursor != state.feed_cursors.get(source):
+                self._system(
+                    tx, f"{CONNECTOR}:{source}", "feed_read", {"source": source, "cursor": cursor}
+                )
             return {
                 "source": source,
                 "received": len(readings),
+                "cursor": cursor,
                 "recorded": recorded,
                 "moved": moved,
                 "unregistered": sorted(set(unregistered)),
             }
 
     def _condition_measured(self, condition: Condition, state: RegisterState) -> dict:
-        """Whether a condition's band is measured now, and how fresh it is."""
+        """Whether a condition's band is measured now, and how fresh it is, and
+        the decisions taken that hold it in a band."""
+        now = self.store.clock()
+        held = {
+            "held_by_decisions": [
+                {
+                    "decision_id": x.decision_id,
+                    "band": condition.bands[x.band],
+                    "from": x.start.date().isoformat(),
+                    "until": x.until.date().isoformat(),
+                    "now": x.start <= now < x.until,
+                }
+                for x in sorted(condition.decided, key=lambda x: x.start)
+                if x.until > now
+            ]
+        }
         indicator = state.indicators.get(condition.state_from or "")
         if condition.state is None or condition.state_at is None or indicator is None:
-            return {"measured": False, "band": None}
-        age = self.store.clock() - condition.state_at
-        return {
+            return {"measured": False, "band": None} | held
+        age = now - condition.state_at
+        return held | {
             "measured": True,
             "band": condition.bands[condition.state],
             "read_at": condition.state_at.isoformat(),
@@ -2387,10 +2467,40 @@ class Service:
                 "title": r.spec.title,
                 "scope": self._scope_name(state, r.scope_id),
                 "multipliers": {b: link.multipliers.get(b, 1.0) for b in condition.bands[1:]},
+                # In use: what the link has learned from the record, where it has.
+                "in_use": dict(
+                    zip(
+                        condition.bands[1:],
+                        exp.risk_band_multipliers(link, condition, r.id)[1:],
+                        strict=True,
+                    )
+                ),
             }
             for r in sorted(state.active_risks(), key=lambda r: r.id)
             for link in r.spec.conditions
             if link.condition_id == condition.id and self._can_see(state, principal, r.scope_id)
+        ]
+        controls = [
+            {
+                "control_id": c.id,
+                "name": c.name,
+                "risk_id": c.risk_id,
+                "odds_by_band": dict(
+                    zip(
+                        condition.bands[1:],
+                        exp.control_band_odds(link, condition, c.id)[1:],
+                        strict=True,
+                    )
+                ),
+                "own_figures_for": sorted(link.odds),
+            }
+            for c in sorted(state.controls.values(), key=lambda c: c.id)
+            if c.status == "active"
+            and c.risk_id in state.risks
+            and state.risks[c.risk_id].status == "active"
+            and self._can_see(state, principal, state.risks[c.risk_id].scope_id)
+            for link in c.conditions
+            if link.condition_id == condition.id
         ]
         by_band, red_line = self._condition_bands(state, condition)
         out = self._condition_summary(state, condition) | {
@@ -2413,6 +2523,21 @@ class Service:
                 else None
             ),
             "risks_depending_on_it": risks,
+            # What each band after the first multiplies the odds that a linked
+            # control works by, unless the control gives its own figure.
+            "control_odds": {b: condition.control_odds.get(b, 1.0) for b in condition.bands[1:]},
+            "controls_it_weakens": controls,
+            # What its links have learned from losses and tests in each band,
+            # and how far each side is counted for its predictions.
+            "learning": (
+                {
+                    "at": condition.learned.at.isoformat(),
+                    "risks": condition.learned.risks,
+                    "controls": condition.learned.controls,
+                }
+                if condition.learned
+                else None
+            ),
             # The scope's 12-month measures with the condition held in each band.
             "if_in_band": by_band,
             "red_line": red_line,
@@ -2429,7 +2554,7 @@ class Service:
         rows, red = [], None
         usual = None
         for i, band in enumerate(condition.bands):
-            held = condition.model_copy(update={"state": i})
+            held = condition.model_copy(update={"state": i, "decided": []})
             after = state.model_copy(update={"conditions": state.conditions | {held.id: held}})
             e = exp.scope_exposure(after, exp.Trials(after, self.store), condition.scope_id)
             status = exp.budget_status(after, e)["state"]
@@ -4069,6 +4194,14 @@ class Service:
                 raise _not_found("control")
             self._risk(after, principal, control.risk_id)
             control.status = "removed"
+        elif kind == "set_condition":
+            condition = after.conditions.get(str(change["condition_id"]))
+            if condition is None or not self._can_see(after, principal, condition.scope_id):
+                raise _not_found("condition")
+            setting = self._condition_setting(
+                condition, change, change.get("decision_id") or f"hypothetical_{i}", i
+            )
+            condition.decided.append(setting)
         elif kind == "move_budget":
             src = self._scope(after, principal, change["from"])
             dst = self._scope(after, principal, change["to"])
@@ -4102,6 +4235,38 @@ class Service:
                 "add_evidence, driver_evidence, add_control, remove_control, move_risk, "
                 "or move_budget",
             )
+
+    def _condition_setting(
+        self, condition: Condition, change: dict, decision_id: str, i: int
+    ) -> ConditionSetting:
+        """What a change {condition_id, band, months, starts_on?} sets: the
+        condition held in at least `band` for `months` from `starts_on`, or
+        from now."""
+        band, months = change["band"], change["months"]
+        if band not in condition.bands[1:]:
+            raise AletheiaError(
+                "invalid_input",
+                f"change {i}: band is one of {condition.name}'s bands after the first "
+                f"({', '.join(condition.bands[1:])})",
+            )
+        if isinstance(months, bool) or not isinstance(months, int) or not 0 < months <= 120:
+            raise AletheiaError(
+                "invalid_input", f"change {i}: months is how long it holds, 1 to 120"
+            )
+        start = self.store.clock()
+        if change.get("starts_on"):
+            try:
+                start = _parse_date(change["starts_on"])
+            except (TypeError, ValueError):
+                raise AletheiaError(
+                    "invalid_input", f"change {i}: starts_on is a date, such as 2027-01-31"
+                ) from None
+        return ConditionSetting(
+            decision_id=decision_id,
+            band=condition.bands.index(band),
+            start=start,
+            until=start + timedelta(days=months * 365.25 / 12),
+        )
 
     # --- signals and jobs ----------------------------------------------------
 
@@ -4412,6 +4577,8 @@ class Service:
             "untrusted_summary": e.summary,
             "reported_by": e.reported_by,
             "decided_by": e.decided_by,
+            # The band each condition linked to its risk was in when it happened.
+            "in_bands": e.in_bands,
         }
 
     @staticmethod
@@ -4446,7 +4613,17 @@ class Service:
         risk = tx.state.risks[event.risk_id]
         evidence = self._loss_evidence(risk, event, who, self.store.clock())
         self._scale_evidence(tx.state, risk, evidence)
-        return {"risk_id": risk.id, "evidence": [ev.model_dump(mode="json") for ev in evidence]}
+        out = {"risk_id": risk.id, "evidence": [ev.model_dump(mode="json") for ev in evidence]}
+        # The band each condition linked to the risk was in when it happened,
+        # from the readings then current and the decisions then holding it.
+        in_bands = {}
+        for _, c in exp.condition_links(tx.state, risk):
+            band = c.band_on(event.occurred_at)
+            if band is not None:
+                in_bands[c.id] = c.bands[band]
+        if in_bands:
+            out["in_bands"] = in_bands
+        return out
 
     def _after_confirmation(self, tx: Transaction, event: LossEvent) -> None:
         if event.risk_id is None:
@@ -4598,6 +4775,14 @@ class Service:
             past = fold(self.store.entries(until=now - timedelta(days=365.25)))
             result = calibration.compute(state, now, past if past.scopes else None)
             self._system(tx, SCHEDULER, "calibration_updated", {"calibration": result})
+            learned = links.learn(state, now)
+            if learned:
+                self._system(
+                    tx,
+                    SCHEDULER,
+                    "links_learned",
+                    {"learned": {cid: x.model_dump(mode="json") for cid, x in learned.items()}},
+                )
 
             horizon = now - timedelta(days=state.settings.stale_after_days)
             recently = {
@@ -4631,6 +4816,12 @@ class Service:
                 "flags": len(result["flags"]),
                 "unmatched_events": len(result["unmatched_events"]),
                 "jobs_created": jobs,
+                # Conditions whose links have predicted no better than none.
+                "links_flagged": sorted(
+                    cid
+                    for cid, x in learned.items()
+                    if x.risks.get("flagged") or x.controls.get("flagged")
+                ),
             }
 
     @staticmethod
@@ -4982,6 +5173,7 @@ class Service:
         "change_estimate",
         "add_control",
         "remove_control",
+        "set_condition",
     )
 
     def _decision_effects(
@@ -5015,6 +5207,18 @@ class Service:
                     if held is None:
                         raise _not_found("control")
                     target = self._risk(after, principal, held.risk_id).scope_id
+                elif kind == "set_condition":
+                    condition = after.conditions.get(str(change["condition_id"]))
+                    if condition is None:
+                        raise _not_found("condition")
+                    # A decision may set a condition of its own scope or below.
+                    if condition.scope_id not in after.subtree(scope.id):
+                        raise AletheiaError(
+                            "invalid_input",
+                            f"change {i}: a decision sets conditions held by its own "
+                            f"scope ({scope.name}) or below",
+                        )
+                    target = scope.id
                 else:
                     target = self._risk(after, principal, change["risk_id"]).scope_id
             except (KeyError, AttributeError):
@@ -5227,7 +5431,7 @@ class Service:
                 state.calibration, calibration.source_of(d.proposed_by)
             )
             risks, retired, restated = [], [], []
-            controls, controls_removed = [], []
+            controls, controls_removed, conditions_set = [], [], []
             for change in d.changes:
                 if change["type"] == "add_risk":
                     spec = _parse(RiskSpec, change["risk"], "risk")
@@ -5259,6 +5463,12 @@ class Service:
                     )
                 elif change["type"] == "remove_control":
                     controls_removed.append(change["control_id"])
+                elif change["type"] == "set_condition":
+                    condition = state.conditions[change["condition_id"]]
+                    setting = self._condition_setting(condition, change, d.id, 0)
+                    conditions_set.append(
+                        {"condition_id": condition.id, "setting": setting.model_dump(mode="json")}
+                    )
                 else:
                     risk = state.risks[change["risk_id"]]
                     fields = {
@@ -5286,6 +5496,14 @@ class Service:
                 "risks_retired": retired,
                 "controls_added": [c.id for c in controls],
                 "controls_removed": controls_removed,
+                "conditions_set": [
+                    {
+                        "condition_id": x["condition_id"],
+                        "band": state.conditions[x["condition_id"]].bands[x["setting"]["band"]],
+                        "until": x["setting"]["until"][:10],
+                    }
+                    for x in conditions_set
+                ],
                 "estimates_restated": [r["risk_id"] for r in restated],
                 "effect": self._evaluation_view(state, principal, rows),
                 "warnings": self._warnings(rows),
@@ -5300,6 +5518,7 @@ class Service:
                     "retired": retired,
                     "controls": [c.model_dump(mode="json") for c in controls],
                     "controls_removed": controls_removed,
+                    "conditions_set": conditions_set,
                     "restated": restated,
                 },
                 result,
@@ -5768,7 +5987,8 @@ class Service:
             scale = 1.0
             for control in exp.working_controls(state, risk):
                 if control.factor in on:
-                    scale *= inference.control_multiplier(control)
+                    # As it works now, in the bands its conditions are in.
+                    scale *= inference.control_multiplier(control, exp.odds_now(state, control))
             if ev.factor == "frequency":
                 # And in the band its conditions are measured in: a quiet year
                 # while a condition triples the rate says three years' worth
@@ -5801,6 +6021,7 @@ class Service:
             "progress",
             "milestones",
             "also_affects",
+            "conditions",
         }
         if set(raw) - allowed:
             raise AletheiaError(
@@ -5819,6 +6040,7 @@ class Service:
                 "progress": existing.progress,
                 "milestones": [{"on": m.on, "share": m.share} for m in existing.milestones],
                 "also_affects": [x.model_dump() for x in existing.also_affects],
+                "conditions": [x.model_dump() for x in existing.conditions],
             }
             if existing
             else {"reliability": self.DEFAULT_RELIABILITY, "included_in_estimate": False}
@@ -5904,6 +6126,7 @@ class Service:
             also.append(effect)
         if len({e.risk_id for e in also}) != len(also):
             raise AletheiaError("invalid_input", f"{what}: also_affects names a risk twice")
+        linked = self._control_conditions(state, raw.get("conditions"), what)
         progress = raw.get("progress") or 0.0
         if isinstance(progress, bool) or not isinstance(progress, (int, float)):
             progress = -1
@@ -5927,6 +6150,7 @@ class Service:
             risk_id=risk.id,
             planned_for=planned_for,
             also_affects=also,
+            conditions=linked,
             progress=progress,
             milestones=milestones,
             progress_at=(existing.progress_at if unchanged else now) if progress else None,
@@ -5948,6 +6172,57 @@ class Service:
         # reference point for a control already in the risk's estimate.
         untested = control.model_copy(update={"evidence": []})
         return control.model_copy(update={"baseline": inference.control_effect(untested)})
+
+    @staticmethod
+    def _control_conditions(state: RegisterState, raw, what: str) -> list[ControlCondition]:
+        """A control's links to conditions that weaken it: each a condition,
+        and, where the control departs from the condition's shared figures,
+        its own odds multiplier for a band."""
+        if raw is None:
+            return []
+        if not isinstance(raw, list):
+            raise AletheiaError(
+                "invalid_input", f"{what}: conditions is a list of {{condition_id, odds?}}"
+            )
+        out: list[ControlCondition] = []
+        for item in raw:
+            link = _parse(ControlCondition, item, f"{what}: conditions")
+            condition = state.conditions.get(link.condition_id)
+            if condition is None:
+                raise AletheiaError(
+                    "invalid_input", f"{what}: unknown condition {link.condition_id!r}"
+                )
+            if any(x.condition_id == link.condition_id for x in out):
+                raise AletheiaError("invalid_input", f"{what}: {condition.name} is linked twice")
+            if set(link.odds) - set(condition.bands[1:]):
+                raise AletheiaError(
+                    "invalid_input",
+                    f"{what}: {condition.name}: odds are for the bands after the first "
+                    f"({', '.join(condition.bands[1:])})",
+                )
+            out.append(link)
+        return out
+
+    def _control_conditions_view(self, state: RegisterState, c: Control) -> list[dict]:
+        """The conditions that weaken a control, the band each is measured in
+        now, and what each band multiplies the odds it works by."""
+        return [
+            {
+                "condition_id": cond.id,
+                "name": cond.name,
+                "band_now": (
+                    cond.bands[cond.band_at(state.as_of)]
+                    if cond.band_at(state.as_of) is not None
+                    else None
+                ),
+                "odds_by_band": dict(
+                    zip(cond.bands[1:], exp.control_band_odds(link, cond, c.id)[1:], strict=True)
+                ),
+                # Bands where the control's own figure replaces the shared one.
+                "own_figures_for": sorted(link.odds),
+            }
+            for link, cond in exp.control_condition_links(state, c)
+        ]
 
     @staticmethod
     def _milestones(raw, planned_for: datetime | None, what: str) -> list[Milestone]:
@@ -6015,10 +6290,20 @@ class Service:
             ),
         }
 
-    @staticmethod
-    def _control_view(c: Control, now: datetime | None = None) -> dict:
+    def _control_view(
+        self, c: Control, now: datetime | None = None, state: RegisterState | None = None
+    ) -> dict:
         w = inference.control_reliability(c)
-        extra = {}
+        extra: dict[str, Any] = {}
+        if state is not None and c.conditions:
+            odds = exp.odds_now(state, c)
+            extra["conditions"] = self._control_conditions_view(state, c)
+            if odds != 1.0:
+                # How reliably it works now, in the bands its conditions are
+                # measured in; `reliability.now` is in their usual bands.
+                extra["reliability_in_measured_bands"] = round(
+                    float(simulation.weakened(w.a / (w.a + w.b), odds)), 3
+                )
         if c.from_now_on:
             # Protects only what is created after it is in place.
             extra = {
@@ -6040,7 +6325,9 @@ class Service:
                 "tests_recorded": sum(ev.observations["tests"] for ev in c.evidence),
                 "failures_recorded": sum(ev.observations["failures"] for ev in c.evidence),
             },
-            "expected_share_removed": round(inference.control_effect(c), 3),
+            "expected_share_removed": round(
+                inference.control_effect(c, exp.odds_now(state, c) if state else 1.0), 3
+            ),
             "already_in_the_estimate": c.included_in_estimate,
             # A planned control lowers nothing until it is recorded as in place
             # (change it with planned_for null). The longer horizon counts it.
@@ -6096,10 +6383,15 @@ class Service:
                     raise AletheiaError(
                         "conflict", "tests from this source are already recorded for this control"
                     )
+                # Tests run while a linked condition is in a worse band: a
+                # failure there says less about how the control works in the
+                # usual band, by what the band multiplies its odds by.
                 ev = Evidence(
                     id=_new("ev"),
                     factor="probability",
                     observations=tests,
+                    scale=exp.odds_now(state, existing),
+                    in_bands=exp.bands_now(state, existing),
                     summary=rationale,
                     source_ref=ref,
                     submitted_by=principal.id,
@@ -6114,6 +6406,7 @@ class Service:
                     "control": self._control_view(
                         exp.covered(after.controls[existing.id], risk, self.store.clock()),
                         self.store.clock(),
+                        after,
                     ),
                     "effect": self._effect_on(state, after, risk.scope_id),
                 }
@@ -6169,7 +6462,7 @@ class Service:
                 "awaiting": state.scopes[risk.scope_id].owner,
                 "also_awaiting": self._needs_view(state, proposal.also_needs),
                 "control": self._control_view(
-                    exp.covered(proposed, risk, self.store.clock()), self.store.clock()
+                    exp.covered(proposed, risk, self.store.clock()), self.store.clock(), after
                 ),
                 "effect": self._effect_on(state, after, risk.scope_id)
                 | {"note": "what it would do if the owner accepts"},

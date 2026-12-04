@@ -365,3 +365,520 @@ def test_a_registered_indicator_leaves_the_signal_path(company, tmp_path, monkey
     ]
     (c,) = company.service.list_conditions(agent("pat"))["conditions"]
     assert c["band"] == "critical"
+
+
+# --- conditions acting on controls ---------------------------------------------
+
+SECOND_REGION = {
+    "name": "Second region",
+    "factor": "frequency",
+    "reduction": {"low": 0.6, "high": 0.8},
+    "reliability": {"low": 0.9, "high": 0.99},
+}
+
+
+def weakened_control(company, conditions, key="ctl", risk="outage"):
+    """Record a control linked to conditions as Pat's agent, accepted."""
+    s = company.service
+    out = s.record_control(
+        agent("pat"),
+        company.risks[risk],
+        "failover",
+        key,
+        control=SECOND_REGION | {"name": f"Second region {key}", "conditions": conditions},
+    )
+    s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", f"ok:{key}")
+    (c,) = [
+        c
+        for c in s.get_risk(agent("pat"), company.risks[risk])["controls"]
+        if c["name"] == f"Second region {key}"
+    ]
+    return c
+
+
+def test_a_change_in_odds_takes_more_from_a_weak_control():
+    for odds in (0.5, 0.1):
+        strong, weak = simulation.weakened(0.99, odds), simulation.weakened(0.6, odds)
+        assert 0 < weak < strong < 0.99
+        assert 0.99 - strong < 0.6 - weak
+    assert simulation.weakened(0.7, 1.0) == pytest.approx(0.7)
+    assert simulation.weakened(0.0, 0.3) == 0.0 and simulation.weakened(1.0, 0.3) == 1.0
+
+
+def test_controls_a_condition_weakens_fail_together():
+    from aletheia import inference
+    from aletheia.model import Control, Range, Settings
+    from aletheia.service import Service
+
+    settings = Settings(trials=20_000)
+    band = (np.arange(settings.trials) % 4 == 0).astype(int)  # a bad band in a quarter
+    odds = np.array([1.0, 0.05])[band]
+
+    def ctl(cid):
+        r = Range(low=0.5, high=0.6)
+        w = Range(low=0.9, high=0.95)
+        return Control(
+            id=cid,
+            risk_id="r",
+            name=cid,
+            factor="frequency",
+            reduction_range=r,
+            reduction=inference.fit_beta(r),
+            reliability_range=w,
+            reliability=Service._reliability_prior(w),
+            created_by="t",
+            created_at="2026-01-01T00:00:00+00:00",
+        )
+
+    fails = {}
+    for linked in (False, True):
+        a = simulation._control_multiplier(ctl("a"), settings, odds=odds if linked else None)
+        b = simulation._control_multiplier(ctl("b"), settings, odds=odds if linked else None)
+        fails[linked] = (a == 1.0, b == 1.0)
+    alone = np.corrcoef(*fails[False])[0, 1]
+    shared = np.corrcoef(*fails[True])[0, 1]
+    assert abs(alone) < 0.05 and shared > 0.15
+    # And only in the bad band.
+    a, _ = fails[True]
+    assert a[band == 1].mean() > 5 * a[band == 0].mean()
+
+
+def test_a_condition_weakens_the_controls_linked_to_it(company):
+    s = company.service
+    condition(company, control_odds={"stretched": 0.5, "critical": 0.1})
+    indicator(company)
+    with pytest.raises(AletheiaError) as e:
+        condition(company, key="bad", control_odds={"normal": 0.5})
+    assert "after the first" in e.value.message
+    with pytest.raises(AletheiaError) as e:
+        condition(company, key="bad2", control_odds={"critical": 0})
+    assert "positive" in e.value.message
+    for bad, word in (
+        ([{"condition_id": "cond_none"}], "unknown condition"),
+        ([{"condition_id": "cond_staffing", "odds": {"normal": 0.5}}], "after the first"),
+        ([{"condition_id": "cond_staffing"}] * 2, "linked twice"),
+    ):
+        with pytest.raises(AletheiaError) as e:
+            s.record_control(
+                agent("pat"),
+                company.risks["outage"],
+                "x",
+                f"bad:{word}",
+                control=SECOND_REGION | {"conditions": bad},
+            )
+        assert e.value.code == "invalid_input" and word in e.value.message, e.value.message
+
+    read(company, 2)  # measured, in the usual band
+    before = outage_eal(company)
+    c = weakened_control(company, [{"condition_id": "cond_staffing"}])
+    usual = outage_eal(company)
+    assert usual < before
+    (row,) = c["conditions"]
+    assert row["band_now"] == "normal" and row["odds_by_band"] == {
+        "stretched": 0.5,
+        "critical": 0.1,
+    }
+    assert "reliability_in_measured_bands" not in c
+
+    company.store.clock.now += timedelta(days=1)
+    read(company, 30)  # critical
+    critical = outage_eal(company)
+    assert usual < critical <= before
+    (c,) = s.get_risk(agent("pat"), company.risks["outage"])["controls"]
+    assert c["reliability_in_measured_bands"] == pytest.approx(
+        simulation.weakened(c["reliability"]["now"], 0.1), abs=0.002
+    )
+    assert c["conditions"][0]["band_now"] == "critical"
+
+    view = s.get_condition(agent("pat"), "cond_staffing")
+    assert view["control_odds"] == {"stretched": 0.5, "critical": 0.1}
+    (weak,) = view["controls_it_weakens"]
+    assert weak["control_id"] == c["control_id"] and weak["own_figures_for"] == []
+    # The red line now counts the weakened control too.
+    rows = {r["band"]: int(r["eal"]) for r in view["if_in_band"]}
+    assert rows["normal"] < rows["stretched"] < rows["critical"]
+    assert s.verify()["consistent"]
+
+
+def test_a_control_may_give_its_own_figure(company):
+    s = company.service
+    condition(company, control_odds={"stretched": 0.5, "critical": 0.1})
+    indicator(company)
+    read(company, 30)
+    shared = weakened_control(company, [{"condition_id": "cond_staffing"}], key="a")
+    own = weakened_control(
+        company,
+        [{"condition_id": "cond_staffing", "odds": {"critical": 0.9}}],
+        key="b",
+        risk="supplier",
+    )
+    assert own["conditions"][0]["odds_by_band"] == {"stretched": 0.5, "critical": 0.9}
+    assert own["conditions"][0]["own_figures_for"] == ["critical"]
+    assert (
+        own["reliability"]["now"] - own["reliability_in_measured_bands"]
+        < shared["reliability"]["now"] - shared["reliability_in_measured_bands"]
+    )
+    # Revising the condition's bands keeps the figures for bands still there.
+    s.set_indicator(person("rita"), VACANCY | {"thresholds": [10, 25]}, "same", "same")
+    s.set_condition(
+        person("rita"),
+        {"id": "cond_staffing", "description": "now with a description"},
+        "described",
+        "described",
+    )
+    assert s.get_condition(agent("pat"), "cond_staffing")["control_odds"] == {
+        "stretched": 0.5,
+        "critical": 0.1,
+    }
+    assert s.verify()["consistent"]
+
+
+def test_tests_in_a_bad_band_say_less_about_the_usual_band(company):
+    s = company.service
+    condition(company, control_odds={"stretched": 0.5, "critical": 0.25})
+    indicator(company)
+    read(company, 30)  # critical
+    c = weakened_control(company, [{"condition_id": "cond_staffing"}])
+    out = s.record_control(
+        agent("pat"),
+        company.risks["outage"],
+        "quarterly failover test",
+        "t1",
+        control_id=c["control_id"],
+        tests={"tests": 4, "failures": 2},
+    )
+    after = out["control"]
+    # Two failures at a quarter of the usual odds count as half a failure.
+    entry = [e for e in company.store.entries() if e.type == "control_tested"][-1]
+    (ev,) = entry.payload["evidence"]
+    assert ev["scale"] == pytest.approx(0.25)
+    assert ev["in_bands"] == {"cond_staffing": "critical"}
+    assert after["reliability"]["failures_recorded"] == 2
+
+    # The same tests in the usual band would have lowered it further.
+    company.store.clock.now += timedelta(days=1)
+    read(company, 2)
+    out = s.record_control(
+        agent("pat"),
+        company.risks["outage"],
+        "the same again, staffed",
+        "t2",
+        control_id=c["control_id"],
+        tests={"tests": 4, "failures": 2},
+    )
+    drop_bad = c["reliability"]["now"] - after["reliability"]["now"]
+    drop_usual = after["reliability"]["now"] - out["control"]["reliability"]["now"]
+    assert 0 < drop_bad < drop_usual
+    assert s.verify()["consistent"]
+
+
+# --- decisions that set conditions ---------------------------------------------
+
+
+def migrate(company, months=18, band="critical", key="mig", condition_id="cond_staffing"):
+    return company.service.propose_decision(
+        agent("pat"),
+        company.platform,
+        "Move the platform to the new data centre",
+        [
+            {
+                "type": "set_condition",
+                "condition_id": condition_id,
+                "band": band,
+                "months": months,
+            }
+        ],
+        "the old lease ends",
+        key,
+    )
+
+
+def test_a_decision_holds_a_condition_in_a_band(company):
+    from aletheia import exposure as exp
+
+    s = company.service
+    condition(company, control_odds={"stretched": 0.5, "critical": 0.1})
+    link(company)
+    drawn = outage_eal(company)
+
+    for bad, word in (
+        ({"band": "normal"}, "after the first"),
+        ({"months": 0}, "1 to 120"),
+        ({"band": "critical", "months": 6, "condition_id": "cond_none"}, "condition"),
+    ):
+        args = {"months": 18, "band": "critical"} | bad
+        with pytest.raises(AletheiaError) as e:
+            migrate(company, key=f"bad:{word}", **args)
+        assert word in e.value.message, e.value.message
+    s.set_condition(
+        person("rita"),
+        STAFFING | {"id": "cond_data", "scope_id": company.data},
+        "data staffing",
+        "data",
+    )
+    with pytest.raises(AletheiaError) as e:
+        migrate(company, key="elsewhere", condition_id="cond_data")
+    assert "its own scope" in e.value.message
+
+    out = migrate(company)
+    (row,) = [r for r in out["effect"] if r["scope_id"] == company.platform]
+    assert int(row["eal"]["after"]) > int(row["eal"]["before"]) == drawn
+    taken = s.decide_decision(agent("pat"), out["decision_id"], "take", "go", "take")
+    assert taken["conditions_set"][0]["band"] == "critical"
+    held = outage_eal(company)
+    assert held == int(row["eal"]["after"])
+
+    view = s.get_condition(agent("pat"), "cond_staffing")
+    (setting,) = view["held_by_decisions"]
+    assert setting["decision_id"] == out["decision_id"] and setting["now"] is True
+    assert view["measured"] is False
+    (r,) = s.get_risk(agent("pat"), company.risks["outage"])["conditions"]
+    assert r["held_by_decisions"][0]["band"] == "critical"
+
+    # Held in year one and two of the horizon, not in year three.
+    state = company.store.read()
+    c = state.conditions["cond_staffing"]
+    assert [exp.year_floor(state, c, y) for y in (1, 2, 3)] == [2, 2, None]
+    # Once it has run its course, the condition is drawn again.
+    later = state.model_copy(update={"as_of": state.as_of + timedelta(days=600)})
+    assert exp.year_floor(later, c) is None
+
+    # A reading in a better band does not undo the decision: it is a floor.
+    indicator(company)
+    read(company, 2)
+    assert outage_eal(company) == held
+    # And what is observed now is scaled for the band it holds.
+    assert (
+        exp.band_multiplier(
+            company.store.read(), company.store.read().risks[company.risks["outage"]]
+        )
+        == 3
+    )
+    assert s.verify()["consistent"]
+
+
+# --- losses record conditions, and links are learned and scored -----------------
+
+
+def loss(company, on, key, risk="outage"):
+    return company.service.report_loss_event(
+        person("pat"),
+        "loss",
+        on.date().isoformat(),
+        "it went down",
+        "postmortem",
+        key,
+        risk_id=company.risks[risk],
+        cost=50_000,
+    )
+
+
+def spend(company, days, value):
+    """Let time pass, then read the indicator."""
+    company.store.clock.now += timedelta(days=days)
+    read(company, value)
+
+
+def test_a_loss_records_the_band_its_conditions_were_in(company):
+    s = company.service
+    condition(company)
+    indicator(company)
+    link(company)
+    before = company.store.clock.now
+    spend(company, 1, 30)  # critical from here
+    spend(company, 40, 2)  # back to normal
+    critical_day = company.store.clock.now - timedelta(days=20)
+    loss(company, critical_day, "l1")
+    loss(company, company.store.clock.now, "l2")
+    loss(company, before - timedelta(days=30), "l3")  # before any reading
+    rows = {
+        r["occurred_at"][:10]: r["in_bands"] for r in s.list_losses(agent("pat"))["loss_events"]
+    }
+    assert rows[critical_day.date().isoformat()] == {"cond_staffing": "critical"}
+    assert rows[company.store.clock.now.date().isoformat()] == {"cond_staffing": "normal"}
+    assert rows[(before - timedelta(days=30)).date().isoformat()] == {}
+    assert s.verify()["consistent"]
+
+
+def test_links_learn_from_losses_in_each_band(company):
+    s = company.service
+    condition(company)
+    indicator(company)
+    link(company, {"stretched": 1.5, "critical": 2})
+    spend(company, 0, 2)  # normal for half a year
+    spend(company, 182, 30)  # then critical for half a year
+    for k in range(8):
+        spend(company, 20, 30)  # still critical
+        loss(company, company.store.clock.now - timedelta(days=10), f"c{k}")
+    company.store.clock.now += timedelta(days=30)
+    out = s.calibrate()
+    assert out["links_flagged"] == []
+    view = s.get_condition(agent("pat"), "cond_staffing")
+    learned = view["learning"]["risks"]
+    assert learned["by_band"]["critical"]["events"] == 8
+    assert learned["by_band"]["normal"]["events"] == 0
+    assert learned["by_band"]["critical"]["correction"] > 1
+    assert learned["log_gain"] > 0 and learned["counted_for"] == 1
+    (row,) = view["risks_depending_on_it"]
+    # Worse in the critical band than was said, and so in use.
+    assert row["multipliers"]["critical"] == 2 and row["in_use"]["critical"] > 2
+    (r,) = s.get_risk(agent("pat"), company.risks["outage"])["conditions"]
+    assert r["in_use"] == row["in_use"]
+    assert s.verify()["consistent"]
+
+
+def test_a_link_that_predicts_badly_counts_for_less_and_is_flagged(company):
+    s = company.service
+    condition(company)
+    indicator(company)
+    link(company, {"stretched": 3, "critical": 6})
+    spend(company, 0, 30)  # critical for half a year, and nothing happens
+    spend(company, 182, 2)  # then normal, and everything does
+    for k in range(10):
+        spend(company, 15, 2)  # still normal
+        loss(company, company.store.clock.now - timedelta(days=5), f"n{k}")
+    company.store.clock.now += timedelta(days=40)
+    out = s.calibrate()
+    assert out["links_flagged"] == ["cond_staffing"]
+    learned = s.get_condition(agent("pat"), "cond_staffing")["learning"]["risks"]
+    assert learned["log_gain"] < 0 and learned["counted_for"] == pytest.approx(0.25)
+    (row,) = s.get_condition(agent("pat"), "cond_staffing")["risks_depending_on_it"]
+    assert row["in_use"]["critical"] < 2
+    (item,) = [
+        a
+        for a in s.list_my_actions(person("rita"))["actions"]
+        if a["type"] == "review_condition_links"
+    ]
+    assert item["condition_id"] == "cond_staffing" and item["sides"] == ["risks"]
+    assert not [
+        a
+        for a in s.list_my_actions(agent("pat"))["actions"]
+        if a["type"] == "review_condition_links"
+    ]
+    assert s.verify()["consistent"]
+
+
+def test_control_links_learn_from_tests_in_each_band(company):
+    s = company.service
+    condition(company, control_odds={"stretched": 0.5, "critical": 0.1})
+    indicator(company)
+    read(company, 30)  # critical
+    c = weakened_control(company, [{"condition_id": "cond_staffing"}])
+    # A tenth of the odds, and yet it passes every test.
+    for k in range(6):
+        s.record_control(
+            agent("pat"),
+            company.risks["outage"],
+            "drill",
+            f"drill{k}",
+            control_id=c["control_id"],
+            tests={"tests": 5, "failures": 0},
+        )
+    s.calibrate()
+    learning = s.get_condition(agent("pat"), "cond_staffing")["learning"]["controls"]
+    assert learning["by_band"]["critical"]["tests"] == 30
+    assert learning["by_band"]["critical"]["failures"] == 0
+    assert learning["log_gain"] < 0 and learning["flagged"]
+    (weak,) = s.get_condition(agent("pat"), "cond_staffing")["controls_it_weakens"]
+    assert weak["odds_by_band"]["critical"] > 0.1
+    assert s.verify()["consistent"]
+
+
+# --- a feed followed by cursor ---------------------------------------------------
+
+
+def test_readings_are_followed_from_a_feed_by_cursor(company, monkeypatch, capsys):
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import parse_qs, urlparse
+
+    condition(company)
+    indicator(company)
+
+    def line(cursor, value, at, op="upsert", indicator="Ops vacancy rate"):
+        return {
+            "feed": "readings",
+            "v": 1,
+            "cursor": cursor,
+            "op": op,
+            "recorded_at": at,
+            "effective_at": at,
+            "key": {"indicator": indicator},
+            "record": {"indicator": indicator, "value": value, "at": at, "unit": "%", "ref": at},
+        }
+
+    changes = [
+        line("12", 30, "2026-11-30T00:00:00Z"),
+        line("13", None, "2026-11-30T00:00:00Z", indicator="Overtime hours"),
+        line("14", 5, "2026-11-30T00:00:00Z", op="retire", indicator="Old metric"),
+    ]
+    seen = []
+
+    class Feed(BaseHTTPRequestHandler):
+        def do_GET(self):
+            url = urlparse(self.path)
+            seen.append((url.path, parse_qs(url.query), self.headers.get("Authorization")))
+            if url.path == "/feeds/v1/readings/snapshot":
+                rows = [
+                    line("10", 12, "2026-10-31T00:00:00Z"),
+                    {"feed": "readings", "v": 1, "trailer": True, "cursor": "11", "count": 1},
+                ]
+            elif url.path == "/feeds/v1/readings/changes":
+                after = int(parse_qs(url.query)["after"][0])
+                rows = [x for x in changes if int(x["cursor"]) > after]
+            else:
+                self.send_error(404)
+                return
+            body = "\n".join(json.dumps(r) for r in rows).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Feed)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+    monkeypatch.setattr(cli, "_service", lambda: (company.service, company.store))
+    monkeypatch.setenv("ALETHEIA_FEED_TOKEN", "reader-token")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    args = ["ingest", "feed", "--url", url, "--feed", "readings", "--source", "hr"]
+    try:
+        cli.main(args)
+        first = json.loads(capsys.readouterr().out)
+        assert first["read"] == "snapshot" and first["recorded"] == 1 and first["cursor"] == "11"
+        (c,) = company.service.list_conditions(agent("pat"))["conditions"]
+        assert c["band"] == "stretched"
+
+        cli.main(args)
+        second = json.loads(capsys.readouterr().out)
+        assert second["read"] == "changes" and second["recorded"] == 1
+        assert second["cursor"] == "14"
+        (c,) = company.service.list_conditions(agent("pat"))["conditions"]
+        assert c["band"] == "critical"
+
+        cli.main(args)  # nothing new
+        third = json.loads(capsys.readouterr().out)
+        assert third["received"] == 0 and third["cursor"] == "14"
+    finally:
+        server.shutdown()
+    assert [(p, q.get("after"), auth) for p, q, auth in seen] == [
+        ("/feeds/v1/readings/snapshot", None, "Bearer reader-token"),
+        ("/feeds/v1/readings/changes", ["11"], "Bearer reader-token"),
+        ("/feeds/v1/readings/changes", ["14"], "Bearer reader-token"),
+    ]
+    assert company.service.feed_cursor("hr") == "14"
+    assert company.service.verify()["consistent"]
+
+
+def test_a_snapshot_needs_a_cursor_to_follow():
+    lines = [json.dumps({"feed": "readings", "v": 1, "record": {"indicator": "a", "at": "x"}})]
+    with pytest.raises(AletheiaError, match="needs indicator, value and at"):
+        connectors.parse_readings(lines)
+    readings, cursor = connectors.parse_readings(
+        [json.dumps({"schema_version": 1, "indicator": "a", "value": 2, "at": "2026-11-30"})]
+    )
+    assert readings == [{"indicator": "a", "value": 2, "at": "2026-11-30"}] and cursor is None

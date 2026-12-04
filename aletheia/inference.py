@@ -313,25 +313,32 @@ def apply_evidence(beliefs: Beliefs, ev: Evidence) -> Beliefs:
 
 
 def control_reliability(control: Control) -> BetaBelief:
-    """How reliably a control works: its prior updated by each test."""
+    """How reliably a control works in the usual band of the conditions
+    linked to it: its prior updated by each test. A failure in a band that
+    multiplies the odds it works by `scale` counts as `scale` of a failure:
+    the passes and scaled failures then give the usual band's odds."""
     a, b = control.reliability.a, control.reliability.b
     for ev in control.evidence:
         passed = ev.observations["tests"] - ev.observations["failures"]
-        a, b = a + ev.weight * passed, b + ev.weight * ev.observations["failures"]
+        a, b = a + ev.weight * passed, b + ev.weight * ev.scale * ev.observations["failures"]
     return BetaBelief(a=a, b=b)
 
 
-def control_effect(control: Control) -> float:
+def control_effect(control: Control, odds: float = 1.0) -> float:
     """The share of its factor a control is expected to remove: its expected
-    reduction when working, times the probability it works."""
+    reduction when working, times the probability it works, with the odds it
+    works multiplied by `odds` for the bands its conditions are in."""
     r, w = control.reduction, control_reliability(control)
-    return (r.a / (r.a + r.b)) * (w.a / (w.a + w.b)) * control.covers
+    works = w.a / (w.a + w.b)
+    if odds != 1.0:
+        works = works * odds / (1 - works + works * odds)
+    return (r.a / (r.a + r.b)) * works * control.covers
 
 
-def control_multiplier(control: Control) -> float:
+def control_multiplier(control: Control, odds: float = 1.0) -> float:
     """What a control is expected to multiply its factor by. For a control
     that was already in the estimate this is measured against its baseline."""
-    m = 1 - control_effect(control)
+    m = 1 - control_effect(control, odds)
     return m / (1 - control.baseline) if control.included_in_estimate else m
 
 

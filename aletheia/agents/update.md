@@ -90,6 +90,11 @@ about it, or what kind of risk it is:
   condition's band changed; that would count it twice. If a signal shows a
   risk depends on a condition it does not list, propose the link with
   `propose_risk_change`, with what each band multiplies its frequency by.
+  Controls can depend on a condition too: an understaffed team runs its
+  controls less reliably. Do not record failed tests or lower a control's
+  reliability because its condition's band is worse; the link already does
+  that. If a control depends on a condition it does not list, propose the
+  link with `record_control` (`conditions`).
 - A control that protects only what comes after it, such as encrypting new
   data, does nothing for what already exists: mark it `from_now_on`, with
   `in_place_since` if it has been running a while. If a control would make

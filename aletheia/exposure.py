@@ -126,10 +126,43 @@ def condition_links(state: RegisterState, risk) -> list:
     ]
 
 
-def condition_key(state: RegisterState, risk) -> list:
+def year_floor(state: RegisterState, condition, year: int = 1) -> int | None:
+    """The band decisions taken hold a condition in at least, at some time in
+    the given simulated year."""
+    if state.as_of is None or not condition.decided:
+        return None
+    start = state.as_of + (year - 1) * YEAR
+    return condition.floor(start, start + YEAR)
+
+
+def simulate_bands(state: RegisterState, year: int = 1, was: dict | None = None) -> dict:
+    """The band every condition is in, in each trial, in one simulated year."""
+    return {
+        cid: simulation.simulate_condition(
+            c, state.settings, year, (was or {}).get(cid), year_floor(state, c, year)
+        )
+        for cid, c in sorted(state.conditions.items())
+    }
+
+
+def risk_band_multipliers(link, condition, risk_id: str) -> list[float]:
+    """What each of a condition's bands multiplies a linked risk's frequency
+    by: 1 in the first band, then what its link has learned where it has, and
+    what was stated otherwise."""
+    learned = condition.learned.risk_multipliers.get(risk_id) if condition.learned else None
+    return [1.0] + [
+        (learned or {}).get(b, link.multipliers.get(b, 1.0)) for b in condition.bands[1:]
+    ]
+
+
+def condition_key(state: RegisterState, risk, year: int = 1) -> list:
     """What a risk's conditions contribute to its cache key."""
     return [
-        [sorted(link.multipliers.items()), simulation.condition_signature(c)]
+        [
+            risk_band_multipliers(link, c, risk.id),
+            simulation.condition_signature(c),
+            year_floor(state, c, year),
+        ]
         for link, c in condition_links(state, risk)
     ]
 
@@ -142,9 +175,81 @@ def condition_factor(state: RegisterState, risk, bands_on) -> np.ndarray | None:
         return None
     factor = np.ones(state.settings.trials)
     for link, c in links:
-        table = np.array([1.0] + [link.multipliers.get(b, 1.0) for b in c.bands[1:]])
+        table = np.array(risk_band_multipliers(link, c, risk.id))
         factor = factor * table[bands_on(c.id)]
     return factor
+
+
+def control_condition_links(state: RegisterState, control) -> list:
+    """A control's links to conditions that exist, with each condition."""
+    return [
+        (link, state.conditions[link.condition_id])
+        for link in control.conditions
+        if link.condition_id in state.conditions
+    ]
+
+
+def control_band_odds(link, condition, control_id: str | None = None) -> list[float]:
+    """What each of a condition's bands multiplies the odds a linked control
+    works by: 1 in the first band, then what the link has learned where it
+    has, and otherwise the control's own figure where it gives one and the
+    condition's shared one where it does not."""
+    learned = (
+        condition.learned.control_odds.get(control_id) if condition.learned and control_id else None
+    )
+    return [1.0] + [
+        (learned or {}).get(b, link.odds.get(b, condition.control_odds.get(b, 1.0)))
+        for b in condition.bands[1:]
+    ]
+
+
+def control_odds(state: RegisterState, controls, bands_on) -> dict[str, np.ndarray] | None:
+    """For each control linked to conditions, what they multiply the odds it
+    works by in each trial, given `bands_on(condition_id)`; None if none is."""
+    out: dict[str, np.ndarray] = {}
+    for control in controls:
+        for link, c in control_condition_links(state, control):
+            table = np.array(control_band_odds(link, c, control.id))
+            if np.all(table == 1.0):
+                continue
+            out[control.id] = out.get(control.id, 1.0) * table[bands_on(c.id)]
+    return out or None
+
+
+def controls_condition_key(state: RegisterState, controls, year: int = 1) -> list:
+    """What conditions acting on a risk's controls contribute to its cache key."""
+    return [
+        [
+            control.id,
+            control_band_odds(link, c, control.id),
+            simulation.condition_signature(c),
+            year_floor(state, c, year),
+        ]
+        for control in controls
+        for link, c in control_condition_links(state, control)
+    ]
+
+
+def odds_now(state: RegisterState, control) -> float:
+    """What the bands a control's conditions are in now multiply the odds it
+    works by: measured, or held there by a decision. A condition in neither
+    counts for nothing."""
+    odds = 1.0
+    for link, c in control_condition_links(state, control):
+        band = c.band_at(state.as_of)
+        if band:
+            odds *= control_band_odds(link, c, control.id)[band]
+    return odds
+
+
+def bands_now(state: RegisterState, control) -> dict[str, str]:
+    """The band each of a control's conditions is known to be in now."""
+    out = {}
+    for _, c in control_condition_links(state, control):
+        band = c.band_at(state.as_of)
+        if band is not None:
+            out[c.id] = c.bands[band]
+    return out
 
 
 def band_multiplier(state: RegisterState, risk) -> float:
@@ -153,8 +258,9 @@ def band_multiplier(state: RegisterState, risk) -> float:
     that is not measured counts for nothing here."""
     factor = 1.0
     for link, c in condition_links(state, risk):
-        if c.state:
-            factor *= link.multipliers.get(c.bands[c.state], 1.0)
+        band = c.band_at(state.as_of)
+        if band:
+            factor *= risk_band_multipliers(link, c, risk.id)[band]
     return factor
 
 
@@ -171,8 +277,9 @@ class Trials:
 
     def condition(self, condition_id: str) -> np.ndarray:
         if condition_id not in self._conditions:
+            c = self.state.conditions[condition_id]
             self._conditions[condition_id] = simulation.simulate_condition(
-                self.state.conditions[condition_id], self.state.settings
+                c, self.state.settings, floor=year_floor(self.state, c)
             )
         return self._conditions[condition_id]
 
@@ -206,7 +313,7 @@ class Trials:
             controls,
             pushed,
             once,
-            condition_key(self.state, risk),
+            condition_key(self.state, risk) + controls_condition_key(self.state, controls),
         )
         trials = self._cache.get_trials(key) if self._cache else None
         if trials is None:
@@ -220,6 +327,7 @@ class Trials:
                 rate_factor=pushed,
                 once=once,
                 condition_factor=condition_factor(self.state, risk, self.condition),
+                control_odds=control_odds(self.state, controls, self.condition),
             )
             if self._cache:
                 self._cache.put_trials(key, trials)
@@ -489,7 +597,7 @@ def scope_horizon(
             in_place,
             pushed,
             once,
-            condition_key(state, risk),
+            condition_key(state, risk, year) + controls_condition_key(state, in_place, year),
         )
         if year > 1:
             later = [simulation.horizon_signature(state.drivers, x.driver_id) for x in links]
@@ -507,16 +615,14 @@ def scope_horizon(
                 pushed,
                 once,
                 condition_factor(state, risk, lambda cid: bands[cid]),
+                control_odds(state, in_place, lambda cid: bands[cid]),
             )
             if cache:
                 cache.put_trials(key, trials)
         return trials
 
     for year in range(1, max(years) + 1):
-        bands = {
-            cid: simulation.simulate_condition(c, settings, year, bands.get(cid))
-            for cid, c in sorted(state.conditions.items())
-        }
+        bands = simulate_bands(state, year, bands)
         now: dict[str, np.ndarray] = {}
         for driver_id in needed:
             driver = state.drivers[driver_id]
@@ -532,17 +638,19 @@ def scope_horizon(
         for r in harms:
             if year < starts[r.id]:
                 continue
+            on_it = controls(r.id, year)
             events, _ = simulation.simulate_events(
                 r.id,
                 beliefs[r.id],
                 r.spec.drivers,
                 {link.driver_id: present[link.driver_id] for link in r.spec.drivers},
                 settings,
-                controls(r.id, year),
+                on_it,
                 year,
                 spillover(state, r.id, lambda rid, year=year: controls(rid, year)),
                 r.spec.irreversible,
                 condition_factor(state, r, lambda cid, bands=bands: bands[cid]),
+                control_odds(state, on_it, lambda cid, bands=bands: bands[cid]),
             )
             if r.spec.irreversible:
                 events = np.where(happened[r.id], 0, events)

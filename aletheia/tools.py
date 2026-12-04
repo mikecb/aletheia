@@ -557,6 +557,10 @@ def build_server(
         nothing at first and more as older exposure ages out), also_affects?
         ([{risk_id, frequency_multiplier}]: other risks it makes more or less
         frequent while in place, for a defence that worsens something else),
+        conditions? ([{condition_id, odds?}]: conditions inside the company
+        that make it work less reliably; in each band after the first the
+        odds it works in a year are multiplied by the condition's shared
+        figure, or by `odds[band]` where its owner knows better),
         in_place_since?
         (a past date, if it has been in place a while), description?}. With
         `control_id` it changes that control. A new, changed or removed control goes to the
@@ -682,8 +686,14 @@ def build_server(
         every scope above it, the effect on each budget, and warnings where a
         budget would be strained. `changes` are what it does to the scope's own
         risks: {type: "add_risk", risk: {...}} (as in propose_risk),
-        {type: "retire_risk", risk_id}, or {type: "change_estimate", risk_id,
-        frequency?|vulnerability?|magnitude?: range}. `expected_gain` is what it
+        {type: "retire_risk", risk_id}, {type: "change_estimate", risk_id,
+        frequency?|vulnerability?|magnitude?: range}, {type: "add_control",
+        risk_id, control}, {type: "remove_control", control_id}, or
+        {type: "set_condition", condition_id, band, months, starts_on?}: the
+        decision holds a condition inside the company (of its scope or below)
+        in at least that band for that many months, from starts_on or from
+        when it is taken, as a migration holds change in flight. Every risk
+        and control linked to the condition feels it. `expected_gain` is what it
         should bring in over the next 12 months, as a calibrated range; it is
         shown beside the risk, never netted against it. The scope's owner
         then takes or declines it.
@@ -923,7 +933,10 @@ def build_server(
         probability: try a judgement here first, and check that it moves
         about as far as you believe it should.
         {type: "move_risk", risk_id, to};
-        {type: "move_budget", from, to, eal?, tail?}."""
+        {type: "move_budget", from, to, eal?, tail?};
+        {type: "add_control", risk_id, control}; {type: "remove_control", control_id};
+        {type: "set_condition", condition_id, band, months, starts_on?}: a
+        condition inside the company held in at least that band for a time."""
         return call(service.what_if, scope_id, changes)
 
     if is_job:

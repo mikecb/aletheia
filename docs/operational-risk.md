@@ -78,6 +78,7 @@ and red make three bands):
 uv run aletheia set-condition --as rita --id cond_ops_staffing \
     --name "Operations staffing against plan" --scope scope_operations \
     --bands normal,stretched,critical --chances 0.7,0.2,0.1 --stays 0.6 \
+    --control-odds stretched=0.6,critical=0.25 \
     --rationale "Two years of staffing reports"
 uv run aletheia set-indicator --as rita --id ind_ops_vacancy \
     --name "Operations vacancy rate" --condition cond_ops_staffing \
@@ -93,6 +94,31 @@ publisher are read in the family's feed shape, one JSON object per line,
 ```sh
 uv run aletheia ingest readings readings.jsonl --source hr-system
 ```
+
+`--control-odds` is what each band after the first multiplies the odds by
+that a control linked to the condition works in a year: here a quarter of
+its usual odds when staffing is critical. A control's owner links it with
+`conditions` on `record_control`, and may give it its own figure for a band,
+as for an automated control that staffing barely touches. The controls a
+condition weakens are drawn in the same band in each simulated year, so they
+fail together. Tests run while the condition is measured in a worse band
+count their failures at that band's figure.
+
+To follow a publisher's feed of readings rather than a file, give its base
+URL and the feed's name. The first run reads the snapshot; each later run
+reads the changes after the last cursor read, which is kept in the ledger:
+
+```sh
+ALETHEIA_FEED_TOKEN=... uv run aletheia ingest feed \
+    --url https://horae.example.internal --feed readings --source horae
+```
+
+A line may be the convention's envelope, whose `record` is
+`{indicator, value, at, unit?, ref?}`, or the flat line above. A decision
+that changes a condition, such as a migration, holds it in a band with a
+`set_condition` change. Each `aletheia calibrate` learns the links from the
+losses and test results recorded in each band, and flags to the risk
+function a condition whose links have predicted no better than none.
 
 ### Audit and control-test findings
 

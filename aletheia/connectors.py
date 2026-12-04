@@ -15,6 +15,7 @@ import hashlib
 import io
 import json
 import re
+import urllib.parse
 import urllib.request
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -518,35 +519,90 @@ READINGS_SCHEMA = 1
 
 
 def read_readings(path: str) -> list[dict]:
-    """Indicator readings in the family's feed shape, one JSON object per
-    line: {schema_version, indicator, value, at, unit?, ref?}. A line that
-    states only a cursor is the snapshot's position and is skipped, as is a
-    reading whose value the publisher says it does not have (null)."""
-    out = []
-    for number, line in enumerate(Path(path).read_text().splitlines(), 1):
+    """Indicator readings from a file in the family's feed shape (see
+    `parse_readings`): a file stands in for a feed, and one reader serves
+    both."""
+    readings, _ = parse_readings(Path(path).read_text().splitlines(), path)
+    return readings
+
+
+def parse_readings(lines, where: str = "feed") -> tuple[list[dict], str | None]:
+    """Indicator readings from JSON Lines in the family's feed shape, and the
+    last cursor the lines state. A line is either the convention's envelope,
+    {feed, v, cursor, op, key, record}, whose record is {indicator, value, at,
+    unit?, ref?}, or that record flat with a `schema_version`. A snapshot's
+    trailer, or a line that states only a cursor, gives the position and is
+    not a reading. A reading whose value the publisher does not have (null)
+    is skipped, and so is an indicator the publisher has retired."""
+    out, cursor = [], None
+    for number, line in enumerate(lines, 1):
         if not line.strip():
             continue
         try:
             item = json.loads(line)
         except json.JSONDecodeError as e:
-            raise AletheiaError("invalid_input", f"{path} line {number}: {e.msg}") from None
+            raise AletheiaError("invalid_input", f"{where} line {number}: {e.msg}") from None
         if not isinstance(item, dict):
-            raise AletheiaError("invalid_input", f"{path} line {number}: not an object")
-        if set(item) <= {"cursor", "schema_version"}:
+            raise AletheiaError("invalid_input", f"{where} line {number}: not an object")
+        if item.get("cursor") is not None:
+            cursor = str(item["cursor"])
+        if item.get("trailer") or set(item) <= {"cursor", "schema_version", "v"}:
             continue
-        if item.get("schema_version") != READINGS_SCHEMA:
+        version = item.get("v", item.get("schema_version"))
+        if version != READINGS_SCHEMA:
             raise AletheiaError(
                 "invalid_input",
-                f"{path} line {number}: schema_version {READINGS_SCHEMA} is the one read",
+                f"{where} line {number}: schema_version {READINGS_SCHEMA} is the one read",
             )
+        if "record" in item:
+            if item.get("op") == "retire":
+                continue
+            record = item["record"] if isinstance(item["record"], dict) else {}
+            key = item.get("key") if isinstance(item.get("key"), dict) else {}
+            item = {
+                "indicator": record.get("indicator") or key.get("indicator"),
+                "value": record.get("value"),
+                "at": record.get("at") or item.get("effective_at"),
+                "ref": record.get("ref"),
+            }
+            if "value" not in record:
+                item.pop("value")
         if not item.get("indicator") or not item.get("at") or "value" not in item:
             raise AletheiaError(
-                "invalid_input", f"{path} line {number}: needs indicator, value and at"
+                "invalid_input", f"{where} line {number}: needs indicator, value and at"
             )
         if item["value"] is None:
             continue
-        out.append({k: item[k] for k in ("indicator", "value", "at", "ref") if k in item})
-    return out
+        out.append(
+            {k: item[k] for k in ("indicator", "value", "at", "ref") if item.get(k) is not None}
+        )
+    return out, cursor
+
+
+def fetch_feed(
+    base_url: str, feed: str, after: str | None = None, token: str | None = None, timeout=30
+) -> list[str]:
+    """A feed's lines from its publisher: the snapshot when there is no cursor
+    yet, and otherwise every change after the cursor (GET
+    /feeds/v1/{feed}/snapshot and /feeds/v1/{feed}/changes?after=CURSOR, as
+    the family's publishers serve them). The reader presents a bearer token
+    where it has one."""
+    base = base_url.rstrip("/") + f"/feeds/v1/{urllib.parse.quote(feed, safe='')}"
+    url = (
+        f"{base}/snapshot"
+        if after is None
+        else f"{base}/changes?" + urllib.parse.urlencode({"after": after})
+    )
+    headers = {"User-Agent": "aletheia-connector", "Accept": "application/x-ndjson"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    try:
+        with urllib.request.urlopen(
+            urllib.request.Request(url, headers=headers), timeout=timeout
+        ) as response:
+            return response.read().decode("utf-8").splitlines()
+    except OSError as e:
+        raise AletheiaError("invalid_input", f"could not read the feed {feed}: {e}") from None
 
 
 SEVERITY = ("low", "medium", "high", "critical")

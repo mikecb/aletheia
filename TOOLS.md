@@ -192,12 +192,27 @@ indicators are set by the risk function in person (`aletheia set-condition`,
 `aletheia set-indicator`); readings arrive through `aletheia ingest kris` or
 `aletheia ingest readings`. A risk links to a condition through its
 `conditions` field (`propose_risk`, `propose_risk_change`): what each band
-after the first multiplies its frequency by.
+after the first multiplies its frequency by. A control links to a condition
+through its `conditions` field (`record_control`): in each band after the
+first, the odds it works in a year are multiplied by the condition's shared
+figure (`control_odds`, set with `--control-odds`), or by the control's own
+where its owner gives one. Tests recorded while a linked condition is
+measured in a worse band count their failures at that band's figure, so they
+describe the control in the usual band; each records the bands it was run in.
+
+A decision sets a condition with a `set_condition` change (see `what_if`). A
+confirmed loss records the band each linked condition was in (`in_bands` in
+loss views). Calibration learns each condition's links from losses and tests
+in each band and scores them: `get_condition` gives the `learning`, risk and
+control rows give the figures `in_use` beside those stated, and a side that
+has predicted no better than no link is flagged to the risk function as
+`review_condition_links` in `list_my_actions`. Readings can be followed from a
+publisher's feed by cursor with `aletheia ingest feed`.
 
 | Tool | Tier | Purpose |
 |---|---|---|
 | `list_conditions` | Read | Conditions in scopes the caller can see, and the band each is measured in now; `stale` when the last reading is older than expected. |
-| `get_condition` | Read | One condition: its bands, the band measured now, its indicator and where each band begins, the risks that depend on it with their multipliers, its scope's 12-month measures with the condition held in each band, and `red_line`, the first band (and reading) at which the scope's budget state would change. |
+| `get_condition` | Read | One condition: its bands, the band measured now, its indicator and where each band begins, the risks that depend on it with their multipliers, its shared `control_odds` and the controls it weakens, its scope's 12-month measures with the condition held in each band, and `red_line`, the first band (and reading) at which the scope's budget state would change. |
 
 A platform agent makes its changes with the write tools above, under a service
 identity tied to its job. Every such call is validated and routed by the same
@@ -311,8 +326,18 @@ Input
 ```
 
 Change types: `add_risk`, `change_estimate`, `add_evidence`, `driver_evidence`, `retire_risk`,
-`add_control`, `remove_control`, `move_budget`, and `move_risk`. A decision may
-use the first, second, fourth, fifth and sixth.
+`add_control`, `remove_control`, `set_condition`, `move_budget`, and `move_risk`. A
+decision may use `add_risk`, `change_estimate`, `retire_risk`, `add_control`,
+`remove_control` and `set_condition`.
+
+A `set_condition` change (`condition_id`, `band`, `months`, `starts_on`?)
+holds a condition inside the company in at least that band for that many
+months, from `starts_on` or from when the decision is taken. A decision may
+set a condition held by its own scope or one below it. The condition's band
+in a simulated year is never lower than a setting that overlaps that year;
+after the setting ends the band holds or moves on as the condition's `stays`
+says. `get_condition` and `get_risk` list the decisions holding a condition
+(`held_by_decisions`).
 
 An `add_evidence` change takes observations, or a judgement in the shape
 `submit_evidence` takes (`likelihood_ratio` and `threshold`, or
