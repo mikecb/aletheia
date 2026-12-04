@@ -365,3 +365,208 @@ def test_a_registered_indicator_leaves_the_signal_path(company, tmp_path, monkey
     ]
     (c,) = company.service.list_conditions(agent("pat"))["conditions"]
     assert c["band"] == "critical"
+
+
+# --- conditions acting on controls ---------------------------------------------
+
+SECOND_REGION = {
+    "name": "Second region",
+    "factor": "frequency",
+    "reduction": {"low": 0.6, "high": 0.8},
+    "reliability": {"low": 0.9, "high": 0.99},
+}
+
+
+def weakened_control(company, conditions, key="ctl", risk="outage"):
+    """Record a control linked to conditions as Pat's agent, accepted."""
+    s = company.service
+    out = s.record_control(
+        agent("pat"),
+        company.risks[risk],
+        "failover",
+        key,
+        control=SECOND_REGION | {"name": f"Second region {key}", "conditions": conditions},
+    )
+    s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", f"ok:{key}")
+    (c,) = [
+        c
+        for c in s.get_risk(agent("pat"), company.risks[risk])["controls"]
+        if c["name"] == f"Second region {key}"
+    ]
+    return c
+
+
+def test_a_change_in_odds_takes_more_from_a_weak_control():
+    for odds in (0.5, 0.1):
+        strong, weak = simulation.weakened(0.99, odds), simulation.weakened(0.6, odds)
+        assert 0 < weak < strong < 0.99
+        assert 0.99 - strong < 0.6 - weak
+    assert simulation.weakened(0.7, 1.0) == pytest.approx(0.7)
+    assert simulation.weakened(0.0, 0.3) == 0.0 and simulation.weakened(1.0, 0.3) == 1.0
+
+
+def test_controls_a_condition_weakens_fail_together():
+    from aletheia import inference
+    from aletheia.model import Control, Range, Settings
+    from aletheia.service import Service
+
+    settings = Settings(trials=20_000)
+    band = (np.arange(settings.trials) % 4 == 0).astype(int)  # a bad band in a quarter
+    odds = np.array([1.0, 0.05])[band]
+
+    def ctl(cid):
+        r = Range(low=0.5, high=0.6)
+        w = Range(low=0.9, high=0.95)
+        return Control(
+            id=cid,
+            risk_id="r",
+            name=cid,
+            factor="frequency",
+            reduction_range=r,
+            reduction=inference.fit_beta(r),
+            reliability_range=w,
+            reliability=Service._reliability_prior(w),
+            created_by="t",
+            created_at="2026-01-01T00:00:00+00:00",
+        )
+
+    fails = {}
+    for linked in (False, True):
+        a = simulation._control_multiplier(ctl("a"), settings, odds=odds if linked else None)
+        b = simulation._control_multiplier(ctl("b"), settings, odds=odds if linked else None)
+        fails[linked] = (a == 1.0, b == 1.0)
+    alone = np.corrcoef(*fails[False])[0, 1]
+    shared = np.corrcoef(*fails[True])[0, 1]
+    assert abs(alone) < 0.05 and shared > 0.15
+    # And only in the bad band.
+    a, _ = fails[True]
+    assert a[band == 1].mean() > 5 * a[band == 0].mean()
+
+
+def test_a_condition_weakens_the_controls_linked_to_it(company):
+    s = company.service
+    condition(company, control_odds={"stretched": 0.5, "critical": 0.1})
+    indicator(company)
+    with pytest.raises(AletheiaError) as e:
+        condition(company, key="bad", control_odds={"normal": 0.5})
+    assert "after the first" in e.value.message
+    with pytest.raises(AletheiaError) as e:
+        condition(company, key="bad2", control_odds={"critical": 0})
+    assert "positive" in e.value.message
+    for bad, word in (
+        ([{"condition_id": "cond_none"}], "unknown condition"),
+        ([{"condition_id": "cond_staffing", "odds": {"normal": 0.5}}], "after the first"),
+        ([{"condition_id": "cond_staffing"}] * 2, "linked twice"),
+    ):
+        with pytest.raises(AletheiaError) as e:
+            s.record_control(
+                agent("pat"),
+                company.risks["outage"],
+                "x",
+                f"bad:{word}",
+                control=SECOND_REGION | {"conditions": bad},
+            )
+        assert e.value.code == "invalid_input" and word in e.value.message, e.value.message
+
+    read(company, 2)  # measured, in the usual band
+    before = outage_eal(company)
+    c = weakened_control(company, [{"condition_id": "cond_staffing"}])
+    usual = outage_eal(company)
+    assert usual < before
+    (row,) = c["conditions"]
+    assert row["band_now"] == "normal" and row["odds_by_band"] == {
+        "stretched": 0.5,
+        "critical": 0.1,
+    }
+    assert "reliability_in_measured_bands" not in c
+
+    company.store.clock.now += timedelta(days=1)
+    read(company, 30)  # critical
+    critical = outage_eal(company)
+    assert usual < critical <= before
+    (c,) = s.get_risk(agent("pat"), company.risks["outage"])["controls"]
+    assert c["reliability_in_measured_bands"] == pytest.approx(
+        simulation.weakened(c["reliability"]["now"], 0.1), abs=0.002
+    )
+    assert c["conditions"][0]["band_now"] == "critical"
+
+    view = s.get_condition(agent("pat"), "cond_staffing")
+    assert view["control_odds"] == {"stretched": 0.5, "critical": 0.1}
+    (weak,) = view["controls_it_weakens"]
+    assert weak["control_id"] == c["control_id"] and weak["own_figures_for"] == []
+    # The red line now counts the weakened control too.
+    rows = {r["band"]: int(r["eal"]) for r in view["if_in_band"]}
+    assert rows["normal"] < rows["stretched"] < rows["critical"]
+    assert s.verify()["consistent"]
+
+
+def test_a_control_may_give_its_own_figure(company):
+    s = company.service
+    condition(company, control_odds={"stretched": 0.5, "critical": 0.1})
+    indicator(company)
+    read(company, 30)
+    shared = weakened_control(company, [{"condition_id": "cond_staffing"}], key="a")
+    own = weakened_control(
+        company,
+        [{"condition_id": "cond_staffing", "odds": {"critical": 0.9}}],
+        key="b",
+        risk="supplier",
+    )
+    assert own["conditions"][0]["odds_by_band"] == {"stretched": 0.5, "critical": 0.9}
+    assert own["conditions"][0]["own_figures_for"] == ["critical"]
+    assert (
+        own["reliability"]["now"] - own["reliability_in_measured_bands"]
+        < shared["reliability"]["now"] - shared["reliability_in_measured_bands"]
+    )
+    # Revising the condition's bands keeps the figures for bands still there.
+    s.set_indicator(person("rita"), VACANCY | {"thresholds": [10, 25]}, "same", "same")
+    s.set_condition(
+        person("rita"),
+        {"id": "cond_staffing", "description": "now with a description"},
+        "described",
+        "described",
+    )
+    assert s.get_condition(agent("pat"), "cond_staffing")["control_odds"] == {
+        "stretched": 0.5,
+        "critical": 0.1,
+    }
+    assert s.verify()["consistent"]
+
+
+def test_tests_in_a_bad_band_say_less_about_the_usual_band(company):
+    s = company.service
+    condition(company, control_odds={"stretched": 0.5, "critical": 0.25})
+    indicator(company)
+    read(company, 30)  # critical
+    c = weakened_control(company, [{"condition_id": "cond_staffing"}])
+    out = s.record_control(
+        agent("pat"),
+        company.risks["outage"],
+        "quarterly failover test",
+        "t1",
+        control_id=c["control_id"],
+        tests={"tests": 4, "failures": 2},
+    )
+    after = out["control"]
+    # Two failures at a quarter of the usual odds count as half a failure.
+    entry = [e for e in company.store.entries() if e.type == "control_tested"][-1]
+    (ev,) = entry.payload["evidence"]
+    assert ev["scale"] == pytest.approx(0.25)
+    assert ev["in_bands"] == {"cond_staffing": "critical"}
+    assert after["reliability"]["failures_recorded"] == 2
+
+    # The same tests in the usual band would have lowered it further.
+    company.store.clock.now += timedelta(days=1)
+    read(company, 2)
+    out = s.record_control(
+        agent("pat"),
+        company.risks["outage"],
+        "the same again, staffed",
+        "t2",
+        control_id=c["control_id"],
+        tests={"tests": 4, "failures": 2},
+    )
+    drop_bad = c["reliability"]["now"] - after["reliability"]["now"]
+    drop_usual = after["reliability"]["now"] - out["control"]["reliability"]["now"]
+    assert 0 < drop_bad < drop_usual
+    assert s.verify()["consistent"]

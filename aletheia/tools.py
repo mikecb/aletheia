@@ -557,6 +557,10 @@ def build_server(
         nothing at first and more as older exposure ages out), also_affects?
         ([{risk_id, frequency_multiplier}]: other risks it makes more or less
         frequent while in place, for a defence that worsens something else),
+        conditions? ([{condition_id, odds?}]: conditions inside the company
+        that make it work less reliably; in each band after the first the
+        odds it works in a year are multiplied by the condition's shared
+        figure, or by `odds[band]` where its owner knows better),
         in_place_since?
         (a past date, if it has been in place a while), description?}. With
         `control_id` it changes that control. A new, changed or removed control goes to the

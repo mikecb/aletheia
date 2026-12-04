@@ -133,6 +133,12 @@ def main(argv: list[str] | None = None) -> None:
         "--chances", required=True, help="comma-separated: each band's chance when unmeasured"
     )
     p.add_argument("--stays", type=float, default=0.5, help="the chance a band holds a year")
+    p.add_argument(
+        "--control-odds",
+        default=None,
+        help="band=multiplier,...: what each band after the first multiplies the odds "
+        "that linked controls work by",
+    )
     p.add_argument("--description", default="")
     p.add_argument("--rationale", required=True)
 
@@ -371,6 +377,11 @@ def _run(args, service: Service, store: PostgresStore):
                 "chances": [float(x) for x in args.chances.split(",")],
                 "stays": args.stays,
             }
+            if args.control_odds:
+                condition["control_odds"] = {
+                    band.strip(): float(x)
+                    for band, x in (pair.split("=", 1) for pair in args.control_odds.split(","))
+                }
             return service.set_condition(
                 person(),
                 condition,

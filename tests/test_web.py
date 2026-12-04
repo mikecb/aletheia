@@ -726,6 +726,7 @@ def test_a_condition_page_shows_each_band_and_the_red_line(browser, company):
             "scope_id": company.platform,
             "bands": ["normal", "stretched", "critical"],
             "chances": [0.7, 0.2, 0.1],
+            "control_odds": {"critical": 0.25},
         },
         "test",
         "cond",
@@ -746,6 +747,19 @@ def test_a_condition_page_shows_each_band_and_the_red_line(browser, company):
     s.record_readings(
         "hr", [{"indicator": "vacancy", "value": 12, "at": company.store.clock.now.isoformat()}]
     )
+    out = s.record_control(
+        person("pat"),
+        company.risks["outage"],
+        "failover",
+        "ctl",
+        control={
+            "name": "Failover drill",
+            "factor": "frequency",
+            "reduction": {"low": 0.4, "high": 0.6},
+            "conditions": [{"condition_id": "cond_staffing", "odds": {"stretched": 0.8}}],
+        },
+    )
+    s.decide_proposal(person("pat"), out["proposal_id"], "accept", "ok", "ok")
     browser.sign_in("pat")
     scope = browser.client.get(f"/scope/{company.platform}").text
     assert 'href="/condition/cond_staffing"' in scope and "stretched" in scope
@@ -755,6 +769,10 @@ def test_a_condition_page_shows_each_band_and_the_red_line(browser, company):
         "Measured in <strong>stretched</strong>",
         "Its scope in each band",
         "critical",
+        "Controls it weakens",
+        "Failover drill",
+        "times 0.8 when stretched (its own figure)",
+        "times 0.25 when critical.",
     ):
         assert expected in page.text, expected
     assert "<script" not in page.text and "style=" not in page.text

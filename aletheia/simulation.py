@@ -166,6 +166,7 @@ def simulate_events(
     rate_factor: float = 1.0,
     once: bool = False,
     condition_factor: np.ndarray | None = None,
+    control_odds: dict[str, np.ndarray] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Loss events in each trial for one year, and what its controls multiply
     each loss by. Parameters are drawn from current belief once per trial and
@@ -174,7 +175,12 @@ def simulate_events(
 
     Draws use inverse CDFs of fixed uniforms: lowering a risk's frequency
     never raises its event count in any trial, which keeps what-if
-    comparisons free of sampling noise."""
+    comparisons free of sampling noise.
+
+    `control_odds` gives, for a control linked to conditions inside the
+    company, what the odds it works are multiplied by in each trial. The
+    bands are shared across risks, so controls a condition weakens fail
+    together in the same trials."""
     n = settings.trials
     f = beliefs.frequency
     rate = stats.gamma.ppf(_uniform(settings, "risk", risk_id, "rate"), f.shape, scale=1 / f.rate)
@@ -187,7 +193,8 @@ def simulate_events(
         rate = rate * np.where(driver_on[link.driver_id], link.frequency_multiplier, absent)
     cost_factor = np.ones(n)
     for control in controls:
-        multiplier = _control_multiplier(control, settings, year)
+        odds = control_odds.get(control.id) if control_odds else None
+        multiplier = _control_multiplier(control, settings, year, odds)
         if control.factor == "magnitude":
             cost_factor = cost_factor * multiplier
         else:
@@ -218,6 +225,7 @@ def simulate_risk(
     rate_factor: float = 1.0,
     once: bool = False,
     condition_factor: np.ndarray | None = None,
+    control_odds: dict[str, np.ndarray] | None = None,
 ) -> RiskTrials:
     """Simulate one risk over one year: the next 12 months unless `year` says
     a later one. Parameters are drawn from current belief in every trial, so
@@ -236,6 +244,7 @@ def simulate_risk(
         rate_factor,
         once,
         condition_factor,
+        control_odds,
     )
 
     if beliefs.magnitude is None:
@@ -279,13 +288,25 @@ def simulate_others(
     return loss
 
 
-def _control_multiplier(control: Control, settings: Settings, year: int = 1) -> np.ndarray:
+def weakened(reliability, odds):
+    """A reliability with the odds that it works multiplied by `odds`. A
+    change in odds takes more from a weak control than a strong one, and never
+    takes a reliability below zero or above one."""
+    return reliability * odds / (1 - reliability + reliability * odds)
+
+
+def _control_multiplier(
+    control: Control, settings: Settings, year: int = 1, odds: np.ndarray | None = None
+) -> np.ndarray:
     """What a control multiplies its factor by in each trial. Its reduction
     and its reliability are drawn from their beliefs, and in each simulated
-    year it either works or does not."""
+    year it either works or does not. `odds`, where given, is what the
+    conditions it is linked to multiply the odds it works by in each trial."""
     r, w = control.reduction, inference.control_reliability(control)
     reduction = stats.beta.ppf(_uniform(settings, "control", control.id, "reduction"), r.a, r.b)
     reliability = stats.beta.ppf(_uniform(settings, "control", control.id, "reliability"), w.a, w.b)
+    if odds is not None:
+        reliability = weakened(reliability, odds)
     works = _uniform(settings, "control", control.id, "works", *_year(year)) < reliability
     multiplier = 1 - reduction * works * control.covers
     if control.included_in_estimate:

@@ -1089,8 +1089,29 @@ The first part of phase 6:
 - `get_condition` holds the condition in each band in turn, measures its
   scope, and gives the first band whose budget state differs from the usual
   band's, with the reading it begins at.
-- Not built yet: links to controls, decisions that set conditions, losses
-  that record conditions, and learned and scored links.
+
+The second part, links to controls:
+
+- A condition gives one odds multiplier for each band after the first,
+  shared by the controls linked to it. A control's link is part of the
+  control and goes to the risk's owner like any other change to it; it may
+  give the control's own figure for a band, which then replaces the shared
+  one. In each simulated year a control's reliability, drawn from its belief,
+  has its odds multiplied by the figure for the band its conditions are in,
+  and the bands are shared, so the controls a condition weakens fail in the
+  same trials.
+- A control's reliability belief describes it in the usual bands. A test
+  run while a linked condition is measured in a worse band counts each
+  failure at that band's figure: a failure at a quarter of the usual odds is
+  a quarter of a failure. The passes and scaled failures then estimate the
+  odds in the usual band. Each test records the bands it was run in, for
+  learning the links later. The views show its reliability in the usual
+  bands and, where they differ, in the bands measured now.
+- Departures are given, not yet learned: a control's own figure is its
+  owner's, and the shared figure is the risk function's. Learning both from
+  tests in each band is part of learned and scored links.
+- Not built yet: decisions that set conditions, losses that record
+  conditions, and learned and scored links.
 
 ## 11. Phasing
 
@@ -1112,7 +1133,8 @@ The first part of phase 6:
    and bands, and the indicators that measure them, with red lines derived
    from budgets; then links from conditions to controls; then losses that
    record conditions, and links that are learned and scored (10.7).
-   *The first part is built: conditions, indicators and red lines.*
+   *The first two parts are built: conditions, indicators and red lines,
+   and links from conditions to controls.*
 
 ## 12. Decisions taken
 

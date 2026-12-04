@@ -192,12 +192,18 @@ indicators are set by the risk function in person (`aletheia set-condition`,
 `aletheia set-indicator`); readings arrive through `aletheia ingest kris` or
 `aletheia ingest readings`. A risk links to a condition through its
 `conditions` field (`propose_risk`, `propose_risk_change`): what each band
-after the first multiplies its frequency by.
+after the first multiplies its frequency by. A control links to a condition
+through its `conditions` field (`record_control`): in each band after the
+first, the odds it works in a year are multiplied by the condition's shared
+figure (`control_odds`, set with `--control-odds`), or by the control's own
+where its owner gives one. Tests recorded while a linked condition is
+measured in a worse band count their failures at that band's figure, so they
+describe the control in the usual band; each records the bands it was run in.
 
 | Tool | Tier | Purpose |
 |---|---|---|
 | `list_conditions` | Read | Conditions in scopes the caller can see, and the band each is measured in now; `stale` when the last reading is older than expected. |
-| `get_condition` | Read | One condition: its bands, the band measured now, its indicator and where each band begins, the risks that depend on it with their multipliers, its scope's 12-month measures with the condition held in each band, and `red_line`, the first band (and reading) at which the scope's budget state would change. |
+| `get_condition` | Read | One condition: its bands, the band measured now, its indicator and where each band begins, the risks that depend on it with their multipliers, its shared `control_odds` and the controls it weakens, its scope's 12-month measures with the condition held in each band, and `red_line`, the first band (and reading) at which the scope's budget state would change. |
 
 A platform agent makes its changes with the write tools above, under a service
 identity tied to its job. Every such call is validated and routed by the same

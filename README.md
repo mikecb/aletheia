@@ -48,7 +48,9 @@ Phases 1 to 4 are built.
   strength has a few bands, and the risks that depend on it say what each
   band multiplies their frequency by. An indicator's readings set the band;
   the engine works out the band at which the scope's budget state would
-  change, so the indicator's red line comes from the budget.
+  change, so the indicator's red line comes from the budget. A condition can
+  also weaken the controls linked to it, by one change in their odds of
+  working that a control may depart from, so those controls fail together.
 
 - **Controls:** a control on a risk has a reduction and a reliability; tests
   of it update the reliability, so a control that stops working raises

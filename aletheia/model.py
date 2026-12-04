@@ -107,6 +107,9 @@ class Evidence(Model):
     # recorded controls: a quiet year behind a control that halves the rate is
     # worth half a year of evidence about the rate itself.
     scale: float = 1.0
+    # For tests of a control: the band each condition linked to it was
+    # measured in when they were run, by condition id.
+    in_bands: dict[str, str] = {}
     reasoning: str = ""
     auto_applied: bool = False
     job_id: str | None = None
@@ -247,6 +250,8 @@ class Control(Model):
     covers: float = 1.0
     # Other risks it makes more or less frequent while it is in place.
     also_affects: list[SideEffect] = []
+    # Conditions inside the company that make it work less reliably.
+    conditions: list[ControlCondition] = []
 
     _planned_utc = field_validator("planned_for", "in_place_since", "progress_at")(_in_utc)
 
@@ -266,6 +271,25 @@ class SideEffect(Model):
 
     risk_id: str
     frequency_multiplier: float = Field(gt=0)
+
+
+class ControlCondition(Model):
+    """A control's link to a condition inside the company. While the
+    condition is in a band after the first, the odds that the control works
+    in a year are multiplied by the condition's shared figure for that band,
+    or by the control's own where its owner gives one (DESIGN 10.7)."""
+
+    condition_id: str
+    # The control's own odds multiplier for a band, where it departs from the
+    # condition's shared one.
+    odds: dict[str, float] = {}
+
+    @field_validator("odds")
+    @classmethod
+    def _positive(cls, v: dict[str, float]) -> dict[str, float]:
+        if any(x <= 0 for x in v.values()):
+            raise ValueError("an odds multiplier is positive")
+        return v
 
 
 class Condition(Model):
@@ -288,6 +312,10 @@ class Condition(Model):
     chances: list[float]
     # The chance a band holds from one year to the next.
     stays: float = Field(default=0.5, ge=0.0, le=1.0)
+    # What a band after the first multiplies the odds that each linked control
+    # works in a year by: one figure per band, shared by every control linked
+    # to the condition unless a control gives its own. Below 1 weakens them.
+    control_odds: dict[str, float] = {}
     # The band measured now, by the reading taken at `state_at` from the
     # indicator `state_from`; None while it is not measured.
     state: int | None = None
@@ -308,6 +336,10 @@ class Condition(Model):
             raise ValueError("the chances of the bands are shares that add up to 1")
         if self.state is not None and not 0 <= self.state < len(self.bands):
             raise ValueError("state is the index of a band")
+        if set(self.control_odds) - set(self.bands[1:]):
+            raise ValueError("control_odds are for the bands after the first")
+        if any(x <= 0 for x in self.control_odds.values()):
+            raise ValueError("an odds multiplier is positive")
         return self
 
 

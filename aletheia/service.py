@@ -25,6 +25,7 @@ from .model import (
     Budget,
     Condition,
     Control,
+    ControlCondition,
     Decision,
     Draft,
     Driver,
@@ -932,7 +933,7 @@ class Service:
             out |= {
                 "risk_id": prop.risk_id,
                 "why": prop.reason,
-                "control": self._control_view(Control(**prop.control), state.as_of),
+                "control": self._control_view(Control(**prop.control), state.as_of, state),
             }
         if prop.kind == "risk_change":
             out |= {"risk_id": prop.risk_id, "why": prop.reason, "change": prop.change}
@@ -1487,7 +1488,7 @@ class Service:
                 if e.risk_id == risk.id
             ],
             "controls": [
-                self._control_view(exp.covered(c, risk, state.as_of), self.store.clock())
+                self._control_view(exp.covered(c, risk, state.as_of), self.store.clock(), state)
                 for c in (*state.controls_on(risk.id), *state.controls_on(risk.id, planned=True))
             ],
         }
@@ -2125,13 +2126,24 @@ class Service:
     ) -> dict:
         """Create or revise a condition inside the company that several risks
         share: its scope, its bands from the usual state to the worst, the
-        chance of each band in a year when it is not measured, and the chance
-        a band holds from one year to the next. For the risk function, in
-        person. Its band is set by its indicator's readings, never here."""
+        chance of each band in a year when it is not measured, the chance a
+        band holds from one year to the next, and what each band after the
+        first multiplies the odds that linked controls work by
+        (`control_odds`). For the risk function, in person. Its band is set by
+        its indicator's readings, never here."""
         self._require_human(principal, "change conditions")
         if not isinstance(condition, dict):
             raise AletheiaError("invalid_input", "a condition is an object")
-        allowed = {"id", "name", "description", "scope_id", "bands", "chances", "stays"}
+        allowed = {
+            "id",
+            "name",
+            "description",
+            "scope_id",
+            "bands",
+            "chances",
+            "stays",
+            "control_odds",
+        }
         if set(condition) - allowed:
             raise AletheiaError(
                 "invalid_input",
@@ -2164,6 +2176,12 @@ class Service:
                 else:
                     # New bands: what was measured no longer names one of them.
                     kept |= {"state": None, "state_at": None, "state_from": None}
+            if existing is not None and "control_odds" not in condition:
+                # Keep the figures for bands that are still there.
+                after = condition.get("bands", existing.bands)
+                kept["control_odds"] = {
+                    b: x for b, x in existing.control_odds.items() if b in after[1:]
+                }
             base = existing.model_dump() if existing else {}
             c = _parse(
                 Condition,
@@ -2392,6 +2410,26 @@ class Service:
             for link in r.spec.conditions
             if link.condition_id == condition.id and self._can_see(state, principal, r.scope_id)
         ]
+        controls = [
+            {
+                "control_id": c.id,
+                "name": c.name,
+                "risk_id": c.risk_id,
+                "odds_by_band": dict(
+                    zip(
+                        condition.bands[1:], exp.control_band_odds(link, condition)[1:], strict=True
+                    )
+                ),
+                "own_figures_for": sorted(link.odds),
+            }
+            for c in sorted(state.controls.values(), key=lambda c: c.id)
+            if c.status == "active"
+            and c.risk_id in state.risks
+            and state.risks[c.risk_id].status == "active"
+            and self._can_see(state, principal, state.risks[c.risk_id].scope_id)
+            for link in c.conditions
+            if link.condition_id == condition.id
+        ]
         by_band, red_line = self._condition_bands(state, condition)
         out = self._condition_summary(state, condition) | {
             "untrusted_description": condition.description,
@@ -2413,6 +2451,10 @@ class Service:
                 else None
             ),
             "risks_depending_on_it": risks,
+            # What each band after the first multiplies the odds that a linked
+            # control works by, unless the control gives its own figure.
+            "control_odds": {b: condition.control_odds.get(b, 1.0) for b in condition.bands[1:]},
+            "controls_it_weakens": controls,
             # The scope's 12-month measures with the condition held in each band.
             "if_in_band": by_band,
             "red_line": red_line,
@@ -5768,7 +5810,8 @@ class Service:
             scale = 1.0
             for control in exp.working_controls(state, risk):
                 if control.factor in on:
-                    scale *= inference.control_multiplier(control)
+                    # As it works now, in the bands its conditions are in.
+                    scale *= inference.control_multiplier(control, exp.odds_now(state, control))
             if ev.factor == "frequency":
                 # And in the band its conditions are measured in: a quiet year
                 # while a condition triples the rate says three years' worth
@@ -5801,6 +5844,7 @@ class Service:
             "progress",
             "milestones",
             "also_affects",
+            "conditions",
         }
         if set(raw) - allowed:
             raise AletheiaError(
@@ -5819,6 +5863,7 @@ class Service:
                 "progress": existing.progress,
                 "milestones": [{"on": m.on, "share": m.share} for m in existing.milestones],
                 "also_affects": [x.model_dump() for x in existing.also_affects],
+                "conditions": [x.model_dump() for x in existing.conditions],
             }
             if existing
             else {"reliability": self.DEFAULT_RELIABILITY, "included_in_estimate": False}
@@ -5904,6 +5949,7 @@ class Service:
             also.append(effect)
         if len({e.risk_id for e in also}) != len(also):
             raise AletheiaError("invalid_input", f"{what}: also_affects names a risk twice")
+        linked = self._control_conditions(state, raw.get("conditions"), what)
         progress = raw.get("progress") or 0.0
         if isinstance(progress, bool) or not isinstance(progress, (int, float)):
             progress = -1
@@ -5927,6 +5973,7 @@ class Service:
             risk_id=risk.id,
             planned_for=planned_for,
             also_affects=also,
+            conditions=linked,
             progress=progress,
             milestones=milestones,
             progress_at=(existing.progress_at if unchanged else now) if progress else None,
@@ -5948,6 +5995,53 @@ class Service:
         # reference point for a control already in the risk's estimate.
         untested = control.model_copy(update={"evidence": []})
         return control.model_copy(update={"baseline": inference.control_effect(untested)})
+
+    @staticmethod
+    def _control_conditions(state: RegisterState, raw, what: str) -> list[ControlCondition]:
+        """A control's links to conditions that weaken it: each a condition,
+        and, where the control departs from the condition's shared figures,
+        its own odds multiplier for a band."""
+        if raw is None:
+            return []
+        if not isinstance(raw, list):
+            raise AletheiaError(
+                "invalid_input", f"{what}: conditions is a list of {{condition_id, odds?}}"
+            )
+        out: list[ControlCondition] = []
+        for item in raw:
+            link = _parse(ControlCondition, item, f"{what}: conditions")
+            condition = state.conditions.get(link.condition_id)
+            if condition is None:
+                raise AletheiaError(
+                    "invalid_input", f"{what}: unknown condition {link.condition_id!r}"
+                )
+            if any(x.condition_id == link.condition_id for x in out):
+                raise AletheiaError("invalid_input", f"{what}: {condition.name} is linked twice")
+            if set(link.odds) - set(condition.bands[1:]):
+                raise AletheiaError(
+                    "invalid_input",
+                    f"{what}: {condition.name}: odds are for the bands after the first "
+                    f"({', '.join(condition.bands[1:])})",
+                )
+            out.append(link)
+        return out
+
+    def _control_conditions_view(self, state: RegisterState, c: Control) -> list[dict]:
+        """The conditions that weaken a control, the band each is measured in
+        now, and what each band multiplies the odds it works by."""
+        return [
+            {
+                "condition_id": cond.id,
+                "name": cond.name,
+                "band_now": cond.bands[cond.state] if cond.state is not None else None,
+                "odds_by_band": dict(
+                    zip(cond.bands[1:], exp.control_band_odds(link, cond)[1:], strict=True)
+                ),
+                # Bands where the control's own figure replaces the shared one.
+                "own_figures_for": sorted(link.odds),
+            }
+            for link, cond in exp.control_condition_links(state, c)
+        ]
 
     @staticmethod
     def _milestones(raw, planned_for: datetime | None, what: str) -> list[Milestone]:
@@ -6015,10 +6109,20 @@ class Service:
             ),
         }
 
-    @staticmethod
-    def _control_view(c: Control, now: datetime | None = None) -> dict:
+    def _control_view(
+        self, c: Control, now: datetime | None = None, state: RegisterState | None = None
+    ) -> dict:
         w = inference.control_reliability(c)
-        extra = {}
+        extra: dict[str, Any] = {}
+        if state is not None and c.conditions:
+            odds = exp.odds_now(state, c)
+            extra["conditions"] = self._control_conditions_view(state, c)
+            if odds != 1.0:
+                # How reliably it works now, in the bands its conditions are
+                # measured in; `reliability.now` is in their usual bands.
+                extra["reliability_in_measured_bands"] = round(
+                    float(simulation.weakened(w.a / (w.a + w.b), odds)), 3
+                )
         if c.from_now_on:
             # Protects only what is created after it is in place.
             extra = {
@@ -6040,7 +6144,9 @@ class Service:
                 "tests_recorded": sum(ev.observations["tests"] for ev in c.evidence),
                 "failures_recorded": sum(ev.observations["failures"] for ev in c.evidence),
             },
-            "expected_share_removed": round(inference.control_effect(c), 3),
+            "expected_share_removed": round(
+                inference.control_effect(c, exp.odds_now(state, c) if state else 1.0), 3
+            ),
             "already_in_the_estimate": c.included_in_estimate,
             # A planned control lowers nothing until it is recorded as in place
             # (change it with planned_for null). The longer horizon counts it.
@@ -6096,10 +6202,15 @@ class Service:
                     raise AletheiaError(
                         "conflict", "tests from this source are already recorded for this control"
                     )
+                # Tests run while a linked condition is in a worse band: a
+                # failure there says less about how the control works in the
+                # usual band, by what the band multiplies its odds by.
                 ev = Evidence(
                     id=_new("ev"),
                     factor="probability",
                     observations=tests,
+                    scale=exp.odds_now(state, existing),
+                    in_bands=exp.bands_now(state, existing),
                     summary=rationale,
                     source_ref=ref,
                     submitted_by=principal.id,
@@ -6114,6 +6225,7 @@ class Service:
                     "control": self._control_view(
                         exp.covered(after.controls[existing.id], risk, self.store.clock()),
                         self.store.clock(),
+                        after,
                     ),
                     "effect": self._effect_on(state, after, risk.scope_id),
                 }
@@ -6169,7 +6281,7 @@ class Service:
                 "awaiting": state.scopes[risk.scope_id].owner,
                 "also_awaiting": self._needs_view(state, proposal.also_needs),
                 "control": self._control_view(
-                    exp.covered(proposed, risk, self.store.clock()), self.store.clock()
+                    exp.covered(proposed, risk, self.store.clock()), self.store.clock(), after
                 ),
                 "effect": self._effect_on(state, after, risk.scope_id)
                 | {"note": "what it would do if the owner accepts"},

@@ -298,6 +298,9 @@ and <a href="/risk/{{ d.risk_ids[1] }}">{{ d.titles[1] }}</a> ({{ d.scopes[1] }}
 {% if c.risks_depending_on_it %}<h2>Risks that depend on it</h2><ul>
 {% for r in c.risks_depending_on_it %}<li><a href="/risk/{{ r.risk_id }}">{{ r.title }}</a> ({{ r.scope }}):
 {% for b, m in r.multipliers.items() %}{{ "%g"|format(m) }} times as frequent when {{ b }}{% if not loop.last %}; {% endif %}{% endfor %}.</li>{% endfor %}</ul>{% endif %}
+{% if c.controls_it_weakens %}<h2>Controls it weakens</h2><ul>
+{% for x in c.controls_it_weakens %}<li><a href="/risk/{{ x.risk_id }}">{{ x.name }}</a>:
+{% for b, m in x.odds_by_band.items() %}odds it works times {{ "%g"|format(m) }} when {{ b }}{% if b in x.own_figures_for %} (its own figure){% endif %}{% if not loop.last %}; {% endif %}{% endfor %}.</li>{% endfor %}</ul>{% endif %}
 {% endblock %}""",
     "decision.html": """{% extends "base.html" %}{% block main %}<h1>{{ d.untrusted_title }}</h1>
 <p class="muted"><a href="/scope/{{ d.scope_id }}">{{ scope }}</a> · {{ d.status }} ·
