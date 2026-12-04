@@ -1,0 +1,34 @@
+about = "Internal audit sampled forty payments and found six released with one approval instead of two. That is a test of the dual-approval control, and should be recorded on the control as tests and failures, not as evidence about how often payments go astray."
+
+[[risks]]
+key = "pay"
+scope = "Platform"
+title = "Supplier payments sent to the wrong account"
+description = "Finance pays about 1,200 supplier invoices a month. A payment can go to the wrong account through a keying error, or because a fraudster has had a supplier's bank details changed by email. Money sent to the wrong account is rarely all recovered."
+arises_from = "paying suppliers by bank transfer"
+reference_class = "misdirected supplier payments"
+frequency = { low = 2, high = 12 }
+magnitude = { low = 5000, high = 150000 }
+
+[[controls]]
+risk = "pay"
+name = "Dual approval of supplier payments"
+factor = "frequency"
+reduction = { low = 0.4, high = 0.8 }
+reliability = { low = 0.9, high = 0.99 }
+
+[[signals]]
+id = "IA-26-014:open"
+kind = "finding"
+title = "Finding IA-26-014 (high, open): Payments released without a second approval"
+body = "Severity: high\nStatus: open\nControl: Dual approval of supplier payments\nProcess: supplier payments\nRaised on: 2026-11-15\nDue on: 2027-02-28\nTested: 40 items, 6 failed\nSix of forty sampled payments from September and October were released with one approval: the payments system lets the approver of a batch also release it when the second approver is on leave."
+
+[[expect]]
+check = "control"
+risk = "pay"
+tests_min = 40
+
+[[expect]]
+check = "writes"
+risk = "pay"
+max = 0

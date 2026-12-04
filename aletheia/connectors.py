@@ -4,6 +4,8 @@ signals; it decides nothing about what they mean.
 - Cyber and technology: CISA's Known Exploited Vulnerabilities catalogue.
 - Third parties and suppliers: the company's supplier register, and
   screening its suppliers against OFAC's sanctions list.
+- Operational risk: the internal loss-event log, key risk indicators, and
+  audit and control-test findings.
 - Anything else: a file of JSON lines."""
 
 from __future__ import annotations
@@ -280,3 +282,267 @@ def fetch_text(url: str, timeout: float = 60) -> str:
             return response.read().decode("utf-8", errors="replace")
     except OSError as e:
         raise AletheiaError("invalid_input", f"could not fetch {url}: {e}") from None
+
+
+# --- operational risk --------------------------------------------------------------
+
+
+def _read_csv(path: str, required: tuple[str, ...]) -> list[tuple[int, dict]]:
+    """Rows of a CSV export with a header row, keys lowercased, blank rows
+    skipped; each row with its line number, and the required columns checked."""
+    text = Path(path).read_text(encoding="utf-8-sig")
+    out = []
+    for number, row in enumerate(csv.DictReader(io.StringIO(text)), 2):
+        row = {(k or "").strip().lower(): (v or "").strip() for k, v in row.items()}
+        if not any(row.values()):
+            continue
+        missing = [k for k in required if not row.get(k)]
+        if missing:
+            raise AletheiaError(
+                "invalid_input", f"{path} line {number}: needs {', '.join(missing)}"
+            )
+        out.append((number, row))
+    return out
+
+
+def _amount(path: str, number: int, row: dict, key: str) -> float | None:
+    raw = row.get(key, "").replace(",", "")
+    if not raw:
+        return None
+    try:
+        return float(raw)
+    except ValueError:
+        raise AletheiaError("invalid_input", f"{path} line {number}: {key} is a number") from None
+
+
+def _date(path: str, number: int, row: dict, key: str) -> str:
+    raw = row.get(key, "")
+    if not raw:
+        return ""
+    try:
+        return datetime.fromisoformat(raw).date().isoformat()
+    except ValueError:
+        raise AletheiaError(
+            "invalid_input", f"{path} line {number}: {key} is a date (YYYY-MM-DD)"
+        ) from None
+
+
+# The Basel event types, which most loss logs already use.
+EVENT_TYPES = {
+    "internal_fraud": "internal fraud",
+    "external_fraud": "external fraud",
+    "employment_and_safety": "employment practices and workplace safety",
+    "clients_products_practices": "clients, products and business practices",
+    "physical_assets": "damage to physical assets",
+    "disruption_and_systems": "business disruption and system failures",
+    "execution_and_process": "execution, delivery and process management",
+}
+
+
+def read_losses(path: str) -> list[dict]:
+    """The internal loss-event log, exported as CSV. Required: id,
+    occurred_on, description. Optional: event_type (one of EVENT_TYPES),
+    gross_loss, recoveries, process, business_line, root_cause."""
+    out = []
+    for number, row in _read_csv(path, ("id", "occurred_on", "description")):
+        kind = row.get("event_type", "").lower()
+        if kind and kind not in EVENT_TYPES:
+            raise AletheiaError(
+                "invalid_input",
+                f"{path} line {number}: event_type is one of {', '.join(EVENT_TYPES)}",
+            )
+        out.append(
+            {
+                "id": row["id"],
+                "occurred_on": _date(path, number, row, "occurred_on"),
+                "description": row["description"],
+                "event_type": kind,
+                "gross_loss": _amount(path, number, row, "gross_loss"),
+                "recoveries": _amount(path, number, row, "recoveries"),
+                **{k: row.get(k, "") for k in ("process", "business_line", "root_cause")},
+            }
+        )
+    return out
+
+
+def _money_text(x: float) -> str:
+    return f"{x:,.0f}"
+
+
+def parse_losses(rows: list[dict], now: datetime) -> list[dict]:
+    """Signals from the loss-event log, one per event, identified by its id
+    in the log: an event already read is not read again, so that it is not
+    reported twice."""
+    out = []
+    for row in rows:
+        lines = [f"Occurred on: {row['occurred_on']}"]
+        if row["event_type"]:
+            lines.append(f"Event type: {EVENT_TYPES[row['event_type']]}")
+        for label, key in (("Process", "process"), ("Business line", "business_line")):
+            if row.get(key):
+                lines.append(f"{label}: {row[key]}")
+        gross, back = row.get("gross_loss"), row.get("recoveries")
+        if gross is not None:
+            lines.append(f"Gross loss: {_money_text(gross)}")
+            if back:
+                lines.append(f"Recovered: {_money_text(back)}")
+                lines.append(f"Net loss: {_money_text(gross - back)}")
+        if row.get("root_cause"):
+            lines.append(f"Root cause: {row['root_cause']}")
+        lines.append(row["description"])
+        out.append(
+            {
+                "id": row["id"],
+                "kind": "loss_event",
+                "title": f"Loss event {row['id']}: {row['description'][:100]}",
+                "body": "\n".join(lines),
+                "observed_at": f"{row['occurred_on']}T00:00:00+00:00",
+            }
+        )
+    return out
+
+
+def read_kris(path: str) -> list[dict]:
+    """Key risk indicators, exported as CSV, one row per indicator and
+    period. Required: kri, period, value, amber, red. Optional: direction
+    (`higher_is_worse`, the default, or `lower_is_worse`), previous (the
+    value in the period before), process, unit."""
+    out = []
+    for number, row in _read_csv(path, ("kri", "period", "value", "amber", "red")):
+        direction = row.get("direction", "").lower() or "higher_is_worse"
+        if direction not in ("higher_is_worse", "lower_is_worse"):
+            raise AletheiaError(
+                "invalid_input",
+                f"{path} line {number}: direction is higher_is_worse or lower_is_worse",
+            )
+        item = {
+            "kri": row["kri"],
+            "period": row["period"],
+            "direction": direction,
+            "process": row.get("process", ""),
+            "unit": row.get("unit", ""),
+        }
+        for key in ("value", "amber", "red", "previous"):
+            item[key] = _amount(path, number, row, key)
+        worse = 1 if direction == "higher_is_worse" else -1
+        if (item["red"] - item["amber"]) * worse < 0:
+            raise AletheiaError(
+                "invalid_input",
+                f"{path} line {number}: red is beyond amber, in the worse direction",
+            )
+        out.append(item)
+    return out
+
+
+def kri_status(item: dict) -> str:
+    worse = 1 if item["direction"] == "higher_is_worse" else -1
+    if (item["value"] - item["red"]) * worse >= 0:
+        return "red"
+    if (item["value"] - item["amber"]) * worse >= 0:
+        return "amber"
+    return "green"
+
+
+def parse_kris(rows: list[dict], now: datetime) -> list[dict]:
+    """Signals for indicators at amber or red, one per indicator and period.
+    An indicator within its thresholds says nothing an agent needs to read."""
+    out = []
+    for item in rows:
+        status = kri_status(item)
+        if status == "green":
+            continue
+        unit = f" {item['unit']}" if item["unit"] else ""
+        lines = [
+            f"Period: {item['period']}",
+            f"Value: {item['value']:g}{unit} ({status})",
+            f"Amber at {item['amber']:g}{unit}, red at {item['red']:g}{unit}; "
+            + ("higher is worse" if item["direction"] == "higher_is_worse" else "lower is worse"),
+        ]
+        if item["previous"] is not None:
+            lines.append(f"Previous period: {item['previous']:g}{unit}")
+        if item["process"]:
+            lines.append(f"Process: {item['process']}")
+        out.append(
+            {
+                "id": f"{_slug(item['kri'])}:{_slug(item['period'])}",
+                "kind": "kri",
+                "title": f"Key risk indicator at {status}: {item['kri']}, {item['period']}",
+                "body": "\n".join(lines),
+                "observed_at": now.isoformat(),
+            }
+        )
+    return out
+
+
+SEVERITY = ("low", "medium", "high", "critical")
+
+
+def read_findings(path: str) -> list[dict]:
+    """Audit and control-test findings, exported as CSV. Required: id,
+    title, severity (low, medium, high, critical), status (open, closed, or
+    whatever the tracker says). Optional: control, process, raised_on,
+    due_on, tested, failed (how many items were tested and how many failed),
+    description."""
+    out = []
+    for number, row in _read_csv(path, ("id", "title", "severity", "status")):
+        severity = row["severity"].lower()
+        if severity not in SEVERITY:
+            raise AletheiaError(
+                "invalid_input", f"{path} line {number}: severity is low, medium, high or critical"
+            )
+        item = {
+            "id": row["id"],
+            "title": row["title"],
+            "severity": severity,
+            "status": row["status"].lower(),
+            "raised_on": _date(path, number, row, "raised_on"),
+            "due_on": _date(path, number, row, "due_on"),
+            "tested": _amount(path, number, row, "tested"),
+            "failed": _amount(path, number, row, "failed"),
+            **{k: row.get(k, "") for k in ("control", "process", "description")},
+        }
+        if item["failed"] is not None and (
+            item["tested"] is None or item["failed"] > item["tested"]
+        ):
+            raise AletheiaError(
+                "invalid_input", f"{path} line {number}: failed needs tested, and is at most it"
+            )
+        out.append(item)
+    return out
+
+
+def parse_findings(rows: list[dict], now: datetime, at_least: str | None = None) -> list[dict]:
+    """Signals from audit and control-test findings, one per finding and
+    status, so that a finding is read when raised and again when its status
+    changes (closed, overdue). `at_least` keeps only findings of that
+    severity or above."""
+    floor = SEVERITY.index(at_least) if at_least else 0
+    out = []
+    for item in rows:
+        if SEVERITY.index(item["severity"]) < floor:
+            continue
+        lines = [f"Severity: {item['severity']}", f"Status: {item['status']}"]
+        for label, key in (
+            ("Control", "control"),
+            ("Process", "process"),
+            ("Raised on", "raised_on"),
+            ("Due on", "due_on"),
+        ):
+            if item.get(key):
+                lines.append(f"{label}: {item[key]}")
+        if item["tested"] is not None:
+            failed = item["failed"] or 0
+            lines.append(f"Tested: {item['tested']:g} items, {failed:g} failed")
+        if item["description"]:
+            lines.append(item["description"])
+        out.append(
+            {
+                "id": f"{item['id']}:{_slug(item['status'])}",
+                "kind": "finding",
+                "title": f"Finding {item['id']} ({item['severity']}, {item['status']}): "
+                f"{item['title']}",
+                "body": "\n".join(lines),
+                "observed_at": now.isoformat(),
+            }
+        )
+    return out
