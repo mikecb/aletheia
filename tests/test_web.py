@@ -643,3 +643,16 @@ def test_a_risk_page_names_outside_data_it_drew_on(browser, company):
     assert "frequency from outside data (https://example.org/study" in page
     assert "counted at 0.5 of its weight" in page and "other risk" not in page
     assert "outside data on its class" in page
+
+
+def test_a_risk_page_says_when_its_class_has_moved(browser, company):
+    from tests.conftest import add_risk
+    from tests.test_pooling import CLASS, INDUSTRY, record
+
+    rid = add_risk(company.service, "pat", company.platform, "Early", reference_class=CLASS)
+    browser.sign_in("pat")
+    assert "has changed since" not in browser.client.get(f"/risk/{rid}").text
+    record(company, "frequency", INDUSTRY)
+    page = " ".join(browser.client.get(f"/risk/{rid}").text.split())
+    assert "Its reference class has changed since its starting estimate was set" in page
+    assert "for frequency, 0 other risks then, 0 and outside data now" in page

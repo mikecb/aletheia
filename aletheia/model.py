@@ -443,6 +443,7 @@ class Proposal(Model):
         "driver_evidence",
         "control",
         "risk_change",
+        "repool",
     ]
     scope_id: str
     spec: RiskSpec | None = None

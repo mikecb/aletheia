@@ -202,6 +202,14 @@ differ is otherwise left to the members, or with none, to the hyperprior,
 so a class with outside data and no members pulls only weakly. A class with
 outside data is used from its first risk; members it has are added.
 
+**Re-pooling.** The record kept with a pooled prior holds the estimator's
+stated belief and what the class held (members, their totals, outside data).
+A risk's class has moved when pooling the stated belief now would give a
+different record; for an unpooled factor the stated belief is the prior
+itself. Re-pooling, once its owner accepts, replaces the moved factors'
+priors with the stated belief pooled afresh, and the estimate is replayed
+from them.
+
 **Replay.** An estimate is a pure function of its starting prior and its
 ordered evidence. Withdrawing evidence means replaying without it.
 

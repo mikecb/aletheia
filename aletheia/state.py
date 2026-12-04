@@ -229,15 +229,18 @@ def apply(state: RegisterState, entry: Entry) -> None:
             elif p["status"] == "accepted" and proposal.kind == "driver_evidence":
                 for ev in p["evidence"]:
                     state.drivers[p["driver_id"]].evidence.append(Evidence(**ev))
-            elif p["status"] == "accepted" and proposal.kind == "estimate":
+            elif p["status"] == "accepted" and proposal.kind in ("estimate", "repool"):
                 risk = state.risks[p["risk_id"]]
                 proposal.risk_id = risk.id
                 risk.spec = RiskSpec(**p["spec"])
                 risk.priors = Beliefs(**p["priors"])
                 if "pooled" in p:
                     risk.pooled = p["pooled"]
-                risk.estimated_by = proposal.proposed_by
-                risk.estimated_at = entry.recorded_at
+                if proposal.kind == "estimate":
+                    # Re-pooling keeps the estimator's own belief, so the
+                    # estimate is still theirs.
+                    risk.estimated_by = proposal.proposed_by
+                    risk.estimated_at = entry.recorded_at
             elif p["status"] == "accepted" and proposal.kind == "withdrawal":
                 risk = state.risks[p["risk_id"]]
                 risk.evidence = [ev for ev in risk.evidence if ev.id != p["evidence_id"]]

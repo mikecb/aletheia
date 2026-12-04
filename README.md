@@ -47,13 +47,15 @@ Phases 1 to 4 are built.
   of it update the reliability, so a control that stops working raises
   exposure. Risks can be changed or retired by proposal.
 
-38 tools are available.
+39 tools are available.
 
 - **Pooling:** a new risk's starting estimate (how often, how often an
   attempt succeeds, and the typical loss) is drawn toward what the other
   risks in its reference class have actually shown, as hard as they agree
   with one another, and recorded with the prior. The risk function can give
   a class outside industry data, which it pools with from its first risk.
+  When a class has moved since a risk's estimate was set, the risk says so,
+  and its owner can accept pooling it again.
 
 - **Diversification credit:** a parent's tail budget can be allocated on the
   strength of its children not all having their worst years at once,

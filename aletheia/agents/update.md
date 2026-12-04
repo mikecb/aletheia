@@ -106,6 +106,11 @@ Operational signals each have their place:
   `record_control`, not as evidence about the risk, which the control's
   reliability already carries.
 
+Where `get_risk` shows `class_has_moved`, the risk's reference class has
+gained or lost members or outside data since its starting estimate was set.
+If that matters for the risk, propose pooling it again with `propose_repool`;
+its owner decides. It is not evidence, so do not submit it as such.
+
 `get_horizon` shows what a scope's position adds up to over five and ten
 years, which is where a driver that will arrive sooner or later, or a plan
 with a date, shows its effect.
