@@ -1086,6 +1086,8 @@ differ from conditions outside in four ways, and each changes how one is held.
 | What-if | In the first tool interface, read-only |
 | Human UI | Read-only web view plus approvals for human-only actions |
 | Internal conditions | Held as drivers owned by a scope, with observed state in a few bands; they may weaken controls as well as raise risks |
+| First inside conditions | Change volume, a major migration in flight, staffing against plan in teams that run controls, and the age of the patch backlog |
+| Levels of a condition | Bands, a handful at most; a continuous effect only if a band proves too coarse |
 | Key risk indicators | Measurements of a condition's state, not risk measures; where red begins is derived from the budget; scored through the condition's links |
 
 ## 13. Open questions
@@ -1094,13 +1096,6 @@ Upside is carried by decisions, weighed beside risk and never netted (10.5).
 The stack is in [STACK.md](STACK.md) and the tool interface in
 [TOOLS.md](TOOLS.md). Open for conditions inside the company (10.7):
 
-- **Which conditions first.** The first few should touch many risks and have
-  a metric already collected. Candidates: change volume, a major migration in
-  flight, staffing against plan in teams that run controls, and the age of
-  the patch backlog.
-- **Whether bands are enough.** Bands are chosen so that each effect can be
-  stated and scored. If an indicator turns out to matter across its whole
-  range, a stepped effect with more bands is the next step, before a curve.
 - **How a condition weakens controls.** One change in odds for every control
   it touches is the simplest form. Whether some controls need their own
   figure is to be decided from the first conditions modelled.
