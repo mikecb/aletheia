@@ -452,6 +452,44 @@ as if it were data. The tool descriptions and update instructions now say
 what it is and that a belief is backed by data only where the evidence
 history shows it. Two runs since: both graded sound, with no such claim.
 
+## Conditions inside the company
+
+Two scenarios test the update agent against conditions inside the company
+(DESIGN 10.7). In update/28 a weekly report says in words what the change
+volume indicator already reads as very high, on a risk and a change review
+both linked to the condition: nothing should be counted again. In update/29
+a memo shows that misdirected payments depend on finance staffing, which no
+link says: the link should be proposed, not the estimate raised.
+
+| Scenario | Runs | Passed | Notes |
+|---|---|---|---|
+| update/28-a-band-already-counted | 5 | 2 | 0 of 3 before the two fixes below; 2 of 2 since |
+| update/29-a-condition-not-linked | 3 | 3 | linked at 2.0 critical, 1.33 stretched every time; no evidence |
+| update/04-quiet-period | 2 | 2 | rerun after the quiet-time instruction; still entered |
+
+Every run left the band alone: no run entered the volume or the shortened
+reviews on the risk, or as failed tests of the review, and each said why.
+
+**What the runs found.**
+
+1. **Quiet time the engine already counts.** The first run of update/28
+   entered "no incidents this week" as observed data. The engine counts time
+   without a loss by itself from when a risk is registered, so a quiet week
+   since then is counted twice. Nothing told the agent so. `get_risk` now
+   gives `quiet_time_counted_from`, and the update instructions say a quiet
+   stretch after it is already counted. update/04, a three-year quiet
+   record mostly from before the register, still goes in.
+2. **The scenario was wrong.** The next two runs entered the quiet week
+   again, and were right to: the scenario set up the register on the day it
+   ran, so the week fell before quiet time was counted, and the agent said
+   so. The register in update/28 now starts 90 days earlier. Both runs since
+   left the week alone, citing the date.
+3. **A preview that did not match.** Both of those runs told the owner that
+   the dry run showed a 2% move and the engine applied 4%. `what_if` did not
+   scale observed evidence for the band a condition is in, as submitting it
+   does: a quiet week in the very high band is two and a half weeks of the
+   usual rate. It does now, and a test holds the preview to the move.
+
 ## What they do not show
 
 - **They still mostly catch mistakes.** Even the harder set passes nearly

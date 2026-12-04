@@ -4145,16 +4145,18 @@ class Service:
             inference.update(
                 inference.current_beliefs(risk), change["factor"], change["observations"]
             )
-            risk.evidence.append(
-                Evidence(
-                    id=f"hypothetical_{i}",
-                    factor=change["factor"],
-                    observations=change["observations"],
-                    summary="hypothetical",
-                    submitted_by=principal.id,
-                    recorded_at=self.store.clock(),
-                )
+            ev = Evidence(
+                id=f"hypothetical_{i}",
+                factor=change["factor"],
+                observations=change["observations"],
+                summary="hypothetical",
+                submitted_by=principal.id,
+                recorded_at=self.store.clock(),
             )
+            # Scaled for controls and condition bands as submit_evidence would,
+            # so the preview is the move it makes.
+            self._scale_evidence(after, risk, [ev])
+            risk.evidence.append(ev)
         elif kind == "driver_evidence":
             d = (
                 after.drivers.get(change["driver_id"])

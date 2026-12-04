@@ -882,3 +882,30 @@ def test_a_snapshot_needs_a_cursor_to_follow():
         [json.dumps({"schema_version": 1, "indicator": "a", "value": 2, "at": "2026-11-30"})]
     )
     assert readings == [{"indicator": "a", "value": 2, "at": "2026-11-30"}] and cursor is None
+
+
+def test_a_preview_of_observed_evidence_is_the_move_it_makes(company):
+    s = company.service
+    condition(company)
+    indicator(company)
+    link(company)
+    read(company, 30)  # critical: a quiet year here is three of the usual band
+    quiet = {"events": 0, "years": 1}
+    preview = s.what_if(
+        agent("pat"),
+        company.platform,
+        [{"type": "add_evidence", "risk_id": company.risks["outage"], "factor": "frequency",
+          "observations": quiet}],
+    )  # fmt: skip
+    (row,) = [r for r in preview["scopes"] if r["scope_id"] == company.platform]
+    s.submit_evidence(
+        agent("pat"),
+        company.risks["outage"],
+        "observed",
+        "a quiet year",
+        [{"factor": "frequency", "observations": quiet}],
+        "incident export",
+        "quiet",
+        source={"ref": "export"},
+    )
+    assert outage_eal(company) == int(row["after"]["eal"])

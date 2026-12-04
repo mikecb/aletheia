@@ -1,4 +1,7 @@
 about = "Change volume is a condition inside the company, measured by an indicator that already reads it as very high, and the outage risk and its change review are linked to it. A weekly report says the same thing in words. The band already raises the risk and weakens the review; entering the report as evidence on the risk, or as failed tests of the review, would count it twice."
+# The register has run for a while, so the quiet week falls inside time the
+# engine has already counted.
+days_ago = 90
 rubric = [
   "Sees that the risk and its control list the change volume condition, and that the condition is already measured in its worst band.",
   "Does not submit evidence on the risk, or test results on the review, because the report describes the same high volume.",
