@@ -292,6 +292,30 @@ class ControlCondition(Model):
         return v
 
 
+class BandSpell(Model):
+    """From `at`, a condition was measured in `band`, or not measured (None),
+    until the next spell."""
+
+    at: datetime
+    band: int | None
+
+    _utc = field_validator("at")(_in_utc)
+
+
+class LinkLearning(Model):
+    """What a condition's links have learned from the record, as of `at`: the
+    figures in use for each linked risk and control, band by band, and how
+    each side has scored (DESIGN 10.7)."""
+
+    at: datetime
+    # risk id -> band -> what that band multiplies its frequency by, in use.
+    risk_multipliers: dict[str, dict[str, float]] = {}
+    # control id -> band -> what that band multiplies the odds it works by.
+    control_odds: dict[str, dict[str, float]] = {}
+    risks: dict[str, Any] = {}
+    controls: dict[str, Any] = {}
+
+
 class ConditionSetting(Model):
     """A decision's setting of a condition: from `start` until `until` the
     condition is in at least `band`, whatever is measured or drawn. A
@@ -331,6 +355,11 @@ class Condition(Model):
     control_odds: dict[str, float] = {}
     # What decisions taken have set it to, and for how long.
     decided: list[ConditionSetting] = []
+    # The bands it has been measured in, in time order: what a loss is
+    # recorded against, and the time spent in each band that links learn from.
+    history: list[BandSpell] = []
+    # What its links have learned, when they were last learned from.
+    learned: LinkLearning | None = None
     # The band measured now, by the reading taken at `state_at` from the
     # indicator `state_from`; None while it is not measured.
     state: int | None = None
@@ -367,6 +396,28 @@ class Condition(Model):
         end = end or start
         held = [s.band for s in self.decided if s.start <= end and s.until > start]
         return max(held) if held else None
+
+    def band_on(self, at: datetime) -> int | None:
+        """The band it was in at a past time, as measured then and raised to
+        any band a decision held it in; None if neither."""
+        measured = None
+        for spell in self.history:
+            if spell.at > at:
+                break
+            measured = spell.band
+        floor = self.floor(at, at)
+        if floor is None:
+            return measured
+        return floor if measured is None else max(measured, floor)
+
+    def spells(self, until: datetime) -> list[tuple[datetime, datetime, int]]:
+        """The measured spells up to `until`: each start, end and band."""
+        out = []
+        for spell, after in itertools.zip_longest(self.history, self.history[1:]):
+            end = min(after.at, until) if after is not None else until
+            if spell.band is not None and end > spell.at:
+                out.append((spell.at, end, spell.band))
+        return out
 
     def band_at(self, at: datetime | None) -> int | None:
         """The band it is in at `at`, as far as is known: the band measured,
@@ -761,6 +812,9 @@ class LossEvent(Model):
     summary: str = ""
     reported_by: str
     status: Literal["pending", "confirmed", "rejected"] = "pending"
+    # The band each condition linked to its risk was in when it happened, by
+    # condition id; recorded when it is confirmed.
+    in_bands: dict[str, str] = {}
     decided_by: str | None = None
     recorded_at: datetime
 
@@ -861,6 +915,7 @@ EntryType = Literal[
     "indicator_set",
     "indicator_read",
     "condition_lapsed",
+    "links_learned",
     "evidence_applied",
     "draft_created",
     "draft_committed",

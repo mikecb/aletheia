@@ -655,3 +655,130 @@ def test_a_decision_holds_a_condition_in_a_band(company):
         == 3
     )
     assert s.verify()["consistent"]
+
+
+# --- losses record conditions, and links are learned and scored -----------------
+
+
+def loss(company, on, key, risk="outage"):
+    return company.service.report_loss_event(
+        person("pat"),
+        "loss",
+        on.date().isoformat(),
+        "it went down",
+        "postmortem",
+        key,
+        risk_id=company.risks[risk],
+        cost=50_000,
+    )
+
+
+def spend(company, days, value):
+    """Let time pass, then read the indicator."""
+    company.store.clock.now += timedelta(days=days)
+    read(company, value)
+
+
+def test_a_loss_records_the_band_its_conditions_were_in(company):
+    s = company.service
+    condition(company)
+    indicator(company)
+    link(company)
+    before = company.store.clock.now
+    spend(company, 1, 30)  # critical from here
+    spend(company, 40, 2)  # back to normal
+    critical_day = company.store.clock.now - timedelta(days=20)
+    loss(company, critical_day, "l1")
+    loss(company, company.store.clock.now, "l2")
+    loss(company, before - timedelta(days=30), "l3")  # before any reading
+    rows = {
+        r["occurred_at"][:10]: r["in_bands"] for r in s.list_losses(agent("pat"))["loss_events"]
+    }
+    assert rows[critical_day.date().isoformat()] == {"cond_staffing": "critical"}
+    assert rows[company.store.clock.now.date().isoformat()] == {"cond_staffing": "normal"}
+    assert rows[(before - timedelta(days=30)).date().isoformat()] == {}
+    assert s.verify()["consistent"]
+
+
+def test_links_learn_from_losses_in_each_band(company):
+    s = company.service
+    condition(company)
+    indicator(company)
+    link(company, {"stretched": 1.5, "critical": 2})
+    spend(company, 0, 2)  # normal for half a year
+    spend(company, 182, 30)  # then critical for half a year
+    for k in range(8):
+        spend(company, 20, 30)  # still critical
+        loss(company, company.store.clock.now - timedelta(days=10), f"c{k}")
+    company.store.clock.now += timedelta(days=30)
+    out = s.calibrate()
+    assert out["links_flagged"] == []
+    view = s.get_condition(agent("pat"), "cond_staffing")
+    learned = view["learning"]["risks"]
+    assert learned["by_band"]["critical"]["events"] == 8
+    assert learned["by_band"]["normal"]["events"] == 0
+    assert learned["by_band"]["critical"]["correction"] > 1
+    assert learned["log_gain"] > 0 and learned["counted_for"] == 1
+    (row,) = view["risks_depending_on_it"]
+    # Worse in the critical band than was said, and so in use.
+    assert row["multipliers"]["critical"] == 2 and row["in_use"]["critical"] > 2
+    (r,) = s.get_risk(agent("pat"), company.risks["outage"])["conditions"]
+    assert r["in_use"] == row["in_use"]
+    assert s.verify()["consistent"]
+
+
+def test_a_link_that_predicts_badly_counts_for_less_and_is_flagged(company):
+    s = company.service
+    condition(company)
+    indicator(company)
+    link(company, {"stretched": 3, "critical": 6})
+    spend(company, 0, 30)  # critical for half a year, and nothing happens
+    spend(company, 182, 2)  # then normal, and everything does
+    for k in range(10):
+        spend(company, 15, 2)  # still normal
+        loss(company, company.store.clock.now - timedelta(days=5), f"n{k}")
+    company.store.clock.now += timedelta(days=40)
+    out = s.calibrate()
+    assert out["links_flagged"] == ["cond_staffing"]
+    learned = s.get_condition(agent("pat"), "cond_staffing")["learning"]["risks"]
+    assert learned["log_gain"] < 0 and learned["counted_for"] == pytest.approx(0.25)
+    (row,) = s.get_condition(agent("pat"), "cond_staffing")["risks_depending_on_it"]
+    assert row["in_use"]["critical"] < 2
+    (item,) = [
+        a
+        for a in s.list_my_actions(person("rita"))["actions"]
+        if a["type"] == "review_condition_links"
+    ]
+    assert item["condition_id"] == "cond_staffing" and item["sides"] == ["risks"]
+    assert not [
+        a
+        for a in s.list_my_actions(agent("pat"))["actions"]
+        if a["type"] == "review_condition_links"
+    ]
+    assert s.verify()["consistent"]
+
+
+def test_control_links_learn_from_tests_in_each_band(company):
+    s = company.service
+    condition(company, control_odds={"stretched": 0.5, "critical": 0.1})
+    indicator(company)
+    read(company, 30)  # critical
+    c = weakened_control(company, [{"condition_id": "cond_staffing"}])
+    # A tenth of the odds, and yet it passes every test.
+    for k in range(6):
+        s.record_control(
+            agent("pat"),
+            company.risks["outage"],
+            "drill",
+            f"drill{k}",
+            control_id=c["control_id"],
+            tests={"tests": 5, "failures": 0},
+        )
+    s.calibrate()
+    learning = s.get_condition(agent("pat"), "cond_staffing")["learning"]["controls"]
+    assert learning["by_band"]["critical"]["tests"] == 30
+    assert learning["by_band"]["critical"]["failures"] == 0
+    assert learning["log_gain"] < 0 and learning["flagged"]
+    (weak,) = s.get_condition(agent("pat"), "cond_staffing")["controls_it_weakens"]
+    assert weak["odds_by_band"]["critical"] > 0.1
+    assert s.verify()["consistent"]

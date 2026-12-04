@@ -145,11 +145,21 @@ def simulate_bands(state: RegisterState, year: int = 1, was: dict | None = None)
     }
 
 
+def risk_band_multipliers(link, condition, risk_id: str) -> list[float]:
+    """What each of a condition's bands multiplies a linked risk's frequency
+    by: 1 in the first band, then what its link has learned where it has, and
+    what was stated otherwise."""
+    learned = condition.learned.risk_multipliers.get(risk_id) if condition.learned else None
+    return [1.0] + [
+        (learned or {}).get(b, link.multipliers.get(b, 1.0)) for b in condition.bands[1:]
+    ]
+
+
 def condition_key(state: RegisterState, risk, year: int = 1) -> list:
     """What a risk's conditions contribute to its cache key."""
     return [
         [
-            sorted(link.multipliers.items()),
+            risk_band_multipliers(link, c, risk.id),
             simulation.condition_signature(c),
             year_floor(state, c, year),
         ]
@@ -165,7 +175,7 @@ def condition_factor(state: RegisterState, risk, bands_on) -> np.ndarray | None:
         return None
     factor = np.ones(state.settings.trials)
     for link, c in links:
-        table = np.array([1.0] + [link.multipliers.get(b, 1.0) for b in c.bands[1:]])
+        table = np.array(risk_band_multipliers(link, c, risk.id))
         factor = factor * table[bands_on(c.id)]
     return factor
 
@@ -179,12 +189,17 @@ def control_condition_links(state: RegisterState, control) -> list:
     ]
 
 
-def control_band_odds(link, condition) -> list[float]:
+def control_band_odds(link, condition, control_id: str | None = None) -> list[float]:
     """What each of a condition's bands multiplies the odds a linked control
-    works by: 1 in the first band, then the control's own figure where it
-    gives one and the condition's shared one otherwise."""
+    works by: 1 in the first band, then what the link has learned where it
+    has, and otherwise the control's own figure where it gives one and the
+    condition's shared one where it does not."""
+    learned = (
+        condition.learned.control_odds.get(control_id) if condition.learned and control_id else None
+    )
     return [1.0] + [
-        link.odds.get(b, condition.control_odds.get(b, 1.0)) for b in condition.bands[1:]
+        (learned or {}).get(b, link.odds.get(b, condition.control_odds.get(b, 1.0)))
+        for b in condition.bands[1:]
     ]
 
 
@@ -194,7 +209,7 @@ def control_odds(state: RegisterState, controls, bands_on) -> dict[str, np.ndarr
     out: dict[str, np.ndarray] = {}
     for control in controls:
         for link, c in control_condition_links(state, control):
-            table = np.array(control_band_odds(link, c))
+            table = np.array(control_band_odds(link, c, control.id))
             if np.all(table == 1.0):
                 continue
             out[control.id] = out.get(control.id, 1.0) * table[bands_on(c.id)]
@@ -206,7 +221,7 @@ def controls_condition_key(state: RegisterState, controls, year: int = 1) -> lis
     return [
         [
             control.id,
-            control_band_odds(link, c),
+            control_band_odds(link, c, control.id),
             simulation.condition_signature(c),
             year_floor(state, c, year),
         ]
@@ -223,7 +238,7 @@ def odds_now(state: RegisterState, control) -> float:
     for link, c in control_condition_links(state, control):
         band = c.band_at(state.as_of)
         if band:
-            odds *= control_band_odds(link, c)[band]
+            odds *= control_band_odds(link, c, control.id)[band]
     return odds
 
 
@@ -245,7 +260,7 @@ def band_multiplier(state: RegisterState, risk) -> float:
     for link, c in condition_links(state, risk):
         band = c.band_at(state.as_of)
         if band:
-            factor *= link.multipliers.get(c.bands[band], 1.0)
+            factor *= risk_band_multipliers(link, c, risk.id)[band]
     return factor
 
 

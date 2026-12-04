@@ -7,12 +7,13 @@ written, so `apply` itself never rejects."""
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from pydantic import Field
 
 from .model import (
+    BandSpell,
     Beliefs,
     Breach,
     Budget,
@@ -26,6 +27,7 @@ from .model import (
     Evidence,
     Indicator,
     Job,
+    LinkLearning,
     LossEvent,
     Model,
     Notification,
@@ -224,8 +226,22 @@ def apply(state: RegisterState, entry: Entry) -> None:
             condition.state = p["band"]
             condition.state_at = indicator.last_at
             condition.state_from = indicator.id
+            condition.history.append(BandSpell(at=indicator.last_at, band=p["band"]))
         case "condition_lapsed":
-            state.conditions[p["condition_id"]].state = None
+            condition = state.conditions[p["condition_id"]]
+            lapsed = entry.recorded_at
+            indicator = state.indicators.get(p.get("indicator_id") or "")
+            if indicator is not None and condition.state_at is not None:
+                # Unmeasured from when the reading ran out, not from when noticed.
+                lapsed = min(
+                    lapsed, condition.state_at + timedelta(days=2 * indicator.cadence_days)
+                )
+            condition.state = None
+            condition.history.append(BandSpell(at=lapsed, band=None))
+        case "links_learned":
+            for cid, raw in p["learned"].items():
+                if cid in state.conditions:
+                    state.conditions[cid].learned = LinkLearning(**raw)
         case "risks_marked_distinct":
             pair = "|".join(sorted(p["risk_ids"]))
             if pair not in state.distinct_risks:
@@ -436,6 +452,9 @@ def _repoint(state: RegisterState, old: str, new: str) -> None:
 
 
 def _apply_loss_evidence(state: RegisterState, p: dict) -> None:
+    if "in_bands" in p:
+        event_id = p.get("event_id") or p["event"]["id"]
+        state.losses[event_id].in_bands = p["in_bands"]
     for ev in p.get("evidence", []):
         state.risks[p["risk_id"]].evidence.append(Evidence(**ev))
 

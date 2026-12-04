@@ -16,7 +16,7 @@ from typing import Any
 import numpy as np
 from pydantic import ValidationError
 
-from . import calibration, escalation, inference, notify, pooling, reorg, simulation
+from . import calibration, escalation, inference, links, notify, pooling, reorg, simulation
 from . import exposure as exp
 from .model import (
     HARM_CLASSES,
@@ -819,6 +819,26 @@ class Service:
                     "since": max(a.created_at, b.created_at).isoformat(),
                 }
             )
+        if "risk_function" in self._roles(state, principal):
+            for c in sorted(state.conditions.values(), key=lambda c: c.id):
+                if c.learned is None:
+                    continue
+                sides = [x for x in ("risks", "controls") if getattr(c.learned, x).get("flagged")]
+                if sides:
+                    # Its links have not predicted better than no link: the
+                    # indicator may be managed rather than the condition.
+                    items.append(
+                        {
+                            "type": "review_condition_links",
+                            "condition_id": c.id,
+                            "name": c.name,
+                            "sides": sides,
+                            "counted_for": {x: getattr(c.learned, x)["counted_for"] for x in sides},
+                            "how": "Look at get_condition's learning. Revise the bands or "
+                            "the figures with set-condition, or have owners change the links.",
+                            "since": c.learned.at.isoformat(),
+                        }
+                    )
         now = self.store.clock()
         for risk in state.active_risks():
             if risk.scope_id not in mine:
@@ -1456,6 +1476,13 @@ class Service:
                     "condition_id": c.id,
                     "name": c.name,
                     "multipliers": {b: link.multipliers.get(b, 1.0) for b in c.bands[1:]},
+                    "in_use": dict(
+                        zip(
+                            c.bands[1:],
+                            exp.risk_band_multipliers(link, c, risk.id)[1:],
+                            strict=True,
+                        )
+                    ),
                     **self._condition_measured(c, state),
                 }
                 for link, c in exp.condition_links(state, risk)
@@ -2177,7 +2204,14 @@ class Service:
                 else:
                     # New bands: what was measured, or decided, no longer names
                     # one of them.
-                    kept |= {"state": None, "state_at": None, "state_from": None, "decided": []}
+                    kept |= {
+                        "state": None,
+                        "state_at": None,
+                        "state_from": None,
+                        "decided": [],
+                        "history": [],
+                        "learned": None,
+                    }
             if existing is not None and "control_odds" not in condition:
                 # Keep the figures for bands that are still there.
                 after = condition.get("bands", existing.bands)
@@ -2422,6 +2456,14 @@ class Service:
                 "title": r.spec.title,
                 "scope": self._scope_name(state, r.scope_id),
                 "multipliers": {b: link.multipliers.get(b, 1.0) for b in condition.bands[1:]},
+                # In use: what the link has learned from the record, where it has.
+                "in_use": dict(
+                    zip(
+                        condition.bands[1:],
+                        exp.risk_band_multipliers(link, condition, r.id)[1:],
+                        strict=True,
+                    )
+                ),
             }
             for r in sorted(state.active_risks(), key=lambda r: r.id)
             for link in r.spec.conditions
@@ -2434,7 +2476,9 @@ class Service:
                 "risk_id": c.risk_id,
                 "odds_by_band": dict(
                     zip(
-                        condition.bands[1:], exp.control_band_odds(link, condition)[1:], strict=True
+                        condition.bands[1:],
+                        exp.control_band_odds(link, condition, c.id)[1:],
+                        strict=True,
                     )
                 ),
                 "own_figures_for": sorted(link.odds),
@@ -2472,6 +2516,17 @@ class Service:
             # control works by, unless the control gives its own figure.
             "control_odds": {b: condition.control_odds.get(b, 1.0) for b in condition.bands[1:]},
             "controls_it_weakens": controls,
+            # What its links have learned from losses and tests in each band,
+            # and how far each side is counted for its predictions.
+            "learning": (
+                {
+                    "at": condition.learned.at.isoformat(),
+                    "risks": condition.learned.risks,
+                    "controls": condition.learned.controls,
+                }
+                if condition.learned
+                else None
+            ),
             # The scope's 12-month measures with the condition held in each band.
             "if_in_band": by_band,
             "red_line": red_line,
@@ -4511,6 +4566,8 @@ class Service:
             "untrusted_summary": e.summary,
             "reported_by": e.reported_by,
             "decided_by": e.decided_by,
+            # The band each condition linked to its risk was in when it happened.
+            "in_bands": e.in_bands,
         }
 
     @staticmethod
@@ -4545,7 +4602,17 @@ class Service:
         risk = tx.state.risks[event.risk_id]
         evidence = self._loss_evidence(risk, event, who, self.store.clock())
         self._scale_evidence(tx.state, risk, evidence)
-        return {"risk_id": risk.id, "evidence": [ev.model_dump(mode="json") for ev in evidence]}
+        out = {"risk_id": risk.id, "evidence": [ev.model_dump(mode="json") for ev in evidence]}
+        # The band each condition linked to the risk was in when it happened,
+        # from the readings then current and the decisions then holding it.
+        in_bands = {}
+        for _, c in exp.condition_links(tx.state, risk):
+            band = c.band_on(event.occurred_at)
+            if band is not None:
+                in_bands[c.id] = c.bands[band]
+        if in_bands:
+            out["in_bands"] = in_bands
+        return out
 
     def _after_confirmation(self, tx: Transaction, event: LossEvent) -> None:
         if event.risk_id is None:
@@ -4697,6 +4764,14 @@ class Service:
             past = fold(self.store.entries(until=now - timedelta(days=365.25)))
             result = calibration.compute(state, now, past if past.scopes else None)
             self._system(tx, SCHEDULER, "calibration_updated", {"calibration": result})
+            learned = links.learn(state, now)
+            if learned:
+                self._system(
+                    tx,
+                    SCHEDULER,
+                    "links_learned",
+                    {"learned": {cid: x.model_dump(mode="json") for cid, x in learned.items()}},
+                )
 
             horizon = now - timedelta(days=state.settings.stale_after_days)
             recently = {
@@ -4730,6 +4805,12 @@ class Service:
                 "flags": len(result["flags"]),
                 "unmatched_events": len(result["unmatched_events"]),
                 "jobs_created": jobs,
+                # Conditions whose links have predicted no better than none.
+                "links_flagged": sorted(
+                    cid
+                    for cid, x in learned.items()
+                    if x.risks.get("flagged") or x.controls.get("flagged")
+                ),
             }
 
     @staticmethod
@@ -6124,7 +6205,7 @@ class Service:
                     else None
                 ),
                 "odds_by_band": dict(
-                    zip(cond.bands[1:], exp.control_band_odds(link, cond)[1:], strict=True)
+                    zip(cond.bands[1:], exp.control_band_odds(link, cond, c.id)[1:], strict=True)
                 ),
                 # Bands where the control's own figure replaces the shared one.
                 "own_figures_for": sorted(link.odds),
