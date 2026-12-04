@@ -56,10 +56,10 @@ def test_a_new_risk_starts_nearer_what_its_class_has_shown(company):
         reference_class="  ransomware on a MID-SIZE saas company ",  # same class
     )
     assert mean(company, pooled) > mean(company, alone) * 1.5
-    view = s.get_risk(agent("pat"), pooled)["starting_frequency_pooled"]
+    view = s.get_risk(agent("pat"), pooled)["pooled_with_class"]["frequency"]
     assert view["members"] == 4 and view["events_seen"] == 32 and view["years_seen"] == 16
     assert view["class_belief"]["events_a_year"] > view["stated_belief"]["events_a_year"]
-    assert s.get_risk(agent("pat"), alone)["starting_frequency_pooled"] is None
+    assert s.get_risk(agent("pat"), alone)["pooled_with_class"] is None
     (prior, *_) = s.get_estimate_history(agent("pat"), pooled, "frequency")["chain"]
     assert prior["pooled"]["members"] == 4
     assert "pooled" not in s.get_estimate_history(agent("pat"), pooled, "magnitude")["chain"][0]
@@ -71,12 +71,12 @@ def test_too_few_members_or_a_different_shape_do_not_pool(company):
     member(company, 2, 8, 4)
     s = company.service
     two = add_risk(s, "pat", company.platform, "Two members", reference_class=CLASS)
-    assert s.get_risk(agent("pat"), two)["starting_frequency_pooled"] is None
+    assert s.get_risk(agent("pat"), two)["pooled_with_class"] is None
     # A risk whose frequency counts attempts is not pooled with one that
     # counts losses.
     member(company, 3, 8, 4, vulnerability={"low": 0.1, "high": 0.5})
     three = add_risk(s, "pat", company.platform, "Still two alike", reference_class=CLASS)
-    assert s.get_risk(agent("pat"), three)["starting_frequency_pooled"] is None
+    assert s.get_risk(agent("pat"), three)["pooled_with_class"] is None
     # Judgement is not a member's record: only what was observed counts.
     unobserved = add_risk(s, "pat", company.platform, "Never observed", reference_class=CLASS)
     s.submit_evidence(
@@ -97,7 +97,7 @@ def test_too_few_members_or_a_different_shape_do_not_pool(company):
         0.5,
     )
     four = add_risk(s, "pat", company.platform, "Still too few", reference_class=CLASS)
-    assert s.get_risk(agent("pat"), four)["starting_frequency_pooled"] is None
+    assert s.get_risk(agent("pat"), four)["pooled_with_class"] is None
 
 
 def test_a_risk_is_never_pooled_with_its_own_record(company):
@@ -108,11 +108,11 @@ def test_a_risk_is_never_pooled_with_its_own_record(company):
     )
     s.decide_proposal(agent("pat"), challenged["proposal_id"], "accept", "ok", "c1a")
     # Two others remain: too few, so its restated frequency stands alone.
-    assert s.get_risk(agent("pat"), ids[0])["starting_frequency_pooled"] is None
+    assert s.get_risk(agent("pat"), ids[0])["pooled_with_class"] is None
     member(company, 9, 8, 4)
     again = s.challenge_estimate(agent("ceo"), ids[0], "again", "c2", ranges={"frequency": LOW})
     s.decide_proposal(agent("pat"), again["proposal_id"], "accept", "ok", "c2a")
-    view = s.get_risk(agent("pat"), ids[0])["starting_frequency_pooled"]
+    view = s.get_risk(agent("pat"), ids[0])["pooled_with_class"]["frequency"]
     assert view["members"] == 3 and view["years_seen"] == 12
 
 
@@ -136,9 +136,9 @@ def test_reference_classes_are_listed_within_your_authority(company):
     pats = {c["reference_class"]: c for c in s.list_reference_classes(agent("pat"))["classes"]}
     assert set(pats) == {pooling.class_key(CLASS)}
     assert pats[pooling.class_key(CLASS)]["risks_you_can_see"] == 3
-    assert pats[pooling.class_key(CLASS)]["pools_now"] is True
+    assert pats[pooling.class_key(CLASS)]["pools_now"] == ["frequency"]
     dees = {c["reference_class"]: c for c in s.list_reference_classes(agent("dee"))["classes"]}
-    assert set(dees) == {"insider misuse"} and dees["insider misuse"]["pools_now"] is False
+    assert set(dees) == {"insider misuse"} and dees["insider misuse"]["pools_now"] == []
     assert len(s.list_reference_classes(agent("ceo"))["classes"]) == 2
 
 
@@ -152,3 +152,85 @@ def test_stated_and_class_beliefs_add_as_bodies_of_evidence(company):
     cls = GammaBelief(**record["class_prior"])
     assert combined.shape == pytest.approx(stated.shape + cls.shape)
     assert combined.rate == pytest.approx(stated.rate + cls.rate)
+
+
+def observe(company, rid, factor, obs, key, who="pat"):
+    evidence(company.service, who, rid, factor, obs, key)
+
+
+def test_a_new_risk_starts_nearer_the_losses_its_class_has_seen(company):
+    s = company.service
+    for n in range(3):
+        rid = add_risk(s, "pat", company.platform, f"Costly {n}", reference_class=CLASS)
+        observe(company, rid, "magnitude", {"costs": [4e6, 6e6, 5e6]}, f"c{n}")
+    alone = add_risk(s, "pat", company.platform, "Alone")
+    joined = add_risk(s, "pat", company.platform, "Joined", reference_class=CLASS)
+
+    def typical(rid):
+        return s.get_risk(agent("pat"), rid)["estimate"]["magnitude"]["p50"]
+
+    assert typical(joined) > typical(alone) * 3
+    view = s.get_risk(agent("pat"), joined)["pooled_with_class"]
+    assert set(view) == {"magnitude"}  # nothing observed on their frequency
+    assert view["magnitude"]["members"] == 3 and view["magnitude"]["costs_seen"] == 9
+    assert int(view["magnitude"]["class_belief"]["typical_loss"]) > 3e6
+    (prior, *_) = s.get_estimate_history(agent("pat"), joined, "magnitude")["chain"]
+    assert prior["pooled"]["members"] == 3
+    assert "pooled" not in s.get_estimate_history(agent("pat"), joined, "frequency")["chain"][0]
+
+
+def test_a_new_risk_starts_nearer_how_often_its_class_has_been_breached(company):
+    s = company.service
+    vuln = {"low": 0.01, "high": 0.2}
+    for n in range(3):
+        rid = add_risk(
+            s, "pat", company.platform, f"Phished {n}", reference_class=CLASS, vulnerability=vuln
+        )
+        observe(company, rid, "vulnerability", {"trials": 20, "losses": 12}, f"v{n}")
+    alone = add_risk(s, "pat", company.platform, "Alone", vulnerability=vuln)
+    joined = add_risk(
+        s, "pat", company.platform, "Joined", reference_class=CLASS, vulnerability=vuln
+    )
+
+    def chance(rid):
+        return s.get_risk(agent("pat"), rid)["estimate"]["vulnerability"]["mean"]
+
+    assert chance(joined) > chance(alone) * 2
+    view = s.get_risk(agent("pat"), joined)["pooled_with_class"]["vulnerability"]
+    assert view["attempts_seen"] == 60 and view["losses_seen"] == 36
+    classes = {c["reference_class"]: c for c in s.list_reference_classes(agent("pat"))["classes"]}
+    assert classes[pooling.class_key(CLASS)]["pools_now"] == ["vulnerability"]
+
+
+def test_restating_one_factor_keeps_the_others_pooling(company):
+    s = company.service
+    ids = []
+    for n in range(4):
+        rid = member(company, n, 8, 4)
+        observe(company, rid, "magnitude", {"costs": [4e6, 6e6]}, f"c{n}")
+        ids.append(rid)
+    view = s.get_risk(agent("pat"), ids[0])["pooled_with_class"]
+    assert view is None  # created before the class had members
+    out = s.challenge_estimate(
+        agent("ceo"), ids[0], "class", "c1", ranges={"magnitude": {"low": 1e5, "high": 1e6}}
+    )
+    s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "c1a")
+    assert set(s.get_risk(agent("pat"), ids[0])["pooled_with_class"]) == {"magnitude"}
+    out = s.challenge_estimate(agent("ceo"), ids[0], "class", "c2", ranges={"frequency": LOW})
+    s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "c2a")
+    view = s.get_risk(agent("pat"), ids[0])["pooled_with_class"]
+    assert set(view) == {"frequency", "magnitude"} and view["frequency"]["members"] == 3
+    assert s.verify()["consistent"]
+
+
+def test_a_record_of_frequency_alone_is_still_read():
+    old = {
+        "reference_class": "x",
+        "members": 3,
+        "events": 1,
+        "years": 2,
+        "class_prior": {"shape": 1, "rate": 2},
+        "stated_prior": {"shape": 1, "rate": 2},
+    }
+    assert pooling.by_factor(old) == {"frequency": old}
+    assert pooling.by_factor(None) == {}

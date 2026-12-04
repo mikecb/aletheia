@@ -207,7 +207,8 @@ evidence is thin and moves away as its own evidence accumulates.
 
 - A reference class is the risks that name it and have the same shape: a
   frequency of attempts or of losses, a rate that needs a driver or not.
-- Only what was observed on the other members counts: events over years. A
+- Only what was observed on the other members counts: events over years for
+  frequency, attempts and losses for vulnerability, costs for magnitude. A
   judgement on one risk is not evidence about another.
 - The members' rates are taken to come from one population. The class pulls
   as hard as its members agree: members with very different records leave it
@@ -216,10 +217,13 @@ evidence is thin and moves away as its own evidence accumulates.
   evidence, so the starting frequency rests on both. Evidence on the risk
   itself then accumulates on top, and the class matters less and less.
 - It happens when a starting prior is set (a new risk, or a restated
-  frequency) and is recorded with the prior, so an estimate is still a pure
+  range, for the factors restated) and is recorded with the prior, so an estimate is still a pure
   function of its prior and its evidence: a later change to the class does
   not reach back. A risk is never pooled with its own record.
-- Frequency first. Vulnerability and magnitude are not yet pooled.
+- Each factor pools on its own: a class whose members have recorded costs
+  but no counts informs the typical loss and not how often. For magnitude
+  the class informs the typical loss; the spread of a single loss stays the
+  estimator's.
 
 **Uncertainty counts as exposure.** The simulation draws from the full
 posterior, so not knowing is itself part of the loss distribution. A thinly

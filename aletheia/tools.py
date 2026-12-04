@@ -221,8 +221,8 @@ def build_server(
     @server.tool()
     def list_reference_classes() -> dict:
         """The reference classes named by risks you can see, with how many
-        and whether a new risk naming one would have its starting frequency
-        drawn toward the class's observed record. Name an existing class in a
+        and which factors of a new risk naming one (frequency, vulnerability,
+        magnitude) would be drawn toward the class's observed record. Name an existing class in a
         new risk's reference_class where it fits, rather than a new one."""
         return call(service.list_reference_classes)
 
@@ -241,7 +241,7 @@ def build_server(
         `risk` fields: scope_id, title, description, origin ("endogenous" with
         arises_from, or "exogenous" with at least one driver), reference_class
         (an existing one from `list_reference_classes` where it fits: its
-        other risks' observed record is pooled into the starting frequency),
+        other risks' observed record is pooled into the starting estimate),
         frequency (events per year), optional vulnerability (probability an
         attempt becomes a loss), magnitude (loss per event), drivers
         [{driver_id, frequency_multiplier}, or {driver_id, requires: true} for

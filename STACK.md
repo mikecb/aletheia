@@ -169,13 +169,26 @@ projected to the single Gamma that matches its mean and mean log rate (the
 closest Gamma to it). Matching the variance instead would let the widest,
 least likely populations decide how much the class is worth.
 
-The class's Gamma and the estimator's are added as bodies of evidence
-(shape as events, rate as years). A class is used with at least three other
-members of the same shape observed for half a year or more. The result is
+Vulnerability is the same with a Beta-binomial: members' attempts and
+losses, a population Beta with mean (on an evenly spaced log-odds grid) and
+concentration (log-uniform from 0.5 to 200), projected to the closest Beta
+(matching the mean log of the chance and of its complement). Magnitude pools
+the typical loss, the centre of the log costs: each member's mean log cost
+is Normal about the population centre with variance the population's spread
+plus its own spread of single losses over its number of costs; the centre
+and spread are integrated over a grid, and the mixture is projected to the
+Normal with its mean and variance.
+
+The class's belief and the estimator's are added as bodies of evidence:
+Gamma shape as events and rate as years, Beta a and b as losses and
+resisted attempts, and for magnitude the two Normals by precision. A class is used for a factor with at least three
+other members of the same shape with data on it (for frequency, observed
+for half a year or more). The result is
 recorded with the prior, so replay never depends on the class as it is now.
 A grid over two parameters is exact enough, deterministic, and takes
 milliseconds; a general sampler (NumPyro) is needed only for models with
-more parameters, such as pooling magnitude's spread as well as its centre.
+more parameters, such as pooling magnitude's spread of single losses as
+well as its centre.
 
 Outside data for a class (industry counts over many firm-years) is not yet
 used: a pooled count across many firms says where the population's mean is

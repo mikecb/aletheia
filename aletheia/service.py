@@ -1329,7 +1329,7 @@ class Service:
             "untrusted_description": risk.spec.description,
             "arises_from": risk.spec.arises_from,
             "reference_class": risk.spec.reference_class,
-            "starting_frequency_pooled": self._pooled_view(risk.pooled),
+            "pooled_with_class": self._pooled_view(risk.pooled),
             "owner": state.scopes[risk.scope_id].owner,
             "apportionment": risk.apportionment,
             "drivers": [link.model_dump() for link in risk.spec.drivers],
@@ -1422,8 +1422,8 @@ class Service:
                 "reference_class": risk.spec.reference_class,
                 # Where the starting frequency was drawn toward similar risks.
                 **(
-                    {"pooled": self._pooled_view(risk.pooled)}
-                    if factor == "frequency" and risk.pooled
+                    {"pooled": self._pooled_view(risk.pooled)[factor]}
+                    if factor in pooling.by_factor(risk.pooled)
                     else {}
                 ),
                 "belief": getattr(beliefs, factor).model_dump(),
@@ -1448,8 +1448,8 @@ class Service:
         """The reference classes named by risks you can see, so that a new risk
         can join an existing class rather than start a new one. Counts cover
         only risks within your authority; `pools_now` is the engine's view of
-        the whole register: whether a new risk naming this class, shaped like
-        the first one listed, would have its starting frequency pooled."""
+        the whole register: which factors of a new risk naming this class,
+        shaped like the first one listed, would be pooled with it."""
         state = self.store.read()
         classes: dict[str, dict] = {}
         firsts: dict[str, Risk] = {}
@@ -1465,8 +1465,12 @@ class Service:
             if len(row["examples"]) < 3:
                 row["examples"].append({"risk_id": risk.id, "title": risk.spec.title})
         for key, row in classes.items():
-            found = pooling.members(state, firsts[key].spec)
-            row["pools_now"] = len(found) >= pooling.MIN_MEMBERS
+            spec = firsts[key].spec
+            row["pools_now"] = [
+                f
+                for f in ("frequency", "vulnerability", "magnitude")
+                if len(pooling.members(state, spec, factor=f)) >= pooling.MIN_MEMBERS
+            ]
         return {"classes": sorted(classes.values(), key=lambda r: -r["risks_you_can_see"])}
 
     def search_register(self, principal: Principal, query: str, limit: int = 20) -> dict:
@@ -1624,40 +1628,64 @@ class Service:
         factor: float = 1.0,
         exclude: str | None = None,
         restated=None,
+        previous: dict | None = None,
     ) -> tuple[Beliefs, dict | None]:
-        """Priors fitted to a risk's ranges, with its starting frequency drawn
-        toward its reference class where the class has enough members
-        (DESIGN 5.2). `restated` names the factors being set afresh; pooling
-        applies only if frequency is one of them."""
+        """Priors fitted to a risk's ranges, each factor drawn toward its
+        reference class where the class has enough members with data on it
+        (DESIGN 5.2). `restated` names the factors being set afresh (all, if
+        None); `previous` is the risk's pooling record so far, kept for the
+        factors not restated. Returns the priors and the pooling record by
+        factor, or None where nothing was pooled."""
         fresh = inference.priors_from_spec(spec, state.settings, factor)
-        if restated is not None and "frequency" not in restated:
-            return fresh, None
-        frequency, pooled = pooling.pooled_frequency(state, spec, fresh.frequency, exclude)
-        return fresh.model_copy(update={"frequency": frequency}), pooled
+        factors = [
+            f
+            for f in ("frequency", "vulnerability", "magnitude")
+            if getattr(fresh, f) is not None and (restated is None or f in restated)
+        ]
+        record = {f: r for f, r in pooling.by_factor(previous).items() if f not in factors}
+        updates = {}
+        for f in factors:
+            updates[f], made = pooling.pooled(state, spec, f, getattr(fresh, f), exclude)
+            if made:
+                record[f] = made
+        return fresh.model_copy(update=updates), record or None
 
     @staticmethod
     def _pooled_view(pooled: dict | None) -> dict | None:
-        """How a starting frequency drew on its reference class, for reading."""
-        if not pooled:
-            return None
-        cls, stated = pooled["class_prior"], pooled["stated_prior"]
-        return {
-            "reference_class": pooled["reference_class"],
-            "members": pooled["members"],
-            "events_seen": pooled["events"],
-            "years_seen": round(pooled["years"], 2),
-            # A Gamma(shape, rate) belief is worth `shape` events in `rate` years.
-            "class_belief": {
-                "events_a_year": _p(cls["shape"] / cls["rate"]),
-                "worth_events": round(cls["shape"], 2),
-                "worth_years": round(cls["rate"], 2),
-            },
-            "stated_belief": {
-                "events_a_year": _p(stated["shape"] / stated["rate"]),
-                "worth_events": round(stated["shape"], 2),
-                "worth_years": round(stated["rate"], 2),
-            },
-        }
+        """How a risk's starting estimate drew on its reference class, by
+        factor, for reading."""
+        out = {}
+        for f, rec in pooling.by_factor(pooled).items():
+            cls, stated = rec["class_prior"], rec["stated_prior"]
+            view = {"reference_class": rec["reference_class"], "members": rec["members"]}
+            if f == "frequency":
+                # A Gamma(shape, rate) belief is worth `shape` events in `rate` years.
+                view |= {"events_seen": rec["events"], "years_seen": round(rec["years"], 2)}
+                for name, b in (("class_belief", cls), ("stated_belief", stated)):
+                    view[name] = {
+                        "events_a_year": _p(b["shape"] / b["rate"]),
+                        "worth_events": round(b["shape"], 2),
+                        "worth_years": round(b["rate"], 2),
+                    }
+            elif f == "vulnerability":
+                # A Beta(a, b) belief is worth a losses in a + b attempts.
+                view |= {"attempts_seen": rec["trials"], "losses_seen": rec["losses"]}
+                for name, b in (("class_belief", cls), ("stated_belief", stated)):
+                    view[name] = {
+                        "chance_an_attempt_succeeds": _p(b["a"] / (b["a"] + b["b"])),
+                        "worth_attempts": round(b["a"] + b["b"], 2),
+                    }
+            else:
+                # A belief about the typical loss is worth as many single
+                # losses as its spread over its uncertainty.
+                view["costs_seen"] = rec["costs"]
+                for name, b in (("class_belief", cls), ("stated_belief", stated)):
+                    view[name] = {
+                        "typical_loss": _money(math.exp(b["mu"])),
+                        "worth_losses": round(b["sigma2"] / b["tau2"], 2),
+                    }
+            out[f] = view
+        return out or None
 
     def propose_risk(
         self, principal: Principal, risk: dict, rationale: str, idempotency_key: str
@@ -3006,9 +3034,9 @@ class Service:
             if not fields:
                 raise AletheiaError("invalid_input", f"change {i}: give at least one new range")
             spec = _parse(RiskSpec, risk.spec.model_dump() | fields, f"change {i}")
-            fresh, pooled = self._starting_priors(after, spec, exclude=risk.id, restated=fields)
-            if "frequency" in fields:
-                risk.pooled = pooled
+            fresh, risk.pooled = self._starting_priors(
+                after, spec, exclude=risk.id, restated=fields, previous=risk.pooled
+            )
             risk.spec = spec
             # A restated factor starts over; evidence on other factors still counts.
             risk.priors = risk.priors.model_copy(update={f: getattr(fresh, f) for f in fields})
@@ -3798,14 +3826,18 @@ class Service:
                 state.calibration, calibration.source_of(proposal.proposed_by)
             )
             fresh, pooled = self._starting_priors(
-                state, spec, factor, exclude=risk.id, restated=proposal.ranges
+                state,
+                spec,
+                factor,
+                exclude=risk.id,
+                restated=proposal.ranges,
+                previous=risk.pooled,
             )
             # Only the restated factors start over; the evidence all still counts.
             priors = risk.priors.model_copy(update={f: getattr(fresh, f) for f in proposal.ranges})
             after.risks[risk.id].spec, after.risks[risk.id].priors = spec, priors
             payload |= {"spec": spec.model_dump(mode="json"), "priors": priors.model_dump()}
-            if "frequency" in proposal.ranges:
-                payload["pooled"] = pooled
+            payload["pooled"] = pooled
         result = {
             "proposal_id": proposal.id,
             "status": "accepted",
@@ -4069,7 +4101,7 @@ class Service:
                     }
                     spec = _parse(RiskSpec, risk.spec.model_dump() | fields, "ranges")
                     fresh, pooled = self._starting_priors(
-                        state, spec, factor, exclude=risk.id, restated=fields
+                        state, spec, factor, exclude=risk.id, restated=fields, previous=risk.pooled
                     )
                     priors = risk.priors.model_copy(update={f: getattr(fresh, f) for f in fields})
                     restated.append(
@@ -4077,7 +4109,7 @@ class Service:
                             "risk_id": risk.id,
                             "spec": spec.model_dump(mode="json"),
                             "priors": priors.model_dump(),
-                            **({"pooled": pooled} if "frequency" in fields else {}),
+                            "pooled": pooled,
                         }
                     )
             result = {

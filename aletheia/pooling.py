@@ -1,5 +1,6 @@
 """Pooling: a risk with little data of its own borrows strength from similar
-risks in the register (DESIGN 5.2, STACK 6).
+risks in the register (DESIGN 5.2, STACK 6). Frequency is described here;
+vulnerability and magnitude follow the same pattern below.
 
 Members of a reference class are risks that name the same class and have the
 same structure (a frequency of attempts or of losses; a rate that needs a
@@ -25,7 +26,7 @@ import math
 import numpy as np
 from scipy import special
 
-from .model import GammaBelief, Risk, RiskSpec
+from .model import BetaBelief, GammaBelief, LogNormalBelief, Risk, RiskSpec
 from .state import RegisterState
 
 # A class is used only with at least this many other members that have been
@@ -49,6 +50,16 @@ def class_key(name: str | None) -> str | None:
     return key or None
 
 
+def by_factor(record: dict | None) -> dict:
+    """A risk's pooling record by factor. Records made before vulnerability
+    and magnitude were pooled describe frequency alone."""
+    if not record:
+        return {}
+    if "reference_class" in record:
+        return {"frequency": record}
+    return dict(record)
+
+
 def _structure(spec: RiskSpec) -> tuple[bool, bool]:
     return (spec.vulnerability is not None, any(link.requires for link in spec.drivers))
 
@@ -65,9 +76,41 @@ def observed(risk: Risk) -> tuple[float, float]:
     return events, years
 
 
-def members(state: RegisterState, spec: RiskSpec, exclude: str | None = None) -> list[Risk]:
+def attempts(risk: Risk) -> tuple[float, float]:
+    """Attempts observed on a risk's vulnerability, and how many became losses."""
+    trials = losses = 0.0
+    for ev in risk.evidence:
+        if ev.kind != "observed" or ev.factor != "vulnerability" or ev.likelihood_ratio is not None:
+            continue
+        trials += float(ev.observations.get("trials", 0))
+        losses += float(ev.observations.get("losses", 0))
+    return trials, losses
+
+
+def costs(risk: Risk) -> list[float]:
+    """Log costs observed on a risk's magnitude, as its estimate counts them
+    (a loss behind a control is scaled up to what it would have been)."""
+    out: list[float] = []
+    for ev in risk.evidence:
+        if ev.kind != "observed" or ev.factor != "magnitude" or ev.likelihood_ratio is not None:
+            continue
+        out += [math.log(c / ev.scale) for c in ev.observations.get("costs", []) if c > 0]
+    return out
+
+
+def _has_data(risk: Risk, factor: str) -> bool:
+    if factor == "frequency":
+        return observed(risk)[1] >= MIN_YEARS
+    if factor == "vulnerability":
+        return risk.spec.vulnerability is not None and attempts(risk)[0] >= 1
+    return risk.spec.magnitude is not None and len(costs(risk)) >= 1
+
+
+def members(
+    state: RegisterState, spec: RiskSpec, exclude: str | None = None, factor: str = "frequency"
+) -> list[Risk]:
     """The other risks in the same class, of the same structure, that have
-    been observed long enough to say something."""
+    observed data on `factor`."""
     key = class_key(spec.reference_class)
     if key is None:
         return []
@@ -78,7 +121,7 @@ def members(state: RegisterState, spec: RiskSpec, exclude: str | None = None) ->
             continue
         if class_key(risk.spec.reference_class) != key or _structure(risk.spec) != shape:
             continue
-        if observed(risk)[1] >= MIN_YEARS:
+        if _has_data(risk, factor):
             out.append(risk)
     return out
 
@@ -147,3 +190,117 @@ def pooled_frequency(
         "class_prior": cls.model_dump(),
         "stated_prior": stated.model_dump(),
     }
+
+
+# --- vulnerability: a Beta-binomial population ----------------------------------
+
+_LOGITS = np.linspace(-9.0, 9.0, 181)
+_CONCENTRATIONS = np.exp(np.linspace(math.log(0.5), math.log(200.0), 50))
+
+
+def _beta_closest(mean_log_p: float, mean_log_q: float) -> BetaBelief:
+    """The Beta whose E[log p] and E[log(1 - p)] are as given."""
+    from scipy import optimize
+
+    def gap(x):
+        a, b = np.exp(x)
+        total = special.digamma(a + b)
+        return [
+            special.digamma(a) - total - mean_log_p,
+            special.digamma(b) - total - mean_log_q,
+        ]
+
+    p = math.exp(mean_log_p)
+    sol = optimize.least_squares(gap, np.log([max(p, 1e-3) * 2, max(1 - p, 1e-3) * 2]))
+    a, b = np.exp(sol.x)
+    return BetaBelief(a=float(a), b=float(b))
+
+
+def vulnerability_population(data: list[tuple[float, float]]) -> BetaBelief:
+    """What members' attempts and losses say about a new member's chance
+    that an attempt becomes a loss, matched to the closest Beta."""
+    trials = np.array([n for n, _ in data])
+    losses = np.array([k for _, k in data])
+    p = 1 / (1 + np.exp(-_LOGITS))
+    pp, cc = np.meshgrid(p, _CONCENTRATIONS, indexing="ij")
+    a, b = (pp * cc)[..., None], ((1 - pp) * cc)[..., None]
+    # Each member's losses are beta-binomial once its chance is integrated out.
+    loglik = (special.betaln(a + losses, b + trials - losses) - special.betaln(a, b)).sum(axis=-1)
+    # Uniform on the log-odds of the mean: the logit grid is evenly spaced.
+    weight = np.exp(loglik - loglik.max())
+    weight /= weight.sum()
+    A, B = pp * cc, (1 - pp) * cc
+    mean_log_p = float((weight * (special.digamma(A) - special.digamma(A + B))).sum())
+    mean_log_q = float((weight * (special.digamma(B) - special.digamma(A + B))).sum())
+    return _beta_closest(mean_log_p, mean_log_q)
+
+
+# --- magnitude: a Normal population of typical losses ------------------------
+
+_SPREADS = np.exp(np.linspace(math.log(0.05), math.log(5.0), 60))
+
+
+def magnitude_population(data: list[tuple[float, int, float]]) -> tuple[float, float]:
+    """What members' costs say about a new member's typical loss (the centre
+    of its log costs): a Normal (mean, variance). Each member gives the mean
+    of its log costs, how many, and its own spread of single losses."""
+    means = np.array([m for m, _, _ in data])
+    counts = np.array([n for _, n, _ in data])
+    spreads = np.array([s2 for _, _, s2 in data])
+    centre = float(means.mean())
+    grid = centre + np.linspace(-6.0, 6.0, 241)
+    M, S = np.meshgrid(grid, _SPREADS, indexing="ij")
+    var = S[..., None] ** 2 + spreads / counts
+    loglik = (-0.5 * (np.log(var) + (means - M[..., None]) ** 2 / var)).sum(axis=-1)
+    weight = np.exp(loglik - loglik.max())
+    weight /= weight.sum()
+    # A mixture of Normals is projected to the Normal with its mean and variance.
+    mean = float((weight * M).sum())
+    variance = float((weight * (S**2 + M**2)).sum()) - mean**2
+    return mean, max(variance, 1e-6)
+
+
+# --- one entry point ------------------------------------------------------------
+
+
+def pooled(state: RegisterState, spec: RiskSpec, factor: str, stated, exclude: str | None = None):
+    """The starting belief about one factor: the estimator's, combined with
+    what the class shows where it has enough members. Returns the belief and
+    a record of the pooling, or the stated belief and None."""
+    if factor == "frequency":
+        return pooled_frequency(state, spec, stated, exclude)
+    found = members(state, spec, exclude, factor)
+    if len(found) < MIN_MEMBERS:
+        return stated, None
+    record = {"reference_class": class_key(spec.reference_class), "members": len(found)}
+    if factor == "vulnerability":
+        data = [attempts(r) for r in found]
+        cls = vulnerability_population(data)
+        # A Beta(a, b) belief is worth a losses in a + b attempts, so they add.
+        combined = BetaBelief(a=stated.a + cls.a, b=stated.b + cls.b)
+        record |= {
+            "trials": sum(n for n, _ in data),
+            "losses": sum(k for _, k in data),
+            "class_prior": cls.model_dump(),
+            "stated_prior": stated.model_dump(),
+        }
+        return combined, record
+    data = []
+    for r in found:
+        logs = costs(r)
+        data.append((sum(logs) / len(logs), len(logs), r.priors.magnitude.sigma2))
+    mean, variance = magnitude_population(data)
+    # Two Normal beliefs about the same centre combine by precision. The
+    # spread of a single loss stays the estimator's.
+    precision = 1 / stated.tau2 + 1 / variance
+    combined = LogNormalBelief(
+        mu=(stated.mu / stated.tau2 + mean / variance) / precision,
+        tau2=1 / precision,
+        sigma2=stated.sigma2,
+    )
+    record |= {
+        "costs": sum(n for _, n, _ in data),
+        "class_prior": {"mu": mean, "tau2": variance, "sigma2": stated.sigma2},
+        "stated_prior": stated.model_dump(),
+    }
+    return combined, record

@@ -45,7 +45,8 @@ Phases 1 to 4 are built.
 
 37 tools are available.
 
-- **Pooling:** a new risk's starting frequency is drawn toward what the other
+- **Pooling:** a new risk's starting estimate (how often, how often an
+  attempt succeeds, and the typical loss) is drawn toward what the other
   risks in its reference class have actually shown, as hard as they agree
   with one another, and recorded with the prior.
 
