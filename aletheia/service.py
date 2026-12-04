@@ -78,6 +78,27 @@ def _new(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:10]}"
 
 
+def _estimate_moves(before, after, factors) -> dict:
+    """How far a risk's own estimate of each factor moves: its middle and 90%
+    range before and after, and how many times its mean is multiplied."""
+    b, a = inference.summarize(before), inference.summarize(after)
+    out = {}
+    for f in sorted(set(factors)):
+        if f not in b or f not in a:
+            continue
+
+        def view(x):
+            return {k: round(x[k], 4) for k in ("mean", "p5", "p50", "p95")}
+
+        out[f] = {
+            "unit": a[f]["unit"],
+            "from": view(b[f]),
+            "to": view(a[f]),
+            "mean_times": round(a[f]["mean"] / b[f]["mean"], 2) if b[f]["mean"] else None,
+        }
+    return out
+
+
 def _money(x: float) -> str:
     return str(int(round(x)))
 
@@ -2302,6 +2323,24 @@ class Service:
             if risk.status != "active":
                 raise AletheiaError("conflict", "this risk has been retired")
             self._check_source(risk, source.get("ref"), source.get("derived_from"))
+            ref = source.get("ref")
+            waiting = [
+                p
+                for p in state.proposals.values()
+                if p.status == "pending"
+                and p.kind == "evidence"
+                and p.risk_id == risk.id
+                and p.proposed_by == principal.id
+                and ref
+                and any(ev.source_ref == ref for ev in p.evidence)
+            ]
+            if waiting:
+                # Your two proposals from one source could never both be accepted.
+                raise AletheiaError(
+                    "conflict",
+                    f"your evidence from this source is already waiting for the owner in "
+                    f"{waiting[0].id}; the owner can amend its effects when deciding",
+                )
             now = self.store.clock()
             recorded = self._parse_effects(
                 principal,
@@ -2314,7 +2353,7 @@ class Service:
                 calibration.judged_weight(state.calibration, calibration.source_of(principal.id)),
             )
             self._scale_evidence(state, risk, recorded)
-            beliefs = inference.current_beliefs(risk)
+            beliefs = before = inference.current_beliefs(risk)
             for ev in recorded:
                 beliefs = inference.apply_evidence(beliefs, ev)
 
@@ -2334,6 +2373,7 @@ class Service:
                 "outcome": "applied" if auto else "proposed",
                 "reason": reason,
                 "risk_id": risk.id,
+                "estimate_moves": _estimate_moves(before, beliefs, [ev.factor for ev in recorded]),
                 "effect": self._effect_on(state, after, risk.scope_id),
             }
             if auto:
@@ -3269,11 +3309,37 @@ class Service:
                     )
                 )
         moved.sort(key=lambda m: -m[0])
-        return {
+        out = {
             "hypothetical": True,
             "scopes": report,
             "largest_contribution_changes": [m[1] for m in moved[:10]],
         }
+        # How far each risk given evidence or new ranges would move itself.
+        touched: dict[str, set] = {}
+        for c in changes:
+            if c.get("type") == "add_evidence":
+                touched.setdefault(c["risk_id"], set()).add(c["factor"])
+            elif c.get("type") == "change_estimate":
+                touched.setdefault(c["risk_id"], set()).update(
+                    f for f in ("frequency", "vulnerability", "magnitude") if f in c
+                )
+        estimates = []
+        for rid, factors in touched.items():
+            if rid in state.risks and rid in after.risks:
+                estimates.append(
+                    {
+                        "risk_id": rid,
+                        "title": after.risks[rid].spec.title,
+                        "moves": _estimate_moves(
+                            inference.current_beliefs(state.risks[rid]),
+                            inference.current_beliefs(after.risks[rid]),
+                            factors,
+                        ),
+                    }
+                )
+        if estimates:
+            out["estimates"] = estimates
+        return out
 
     def _apply_hypothetical(
         self, after: RegisterState, principal: Principal, change: dict, i: int
@@ -3306,6 +3372,30 @@ class Service:
             risk.evidence = [ev for ev in risk.evidence if ev.factor not in fields]
         elif kind == "add_evidence":
             risk = self._risk(after, principal, change["risk_id"])
+            if "likelihood_ratio" in change or "equivalent_observations" in change:
+                # A judgement, weighed as submit_evidence would weigh it.
+                effect = {
+                    k: change[k]
+                    for k in ("factor", "likelihood_ratio", "threshold", "equivalent_observations")
+                    if k in change
+                } | {"reasoning": "hypothetical"}
+                (ev,) = self._parse_effects(
+                    principal,
+                    "judged",
+                    [effect],
+                    "hypothetical",
+                    {},
+                    change.get("confidence"),
+                    self.store.clock(),
+                    calibration.judged_weight(
+                        after.calibration, calibration.source_of(principal.id)
+                    ),
+                )
+                self._scale_evidence(after, risk, [ev])
+                inference.apply_evidence(inference.current_beliefs(risk), ev)
+                ev.id = f"hypothetical_{i}"
+                risk.evidence.append(ev)
+                return
             inference.update(
                 inference.current_beliefs(risk), change["factor"], change["observations"]
             )
