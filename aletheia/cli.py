@@ -138,6 +138,14 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--scope", required=True)
     p.add_argument("--share", type=float, help="0.2 adds a fifth; omit to clear it")
     p.add_argument("--why", required=True)
+    p = sub.add_parser(
+        "set-diversification",
+        help="set how much of its children's diversification benefit a scope may allocate on",
+    )
+    p.add_argument("--as", dest="who", required=True)
+    p.add_argument("--scope", required=True)
+    p.add_argument("--share", type=float, help="0 allows none, 1 all; omit to clear it")
+    p.add_argument("--why", required=True)
     sub.add_parser("verify", help="check the register against a replay of the ledger")
     p = sub.add_parser("ingest", help="record signals from a connector")
     kinds = p.add_subparsers(dest="connector", required=True)
@@ -252,6 +260,8 @@ def _run(args, service: Service, store: PostgresStore):
             )
         case "set-unmodelled":
             return service.set_unmodelled(person(), args.scope, args.share, args.why)
+        case "set-diversification":
+            return service.set_diversification(person(), args.scope, args.share, args.why)
         case "grant-role":
             return service.grant_role(person(), args.to, args.role)
         case "set-driver":

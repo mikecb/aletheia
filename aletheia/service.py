@@ -415,6 +415,91 @@ class Service:
 
         return self._write(principal, f"unmodelled:{scope_id}:{share}:{rationale}", rationale, run)
 
+    def set_diversification(
+        self, principal: Principal, scope_id: str, share: float | None, rationale: str
+    ) -> dict:
+        """Set how much of its children's measured diversification benefit a
+        scope may allocate on (DESIGN 6.2): 0 allows none, 1 all of it. None
+        clears it, so the scope uses the one above. For the risk function, in
+        person."""
+        self._require_human(principal, "set the diversification credit")
+        if share is not None and (
+            isinstance(share, bool) or not isinstance(share, (int, float)) or not 0 <= share <= 1
+        ):
+            raise AletheiaError("invalid_input", "share is between 0 and 1, or none to clear it")
+
+        def run(tx, record):
+            state = tx.state
+            if "risk_function" not in self._roles(state, principal):
+                raise AletheiaError(
+                    "not_permitted_for_tier",
+                    "only the risk function sets the diversification credit",
+                )
+            if scope_id not in state.scopes:
+                raise _not_found("scope")
+            after = state.model_copy(deep=True)
+            if share is None:
+                after.diversification.pop(scope_id, None)
+            else:
+                after.diversification[scope_id] = float(share)
+            # Lowering it never undoes an allocation already made; where one
+            # now rests on more credit than is allowed, the scope says so.
+            trials = exp.Trials(after, self.store)
+            result = {
+                "scope_id": scope_id,
+                "share": share,
+                "here_and_below": {
+                    sid: view
+                    for sid in sorted(after.subtree(scope_id))
+                    if (view := self._diversification_view(after, trials, sid)) is not None
+                },
+            }
+            record("diversification_set", {"scope_id": scope_id, "share": share}, result)
+            return result
+
+        return self._write(
+            principal, f"diversification:{scope_id}:{share}:{rationale}", rationale, run
+        )
+
+    def _diversification_view(
+        self, state: RegisterState, trials: exp.Trials, scope_id: str
+    ) -> dict | None:
+        """What a scope's children save by not all having their worst years at
+        once, the credit it may take for that on its tail limit, and the
+        credit its allocations already take."""
+        budget = state.budgets.get(scope_id)
+        measured = exp.diversification(state, trials, scope_id)
+        if budget is None or measured is None:
+            return None
+        children = [state.budgets[c] for c in measured["children"]]
+        in_use = exp.credit_in_use(budget, children)
+        out = {
+            "children_tail_separately": _money(measured["children_tail_separately"]),
+            "children_tail_together": _money(measured["children_tail_together"]),
+            "benefit": _p(measured["benefit"]),
+            # Dependence comes only from shared drivers; the rest of the
+            # children's tail is treated as independent, which is assumed.
+            "tail_from_risks_with_a_driver": _p(measured["linked"]),
+            "share_allowed": measured["share"],
+            "set_on": next(
+                (
+                    state.scopes[x].name
+                    for x in (scope_id, *state.ancestors(scope_id))
+                    if x in state.diversification
+                ),
+                None,
+            ),
+            "credit_allowed": _p(measured["credit"]),
+            "credit_in_use": _p(in_use),
+        }
+        if in_use > measured["credit"] + 1e-6:
+            out["note"] = (
+                "The children's tail limits rest on more diversification than is "
+                "allowed now. Nothing is undone, but the scope's own tail limit may "
+                "be breached while every child is within its own."
+            )
+        return out
+
     @staticmethod
     def _unmodelled_record(state: RegisterState, scope_id: str) -> dict:
         """What the scope's own losses say about how much it fails to model:
@@ -979,6 +1064,7 @@ class Service:
                 if budget
                 else None
             ),
+            "diversification": self._diversification_view(state, trials, scope.id),
             "children": [
                 {"scope_id": c.id, "name": c.name, "owner": c.owner}
                 | self._scope_view(state, trials, c.id)
@@ -2024,7 +2110,7 @@ class Service:
         trial = state.model_copy(deep=True)
         for b in budgets:
             trial.budgets[b.scope_id] = b
-        problems = exp.check_allocations(trial, {b.scope_id for b in budgets})
+        problems = exp.check_allocations(trial, {b.scope_id for b in budgets}, self.store)
         if problems:
             raise AletheiaError(
                 "invalid_input", "allocation exceeds what is held. " + "; ".join(problems)
@@ -2910,7 +2996,7 @@ class Service:
                     name,
                     getattr(after.budgets[dst.id].limits, name) + amount,
                 )
-            problems = exp.check_allocations(after, {src.id, dst.id})
+            problems = exp.check_allocations(after, {src.id, dst.id}, self.store)
             if problems:
                 raise AletheiaError("invalid_input", f"change {i}: " + "; ".join(problems))
         else:

@@ -97,7 +97,7 @@ most material item comes first.
 
 | Tool | Tier | Purpose |
 |---|---|---|
-| `get_scope` | Read | One scope: owner, budget limits, current measures, state against each limit, reserve, children with their states, the top contributors to the tail, the split between losses arising inside and outside the company, what the same risks would cost people outside the company (beside the company's own loss, never added to it), and the allowance included for what the register does not contain, with what the scope's own loss record suggests it should be. |
+| `get_scope` | Read | One scope: owner, budget limits, current measures, state against each limit, reserve, children with their states, the top contributors to the tail, the split between losses arising inside and outside the company, what the same risks would cost people outside the company (beside the company's own loss, never added to it), the allowance included for what the register does not contain, with what the scope's own loss record suggests it should be, and its children's diversification: their tail losses taken one by one and together, how much of their tail comes from risks linked to a driver, and the credit the scope may take and already takes on its tail limit. |
 | `list_risks` | Read | Risks in a scope and, optionally, its descendants. Filters: origin, harm class, driver, staleness, response status. Ordered by contribution to the scope's tail. |
 | `get_risk` | Read | One risk in full: description, origin, owner, apportionment, factors with current estimates, drivers, controls, responses, linked decisions and loss events. |
 | `get_estimate_history` | Read | The chain for one factor of one risk: starting prior, each piece of evidence with its source and likelihood, and each resulting posterior. |
@@ -134,7 +134,7 @@ view after signing in.
 
 | Tool | Tier | Purpose |
 |---|---|---|
-| `draft_budget_allocation` | Draft | Set or change the allocation of a scope's budget across its children and reserve, or move budget between siblings. Limits are money (expected and tail loss), a yearly chance for each intangible harm class, and optionally `irreversible`: for a harm class, the highest acceptable chance over ten years of something that cannot be undone, which breaches like the others. Checked against the allocation invariant before a link is issued. |
+| `draft_budget_allocation` | Draft | Set or change the allocation of a scope's budget across its children and reserve, or move budget between siblings. Limits are money (expected and tail loss), a yearly chance for each intangible harm class, and optionally `irreversible`: for a harm class, the highest acceptable chance over ten years of something that cannot be undone, which breaches like the others. Checked against the allocation invariant before a link is issued, and again when committed; children's tail limits count at (1 − credit) of their sum where the risk function allows a diversification credit. |
 | `draft_acceptance` | Draft | A parent owner's acceptance of a child's excess: the amount or probability, the term, the conditions. Intangible limits route to the CEO. |
 | `draft_scope_change` | Draft | Add, move, or merge scopes, change an owner, or move a risk to another scope (which is how a scope is split). Shows the budgets as they would be and the breaches that would pass to a new owner. Committed by the owner of the lowest scope containing everything affected. |
 | `get_approval` | Read | The status of a draft or requested approval: waiting, committed, declined, or expired. |

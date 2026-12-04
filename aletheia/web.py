@@ -131,6 +131,15 @@ agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
  {{ "%.0f"|format(s.unmodelled.share * 100) }}% for what the register does not contain
  ({{ s.unmodelled.eal|money }} of the expected loss and {{ s.unmodelled.tail|money }} of the tail),
  set for {{ s.unmodelled.set_on }}. It belongs to no risk.</p>{% endif %}
+{% if s.diversification %}{% set d = s.diversification %}<p>Its children's tail losses add up to
+ {{ d.children_tail_separately|money }} taken one by one, and {{ d.children_tail_together|money }}
+ together, since their worst years do not all fall at once: a saving of {{ "%.0f"|format(d.benefit * 100) }}%.
+ {% if d.credit_allowed %}This scope may allocate tail budget on {{ "%.0f"|format(d.credit_allowed * 100) }}%
+ of its children's limits, as allowed for {{ d.set_on }}; its allocations use {{ "%.0f"|format(d.credit_in_use * 100) }}%.
+ {% else %}None of that may be allocated: it is headroom this scope holds.{% endif %}
+ <span class="muted">{{ "%.0f"|format(d.tail_from_risks_with_a_driver * 100) }}% of the children's tail
+ comes from risks linked to a driver; the rest is treated as independent.</span>
+ {% if d.note %}<strong>{{ d.note }}</strong>{% endif %}</p>{% endif %}
 {% if s.breaches %}<h2>Open breaches</h2><div class="wrap"><table>
 <tr><th>Limit</th><th>Status</th><th>Held by</th><th>Due</th></tr>
 {% for b in s.breaches %}<tr><td>{{ b.limit|limit }}</td><td>{{ b.status }}</td><td>{{ b.holder }}</td>
