@@ -9,7 +9,7 @@ each named for a task someone actually has.
 
 **Built so far (phases 1 to 4):** `whoami`, `list_my_actions`, `get_scope`,
 `list_risks`, `get_risk`, `get_estimate_history`, `search_register`,
-`list_reference_classes`, `list_drivers`, `record_class_data`, `propose_risk`, `submit_evidence` (observed evidence only),
+`list_reference_classes`, `list_drivers`, `record_class_data`, `merge_reference_classes`, `propose_risk`, `submit_evidence` (observed evidence only),
 `decide_proposal`, `draft_budget_allocation`, `draft_scope_change` (add, move
 or merge a scope, change an owner, move a risk), `get_approval`, `what_if`, `list_breaches`,
 `get_breach`, `respond_to_breach`, `draft_acceptance`, `explain_change`,
@@ -103,7 +103,7 @@ most material item comes first.
 | `get_estimate_history` | Read | The chain for one factor of one risk: starting prior (with the class's belief and the estimator's where they were pooled), each piece of evidence with its source and likelihood, and each resulting posterior. |
 | `explain_change` | Read | Why a scope's measures moved between two times, split into the owner's decisions, outside changes, and new information, with the risks responsible. |
 | `search_register` | Read | Text search across risks, drivers, and reference classes within the caller's authority. Used before proposing a risk, to avoid duplicates. |
-| `list_reference_classes` | Read | The reference classes named by risks within the caller's authority, and any with outside data recorded, with a few examples of each, the outside data, and which factors of a new risk naming one would be pooled with it now. Used before proposing a risk, to join an existing class rather than start a near-duplicate. |
+| `list_reference_classes` | Read | The reference classes named by risks within the caller's authority, and any with outside data recorded, with a few examples of each, the outside data, and which factors of a new risk naming one would be pooled with it now. Used before proposing a risk, to join an existing class rather than start a near-duplicate. With `similar_to` (a draft risk's title and description), only the classes like it, ranked by a `similarity` from 0 to 1 over their names and their risks' titles and descriptions, with other names merged into each. |
 | `list_drivers` | Read | The shared drivers, their current distributions, and which risks in the caller's scopes depend on each. |
 | `get_calibration` | Read | Calibration record for a source (a person or an agent) or for a scope: scores, range coverage, current weight. |
 
@@ -111,7 +111,7 @@ most material item comes first.
 
 | Tool | Tier | Purpose |
 |---|---|---|
-| `propose_risk` | Write | A new risk: description, owning scope, origin, harm class if intangible, a prior for each factor with its reference class, drivers (each making the risk more or less frequent, or required for it to happen at all), links, and optionally `starts_on` for a risk that cannot happen before a date `exposure_lasts_years` for one whose exposure is banked (with `exposure_by_year` where it was not created evenly), `irreversible` for something that happens once and cannot be undone, and `precursor` for an observable event expected before it (recorded as near misses, and what its estimate is scored on). Always a proposal. |
+| `propose_risk` | Write | A new risk: description, owning scope, origin, harm class if intangible, a prior for each factor with its reference class, drivers (each making the risk more or less frequent, or required for it to happen at all), links, and optionally `starts_on` for a risk that cannot happen before a date `exposure_lasts_years` for one whose exposure is banked (with `exposure_by_year` where it was not created evenly), `irreversible` for something that happens once and cannot be undone, and `precursor` for an observable event expected before it (recorded as near misses, and what its estimate is scored on). Always a proposal. Where its reference class is new and classes like it are in use, the result lists them as `similar_classes`. |
 | `propose_risk_change` | Write | A change to a risk that is not to its estimate: title, description, reference class, what it arises from, drivers, apportionment, or retirement. Always a proposal. |
 | `submit_evidence` | Write | Evidence bearing on one or more factors of a risk. Observed evidence is applied; judged evidence follows the autonomy tiers. See 3.1. |
 | `report_loss_event` | Write | A loss or near miss, with date, cost if known, what it cost people outside the company if known, and the risk it belongs to (or none). Held as `pending_confirmation` until a person confirms it, unless a person reported it. |
@@ -119,6 +119,7 @@ most material item comes first.
 | `challenge_estimate` | Write | A reasoned objection to a risk's starting ranges (with better ones) or to a judgement on it (by evidence id). Opens a proposal for the owner. The evidence recorded since still counts on restated ranges. Cannot be used against observed evidence. |
 | `propose_repool` | Write | Pool a risk's starting estimate again with its reference class as the class is now, where `get_risk` shows the class has moved since (members or outside data gained or lost). The estimator's own ranges are kept and the evidence since still counts. Shows the estimate now and as it would be. Always a proposal for the owner. The update agent may use it. |
 | `record_class_data` | Write | For the risk function: outside data for a reference class and factor (an industry count of events over firm-years, losses among attempts, or the median and 90th percentile of many losses), with its source and a relevance between 0 and 1. Replaces what was recorded for that class and factor; no data withdraws it. New starting estimates in the class are pooled with it; ones already made are not changed. |
+| `merge_reference_classes` | Write | For the risk function: treat classes named differently as one, so that their risks pool together. Risks keep their names, which now lead to the class kept. Outside data moves with a merged class unless the class kept already has some for that factor (a conflict: withdraw one first). Estimates already made are not changed; risks whose class has grown say so and can be re-pooled. |
 
 ### 2.4 Owner decisions
 

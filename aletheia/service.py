@@ -65,6 +65,11 @@ AGENT_WRITES = {
     "calibration": {"challenge_estimate", "report_loss_event"},
     "briefing": {"post_briefing"},
 }
+# How alike a draft risk and a reference class must be for the class to be
+# suggested to it (a cosine of their words, 0 to 1). Listing on request shows
+# classes half as alike.
+SIMILAR_ENOUGH = 0.3
+
 CONNECTOR = "aletheia:connector"
 SCHEDULER = "aletheia:scheduler"
 
@@ -1455,38 +1460,46 @@ class Service:
             )
         return {"risk_id": risk.id, "factor": factor, "chain": chain}
 
-    def list_reference_classes(self, principal: Principal) -> dict:
-        """The reference classes named by risks you can see, so that a new risk
-        can join an existing class rather than start a new one. Counts cover
-        only risks within your authority; `pools_now` is the engine's view of
-        the whole register: which factors of a new risk naming this class,
-        shaped like the first one listed, would be pooled with it. Classes
-        with outside data are listed with it, even before any risk names them."""
-        state = self.store.read()
+    def _visible_classes(
+        self, state: RegisterState, principal: Principal
+    ) -> tuple[dict[str, dict], dict[str, str]]:
+        """The reference classes named by risks you can see, or carrying
+        outside data, by class; and for each, its text for matching: its
+        name, the names merged into it, and what the risks you can see in it
+        say."""
         classes: dict[str, dict] = {}
         firsts: dict[str, Risk] = {}
-        for risk in sorted(state.active_risks(), key=lambda r: r.id):
-            key = pooling.class_key(risk.spec.reference_class)
-            if key is None or not self._can_see(state, principal, risk.scope_id):
-                continue
-            row = classes.setdefault(
+        texts: dict[str, list[str]] = {}
+
+        def row(key: str) -> dict:
+            texts.setdefault(key, [key, key])
+            return classes.setdefault(
                 key, {"reference_class": key, "risks_you_can_see": 0, "examples": []}
             )
+
+        for risk in sorted(state.active_risks(), key=lambda r: r.id):
+            key = pooling.canonical(state, risk.spec.reference_class)
+            if key is None or not self._can_see(state, principal, risk.scope_id):
+                continue
+            r = row(key)
             firsts.setdefault(key, risk)
-            row["risks_you_can_see"] += 1
-            if len(row["examples"]) < 3:
-                row["examples"].append({"risk_id": risk.id, "title": risk.spec.title})
+            r["risks_you_can_see"] += 1
+            if len(r["examples"]) < 3:
+                r["examples"].append({"risk_id": risk.id, "title": risk.spec.title})
+            texts[key] += [risk.spec.title, risk.spec.description or ""]
         for rec in state.class_data.values():
-            classes.setdefault(
-                rec["reference_class"],
-                {"reference_class": rec["reference_class"], "risks_you_can_see": 0, "examples": []},
-            ).setdefault("outside_data", []).append(_class_data_view(rec))
-        for key, row in classes.items():
-            row.setdefault("outside_data", [])
-            row["outside_data"].sort(key=lambda d: d["factor"])
+            row(rec["reference_class"]).setdefault("outside_data", []).append(_class_data_view(rec))
+        for alias, key in state.class_aliases.items():
+            if key in classes:
+                classes[key].setdefault("also_named", []).append(alias)
+                texts[key] += [alias, alias]
+        for key, r in classes.items():
+            r.setdefault("outside_data", [])
+            r["outside_data"].sort(key=lambda d: d["factor"])
+            r["also_named"] = sorted(r.get("also_named", []))
             if key in firsts:
                 spec = firsts[key].spec
-                row["pools_now"] = [
+                r["pools_now"] = [
                     f
                     for f in ("frequency", "vulnerability", "magnitude")
                     if pooling.can_pool(state, spec, f)
@@ -1494,8 +1507,142 @@ class Service:
             else:
                 # No risk names it yet: a new one would pool with the outside
                 # data, as far as it applies to its shape.
-                row["pools_now"] = [d["factor"] for d in row["outside_data"]]
-        return {"classes": sorted(classes.values(), key=lambda r: -r["risks_you_can_see"])}
+                r["pools_now"] = [d["factor"] for d in r["outside_data"]]
+        return classes, {k: " ".join(v) for k, v in texts.items()}
+
+    def _similar_classes(self, state: RegisterState, principal: Principal, spec) -> list[dict]:
+        """For a draft risk whose class is new: the classes you can see that
+        are like it, most alike first. None when its class is already in use."""
+        key = pooling.canonical(state, spec.reference_class)
+        in_use = key is not None and (
+            any(
+                pooling.data_key(key, f) in state.class_data
+                for f in ("frequency", "vulnerability", "magnitude")
+            )
+            or any(
+                pooling.canonical(state, r.spec.reference_class) == key
+                for r in state.active_risks()
+            )
+        )
+        if in_use:
+            return []
+        classes, texts = self._visible_classes(state, principal)
+        text = " ".join(x for x in (spec.title, spec.description, spec.reference_class) if x)
+        scores = pooling.similar(text, texts)
+        alike = sorted(
+            ((s, k) for k, s in scores.items() if s >= SIMILAR_ENOUGH), key=lambda x: -x[0]
+        )
+        return [
+            {
+                "reference_class": k,
+                "similarity": round(s, 2),
+                "risks_you_can_see": classes[k]["risks_you_can_see"],
+                "examples": classes[k]["examples"],
+            }
+            for s, k in alike[:3]
+        ]
+
+    def list_reference_classes(self, principal: Principal, similar_to: str | None = None) -> dict:
+        """The reference classes named by risks you can see, so that a new risk
+        can join an existing class rather than start a new one. Counts cover
+        only risks within your authority; `pools_now` is the engine's view of
+        the whole register: which factors of a new risk naming this class,
+        shaped like the first one listed, would be pooled with it. Classes
+        with outside data are listed with it, even before any risk names them.
+        With `similar_to` (a draft risk's title and description), only the
+        classes whose name and members are like it, most alike first."""
+        state = self.store.read()
+        classes, texts = self._visible_classes(state, principal)
+        if similar_to is None:
+            return {"classes": sorted(classes.values(), key=lambda r: -r["risks_you_can_see"])}
+        if not isinstance(similar_to, str) or not pooling.words(similar_to):
+            raise AletheiaError("invalid_input", "similar_to is a description of the risk")
+        scores = pooling.similar(similar_to, texts)
+        alike = [
+            classes[k] | {"similarity": round(score, 2)}
+            for k, score in scores.items()
+            if score >= SIMILAR_ENOUGH / 2
+        ]
+        alike.sort(key=lambda r: (-r["similarity"], -r["risks_you_can_see"]))
+        return {"classes": alike[:10]}
+
+    def merge_reference_classes(
+        self,
+        principal: Principal,
+        into: str,
+        merged: list[str],
+        rationale: str,
+        idempotency_key: str,
+    ) -> dict:
+        """For the risk function: treat reference classes named differently
+        as one, so that their risks pool together (DESIGN 5.2). Risks keep
+        the names they were given, which now lead to `into`. Outside data
+        moves with a class, unless `into` already has some for that factor.
+        Estimates already made are not changed; where a class has grown, the
+        risk says so and can be re-pooled."""
+        if not isinstance(merged, list) or not merged:
+            raise AletheiaError("invalid_input", "merged lists the classes to merge")
+
+        def run(tx, record):
+            state = tx.state
+            if "risk_function" not in self._roles(state, principal):
+                raise AletheiaError(
+                    "not_permitted_for_tier", "only the risk function merges reference classes"
+                )
+            target = pooling.canonical(state, into if isinstance(into, str) else None)
+            if target is None:
+                raise AletheiaError("invalid_input", "into names the class to keep")
+            known = {pooling.canonical(state, r.spec.reference_class) for r in state.risks.values()}
+            known |= {rec["reference_class"] for rec in state.class_data.values()}
+            keys = []
+            for name in merged:
+                key = pooling.canonical(state, name if isinstance(name, str) else None)
+                if key is None or key not in known:
+                    raise _not_found(f"reference class {name!r}")
+                if key != target and key not in keys:
+                    keys.append(key)
+            if not keys:
+                raise AletheiaError("invalid_input", "those are already the same class")
+            moved, clash = [], []
+            for key in keys:
+                for factor in ("frequency", "vulnerability", "magnitude"):
+                    if pooling.data_key(key, factor) not in state.class_data:
+                        continue
+                    if pooling.data_key(target, factor) in state.class_data or any(
+                        f == factor for _, f in moved
+                    ):
+                        clash.append(f"{key} ({factor})")
+                    else:
+                        moved.append((key, factor))
+            if clash:
+                raise AletheiaError(
+                    "conflict",
+                    "outside data would be held twice for one factor: "
+                    + ", ".join(clash)
+                    + "; withdraw one first",
+                )
+            payload = {"into": target, "merged": keys, "data_moved": moved}
+            after = state.model_copy(deep=True)
+            for key in keys:
+                after.class_aliases[key] = target
+            result = {
+                "into": target,
+                "merged": keys,
+                "outside_data_moved": [{"from": k, "factor": f} for k, f in moved],
+                "risks_in_class": sum(
+                    1
+                    for r in state.active_risks()
+                    if pooling.canonical(after, r.spec.reference_class) == target
+                ),
+                "note": (
+                    "Estimates already made are not changed. Risks whose class has "
+                    "grown say so, and can be pooled again by proposal."
+                ),
+            }
+            record("reference_classes_merged", payload, result)
+            return result
+
+        return self._write(principal, idempotency_key, rationale, run)
 
     def record_class_data(
         self,
@@ -1512,8 +1659,8 @@ class Service:
         what was there; `data` None withdraws it (DESIGN 5.2). New starting
         estimates in the class are pooled with it from then on; estimates
         already made are not changed. For the risk function."""
-        key = pooling.class_key(reference_class if isinstance(reference_class, str) else None)
-        if key is None:
+        name = reference_class if isinstance(reference_class, str) else None
+        if pooling.class_key(name) is None:
             raise AletheiaError("invalid_input", "reference_class is required")
         if factor not in ("frequency", "vulnerability", "magnitude"):
             raise AletheiaError("invalid_input", "factor is frequency, vulnerability or magnitude")
@@ -1540,6 +1687,7 @@ class Service:
 
         def run(tx, record):
             state = tx.state
+            key = pooling.canonical(state, name)
             if "risk_function" not in self._roles(state, principal):
                 raise AletheiaError(
                     "not_permitted_for_tier", "only the risk function records outside data"
@@ -1815,6 +1963,14 @@ class Service:
                 "proposal_id": proposal.id,
                 "awaiting": owner,
             }
+            alike = self._similar_classes(tx.state, principal, spec)
+            if alike:
+                result["similar_classes"] = alike
+                result["note"] = (
+                    "Its reference class is new, and no risk you can see shares it. "
+                    "These classes are like it; naming one lets the risk pool with "
+                    "their experience. The owner can amend the class when deciding."
+                )
             record("risk_proposed", {"proposal": proposal.model_dump(mode="json")}, result)
             return result
 

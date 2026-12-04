@@ -210,6 +210,17 @@ itself. Re-pooling, once its owner accepts, replaces the moved factors'
 priors with the stated belief pooled afresh, and the estimate is replayed
 from them.
 
+**Matching classes.** A class's key is its name, lowercased and with
+spacing normalised; a merge records aliases from the merged keys to the one
+kept, flattened so that every alias leads straight to a live class, and the
+key a risk pools by is its name's alias where it has one. Suggestions score a
+draft risk against each class's text (its name, its aliases, and the titles
+and descriptions of the risks naming it) by the cosine of their word
+vectors, after dropping common words and trimming common endings, with each
+word weighted by log(1 + classes / classes using it) so that words every
+class uses count for little. A class is offered to a new risk at 0.3 and
+listed on request at half that.
+
 **Replay.** An estimate is a pure function of its starting prior and its
 ordered evidence. Withdrawing evidence means replaying without it.
 

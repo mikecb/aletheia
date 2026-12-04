@@ -475,3 +475,124 @@ def test_the_update_agent_may_propose_it():
 
     assert "propose_repool" in tools_for_role("update")
     assert "propose_repool" not in tools_for_role("discovery")
+
+
+# --- matching classes beyond their names ---------------------------------------
+
+
+def test_similar_classes_rank_by_shared_meaningful_words():
+    classes = {
+        "ransomware": "ransomware ransomware Ransomware encrypts file servers",
+        "supplier failure": "supplier failure A sole supplier goes bankrupt",
+        "payment fraud": "payment fraud Invoice fraud through a spoofed supplier email",
+    }
+    scores = pooling.similar("Ransomware encrypting the file servers", classes)
+    assert max(scores, key=scores.get) == "ransomware"
+    assert scores["ransomware"] > 0.3 > scores["supplier failure"]
+    # Common words and endings do not make things alike.
+    assert pooling.words("The suppliers were failing") == ["supplier", "fail"]
+    assert pooling.similar("the of and", classes) == {k: 0.0 for k in classes}
+
+
+def test_classes_like_a_draft_risk_are_listed_and_offered(company):
+    s = company.service
+    for n in range(3):
+        member(company, n, 8, 4)
+    member(company, 5, 1, 4, name="Insider misuse")
+    out = s.list_reference_classes(agent("pat"), similar_to="Ransomware on our SaaS platform")
+    assert out["classes"][0]["reference_class"] == pooling.class_key(CLASS)
+    assert out["classes"][0]["similarity"] > 0.3
+    assert all(c["reference_class"] != "insider misuse" for c in out["classes"])
+    with pytest.raises(AletheiaError) as e:
+        s.list_reference_classes(agent("pat"), similar_to="the and")
+    assert e.value.code == "invalid_input"
+
+    spec = {
+        "scope_id": company.platform,
+        "title": "Ransomware on the SaaS platform",
+        "origin": "endogenous",
+        "arises_from": "unpatched servers",
+        "reference_class": "SaaS ransomware",
+        "frequency": LOW,
+        "magnitude": {"low": 1000, "high": 100000},
+    }
+    proposed = s.propose_risk(agent("pat"), spec, "new", "p1")
+    (hint,) = proposed["similar_classes"]
+    assert hint["reference_class"] == pooling.class_key(CLASS)
+    assert hint["risks_you_can_see"] == 3 and "note" in proposed
+    # A risk naming a class already in use is not told of others.
+    joined = s.propose_risk(agent("pat"), spec | {"reference_class": CLASS}, "new", "p2")
+    assert "similar_classes" not in joined
+    # Nor is anyone told of classes they cannot see.
+    dees = s.propose_risk(
+        agent("dee"), spec | {"scope_id": company.data, "reference_class": "x"}, "new", "p3"
+    )
+    assert "similar_classes" not in dees
+
+
+def test_merged_classes_pool_together(company):
+    s = company.service
+    member(company, 1, 8, 4)
+    member(company, 2, 8, 4, name="Ransomware")
+    member(company, 3, 8, 4, name="ransomware attacks")
+    rid = add_risk(s, "pat", company.platform, "Early", reference_class=CLASS, frequency=LOW)
+    assert s.get_risk(agent("pat"), rid)["pooled_with_class"] is None
+    with pytest.raises(AletheiaError) as e:
+        s.merge_reference_classes(agent("pat"), CLASS, ["Ransomware"], "same", "m0")
+    assert e.value.code == "not_permitted_for_tier"
+    with pytest.raises(AletheiaError) as e:
+        s.merge_reference_classes(agent("rita"), CLASS, ["Never named"], "same", "m0")
+    assert e.value.code == "not_found"
+    with pytest.raises(AletheiaError) as e:
+        s.merge_reference_classes(agent("rita"), CLASS, [CLASS.upper()], "same", "m0")
+    assert e.value.code == "invalid_input"
+
+    out = s.merge_reference_classes(
+        agent("rita"), CLASS, ["Ransomware", "ransomware attacks"], "one population", "m1"
+    )
+    assert out["merged"] == ["ransomware", "ransomware attacks"]
+    # The early risk's class has grown to three members besides itself.
+    assert out["risks_in_class"] == 4
+    assert s.get_risk(agent("pat"), rid)["class_has_moved"]["frequency"]["now"]["members"] == 3
+    listed = {c["reference_class"]: c for c in s.list_reference_classes(agent("pat"))["classes"]}
+    assert set(listed) == {pooling.class_key(CLASS)}
+    assert listed[pooling.class_key(CLASS)]["also_named"] == ["ransomware", "ransomware attacks"]
+    assert listed[pooling.class_key(CLASS)]["risks_you_can_see"] == 4
+
+    # A new risk naming a merged class joins the class it was merged into.
+    later = add_risk(s, "pat", company.platform, "Later", reference_class="RANSOMWARE")
+    view = s.get_risk(agent("pat"), later)["pooled_with_class"]["frequency"]
+    assert view["members"] == 3  # the three with records of their own
+    # Merging a class into one already merged leads straight to the live class.
+    member(company, 4, 8, 4, name="Crypto-locking")
+    s.merge_reference_classes(agent("rita"), "ransomware", ["Crypto-locking"], "same", "m2")
+    assert company.store.read().class_aliases["crypto-locking"] == pooling.class_key(CLASS)
+    assert s.verify()["consistent"]
+
+
+def test_outside_data_moves_with_a_merged_class(company):
+    s = company.service
+    member(company, 1, 8, 4)
+    record(company, "frequency", INDUSTRY, name="Ransomware")
+    s.merge_reference_classes(agent("rita"), CLASS, ["Ransomware"], "same", "m1")
+    state = company.store.read()
+    (rec,) = state.class_data.values()
+    assert rec["reference_class"] == pooling.class_key(CLASS)
+    assert pooling.data_key(pooling.class_key(CLASS), "frequency") in state.class_data
+    # Recording for a merged name records for the class it leads to.
+    out = record(
+        company,
+        "magnitude",
+        {"median": 50000, "p90": 400000, "losses": 40},
+        key="d2",
+        name="ransomware",
+    )
+    assert out["reference_class"] == pooling.class_key(CLASS)
+
+    # Two bodies of outside data for one factor cannot be merged into one.
+    member(company, 2, 8, 4, name="Crypto-locking")
+    record(company, "frequency", INDUSTRY, name="Crypto-locking", key="d3")
+    with pytest.raises(AletheiaError) as e:
+        s.merge_reference_classes(agent("rita"), CLASS, ["Crypto-locking"], "same", "m2")
+    assert e.value.code == "conflict"
+    assert s.verify()["consistent"]

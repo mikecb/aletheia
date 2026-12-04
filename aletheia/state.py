@@ -50,6 +50,8 @@ class RegisterState(Model):
     # Outside data recorded for a reference class, by "<class>|<factor>"
     # (see pooling.py).
     class_data: dict[str, dict[str, Any]] = {}
+    # Reference classes merged into another: name key -> the class's key.
+    class_aliases: dict[str, str] = {}
     scopes: dict[str, Scope] = {}
     drivers: dict[str, Driver] = {}
     risks: dict[str, Risk] = {}
@@ -201,6 +203,16 @@ def apply(state: RegisterState, entry: Entry) -> None:
                 state.diversification.pop(p["scope_id"], None)
             else:
                 state.diversification[p["scope_id"]] = p["share"]
+        case "reference_classes_merged":
+            into = p["into"]
+            for key in p["merged"]:
+                state.class_aliases[key] = into
+            for key, target in list(state.class_aliases.items()):
+                if target in p["merged"]:
+                    state.class_aliases[key] = into
+            for key, factor in p.get("data_moved", []):
+                rec = state.class_data.pop(f"{key}|{factor}")
+                state.class_data[f"{into}|{factor}"] = rec | {"reference_class": into}
         case "class_data_recorded":
             key = f"{p['reference_class']}|{p['factor']}"
             if p["data"] is None:

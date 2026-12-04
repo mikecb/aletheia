@@ -672,6 +672,7 @@ EntryType = Literal[
     "unmodelled_set",
     "diversification_set",
     "class_data_recorded",
+    "reference_classes_merged",
     "evidence_applied",
     "draft_created",
     "draft_committed",
