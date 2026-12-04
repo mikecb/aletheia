@@ -31,6 +31,7 @@ A class with outside data pools from its first risk."""
 from __future__ import annotations
 
 import math
+import re
 
 import numpy as np
 from scipy import special
@@ -57,6 +58,67 @@ def class_key(name: str | None) -> str | None:
         return None
     key = " ".join(name.lower().split())
     return key or None
+
+
+def canonical(state: RegisterState, name: str | None) -> str | None:
+    """The class a name belongs to: its key, or the class it was merged into."""
+    key = class_key(name)
+    return state.class_aliases.get(key, key) if key else None
+
+
+# --- similar classes ------------------------------------------------------------
+
+_STOP = {
+    "a", "an", "and", "are", "as", "at", "be", "by", "can", "for", "from", "has", "have",
+    "in", "into", "is", "it", "its", "of", "on", "or", "our", "that", "the", "their",
+    "this", "to", "was", "we", "were", "which", "with", "would", "when", "will", "not",
+}  # fmt: skip
+
+
+def words(text: str) -> list[str]:
+    """Words for matching: lowercased, common words dropped, plurals and
+    common endings trimmed."""
+    out = []
+    for w in re.findall(r"[a-z0-9]+", (text or "").lower()):
+        if w in _STOP or len(w) < 3:
+            continue
+        for end, to in (("ies", "y"), ("ing", ""), ("ed", ""), ("es", ""), ("s", "")):
+            if w.endswith(end) and len(w) - len(end) >= 4:
+                w = w[: -len(end)] + to
+                break
+        out.append(w)
+    return out
+
+
+def similar(text: str, classes: dict[str, str]) -> dict[str, float]:
+    """How alike `text` is to each class, from 0 to 1: the cosine of their
+    words, weighted so that words shared by every class count for little.
+    `classes` gives each class's own text (its name and what its members
+    say)."""
+    docs = {k: words(v) for k, v in classes.items()}
+    if not docs:
+        return {}
+    n = len(docs)
+    seen: dict[str, int] = {}
+    for ws in docs.values():
+        for w in set(ws):
+            seen[w] = seen.get(w, 0) + 1
+
+    def vector(ws: list[str]) -> dict[str, float]:
+        out: dict[str, float] = {}
+        for w in ws:
+            out[w] = out.get(w, 0.0) + math.log(1 + n / seen.get(w, 1))
+        return out
+
+    query = vector(words(text))
+    qn = math.sqrt(sum(v * v for v in query.values()))
+    scores = {}
+    for k, ws in docs.items():
+        v = vector(ws)
+        vn = math.sqrt(sum(x * x for x in v.values()))
+        dot = sum(query.get(w, 0.0) * x for w, x in v.items())
+        scores[k] = dot / (qn * vn) if qn and vn else 0.0
+    return scores
 
 
 def by_factor(record: dict | None) -> dict:
@@ -117,7 +179,7 @@ def outside(state: RegisterState, spec: RiskSpec, factor: str) -> dict | None:
     applies to a risk of this shape. Industry counts of events are counts
     over all years, so they apply only to a risk that needs no driver, and
     only if they count what its frequency counts."""
-    key = class_key(spec.reference_class)
+    key = canonical(state, spec.reference_class)
     if key is None:
         return None
     found = state.class_data.get(data_key(key, factor))
@@ -159,7 +221,7 @@ def members(
 ) -> list[Risk]:
     """The other risks in the same class, of the same structure, that have
     observed data on `factor`."""
-    key = class_key(spec.reference_class)
+    key = canonical(state, spec.reference_class)
     if key is None:
         return []
     shape = _structure(spec)
@@ -167,7 +229,7 @@ def members(
     for risk in sorted(state.risks.values(), key=lambda r: r.id):
         if risk.id == exclude or risk.status != "active":
             continue
-        if class_key(risk.spec.reference_class) != key or _structure(risk.spec) != shape:
+        if canonical(state, risk.spec.reference_class) != key or _structure(risk.spec) != shape:
             continue
         if _has_data(risk, factor):
             out.append(risk)
@@ -248,7 +310,7 @@ def pooled_frequency(
     )
     combined = GammaBelief(shape=stated.shape + cls.shape, rate=stated.rate + cls.rate)
     return combined, {
-        "reference_class": class_key(spec.reference_class),
+        "reference_class": canonical(state, spec.reference_class),
         "members": len(found),
         "events": round(sum(k for k, _ in data), 6),
         "years": round(sum(t for _, t in data), 6),
@@ -381,7 +443,7 @@ def pooled(state: RegisterState, spec: RiskSpec, factor: str, stated, exclude: s
     extra = outside(state, spec, factor)
     if len(found) < MIN_MEMBERS and extra is None:
         return stated, None
-    record = {"reference_class": class_key(spec.reference_class), "members": len(found)}
+    record = {"reference_class": canonical(state, spec.reference_class), "members": len(found)}
     record |= _outside_record(extra)
     if factor == "vulnerability":
         data = [attempts(r) for r in found]

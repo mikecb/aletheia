@@ -36,6 +36,7 @@ ALL_TOOLS = {
     "list_reference_classes",
     "list_drivers",
     "record_class_data",
+    "merge_reference_classes",
     "propose_risk",
     "submit_evidence",
     "decide_proposal",
@@ -221,13 +222,28 @@ def build_server(
         return call(service.search_register, query, limit)
 
     @server.tool()
-    def list_reference_classes() -> dict:
+    def list_reference_classes(similar_to: str | None = None) -> dict:
         """The reference classes named by risks you can see, with how many,
-        any outside data recorded for them, and which factors of a new risk
-        naming one (frequency, vulnerability, magnitude) would be drawn toward
-        the class's record. Name an existing class in a new risk's
-        reference_class where it fits, rather than a new one."""
-        return call(service.list_reference_classes)
+        other names merged into each, any outside data recorded for them, and
+        which factors of a new risk naming one (frequency, vulnerability,
+        magnitude) would be drawn toward the class's record. Name an existing
+        class in a new risk's reference_class where it fits, rather than a new
+        one. With `similar_to` (a draft risk's title and description), only
+        the classes like it, most alike first, with a `similarity` from 0 to
+        1: matching is by words, so read the examples before choosing."""
+        return call(service.list_reference_classes, similar_to)
+
+    @server.tool()
+    def merge_reference_classes(
+        into: str, merged: list[str], rationale: str, idempotency_key: str
+    ) -> dict:
+        """For the risk function: treat reference classes named differently
+        as one class, `into`, so that their risks pool together. Risks keep
+        the names they were given. Outside data moves with a merged class,
+        unless `into` already has some for that factor (withdraw one first).
+        Estimates already made are not changed; risks whose class has grown
+        say so and can be re-pooled by proposal."""
+        return call(service.merge_reference_classes, into, merged, rationale, idempotency_key)
 
     @server.tool()
     def record_class_data(

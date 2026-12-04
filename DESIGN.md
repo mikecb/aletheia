@@ -243,6 +243,19 @@ evidence is thin and moves away as its own evidence accumulates.
   only to risks that need no driver, and only if it counts what their
   frequency counts. Recording or withdrawing it changes new starting
   estimates, never ones already made.
+- Classes are matched by name, so the same population can be split by
+  wording ("ransomware" and "ransomware attacks on file servers"). The
+  register **suggests** classes by similarity: asked with a draft risk, it
+  ranks the classes in use by how alike their names and members' titles and
+  descriptions are to it, and a proposed risk whose class is new is told of
+  any that are close. Similarity only suggests; the class a risk names is
+  still the estimator's choice and the owner's to amend.
+- The risk function may **merge** classes found to be one population. A
+  merged name leads to the class it was merged into, for risks already
+  naming it and ones that name it later, and its outside data moves with it
+  unless the class kept already has some for that factor. Like any change to
+  a class, a merge does not reach back by itself: risks whose class has grown
+  say so and can be re-pooled.
 
 **Uncertainty counts as exposure.** The simulation draws from the full
 posterior, so not knowing is itself part of the loss distribution. A thinly

@@ -33,10 +33,14 @@ own it:
 - Give calibrated ranges for frequency and magnitude: a range you believe is
   90% likely to contain the truth. Start from a reference class where you can
   (industry loss data, similar risks already in the register) and name it.
-  With little to go on, the honest range is wide. `list_reference_classes`
-  shows the classes already named; where one fits, use its name exactly, so
-  that the engine can draw the new risk's starting frequency toward what the
-  class's other risks have actually shown. Do not invent a near-duplicate.
+  With little to go on, the honest range is wide. Before naming a class,
+  call `list_reference_classes` with `similar_to` set to the risk's title
+  and description: it lists the classes already in use that are like it,
+  most alike first. Where one fits (read its examples: matching is by
+  words), use its name exactly, so that the engine can draw the new risk's
+  starting estimate toward what the class's other risks have actually
+  shown. Do not invent a near-duplicate. If `propose_risk` answers with
+  `similar_classes`, say in your summary why you kept a new class.
 
 Some risks have a shape that ordinary ranges do not carry. Say so where it
 applies, and only where it does:
