@@ -1492,6 +1492,15 @@ class Service:
             "probability_of_any_event": _p((own.events > 0).mean()),
             "as_of": when.isoformat() if when else None,
             "created_at": risk.created_at.isoformat(),
+            # The engine counts time without a recorded loss as evidence from
+            # this date on, by itself. A quiet stretch after it is already
+            # counted; only one before it is evidence to submit. None where
+            # quiet time is not evidence (irreversible, or needs a driver).
+            "quiet_time_counted_from": (
+                None
+                if risk.spec.irreversible or any(x.requires for x in risk.spec.drivers)
+                else (risk.started_at or risk.created_at).isoformat()
+            ),
             "calibration": self._risk_calibration(state, risk),
             "exposure_lasts_years": risk.spec.exposure_lasts_years,
             "exposure_by_year": risk.spec.exposure_by_year,
@@ -4136,16 +4145,18 @@ class Service:
             inference.update(
                 inference.current_beliefs(risk), change["factor"], change["observations"]
             )
-            risk.evidence.append(
-                Evidence(
-                    id=f"hypothetical_{i}",
-                    factor=change["factor"],
-                    observations=change["observations"],
-                    summary="hypothetical",
-                    submitted_by=principal.id,
-                    recorded_at=self.store.clock(),
-                )
+            ev = Evidence(
+                id=f"hypothetical_{i}",
+                factor=change["factor"],
+                observations=change["observations"],
+                summary="hypothetical",
+                submitted_by=principal.id,
+                recorded_at=self.store.clock(),
             )
+            # Scaled for controls and condition bands as submit_evidence would,
+            # so the preview is the move it makes.
+            self._scale_evidence(after, risk, [ev])
+            risk.evidence.append(ev)
         elif kind == "driver_evidence":
             d = (
                 after.drivers.get(change["driver_id"])
