@@ -219,7 +219,13 @@ evidence is thin and moves away as its own evidence accumulates.
 - It happens when a starting prior is set (a new risk, or a restated
   range, for the factors restated) and is recorded with the prior, so an estimate is still a pure
   function of its prior and its evidence: a later change to the class does
-  not reach back. A risk is never pooled with its own record.
+  not reach back by itself. A risk is never pooled with its own record.
+- When the class has changed since (members gained or lost, a member's
+  record grown, outside data recorded or withdrawn), the risk says so, and
+  anyone who can see it may propose **re-pooling**. Its owner decides. The
+  estimator's own stated belief is kept and pooled with the class as it is
+  when the owner accepts; the risk's evidence then counts on top as before.
+  The estimate stays the estimator's.
 - Each factor pools on its own: a class whose members have recorded costs
   but no counts informs the typical loss and not how often. For magnitude
   the class informs the typical loss; the spread of a single loss stays the

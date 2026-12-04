@@ -47,6 +47,7 @@ ALL_TOOLS = {
     "report_loss_event",
     "get_calibration",
     "challenge_estimate",
+    "propose_repool",
     "record_control",
     "propose_risk_change",
     "get_driver",
@@ -459,6 +460,22 @@ def build_server(
         return call(
             service.challenge_estimate, risk_id, rationale, idempotency_key, ranges, evidence_id
         )
+
+    @server.tool()
+    def propose_repool(
+        risk_id: str,
+        rationale: str,
+        idempotency_key: str,
+        factors: list[Literal["frequency", "vulnerability", "magnitude"]] | None = None,
+    ) -> dict:
+        """Propose pooling a risk's starting estimate again with its reference
+        class as the class is now, where `get_risk` shows `class_has_moved`
+        (the class has gained or lost members or outside data since). The
+        estimator's own ranges are kept and the evidence since still counts;
+        only what the class contributes changes. `factors` limits it to some
+        of those that moved. The owner decides; the result shows the estimate
+        now and as it would be."""
+        return call(service.propose_repool, risk_id, rationale, idempotency_key, factors)
 
     @server.tool()
     def record_control(

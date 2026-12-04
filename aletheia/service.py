@@ -57,6 +57,7 @@ AGENT_WRITES = {
         "submit_driver_evidence",
         "record_control",
         "propose_risk_change",
+        "propose_repool",
         # What it reads may show that something happened. A person confirms
         # it before it counts.
         "report_loss_event",
@@ -800,6 +801,7 @@ class Service:
         return {
             "evidence": f"Evidence on: {title}",
             "estimate": f"Challenge to the estimate of: {title}",
+            "repool": f"Re-pool the starting estimate of: {title}",
             "withdrawal": f"Challenge to a judgement on: {title}",
         }[prop.kind]
 
@@ -829,6 +831,12 @@ class Service:
             }
         if prop.kind == "withdrawal":
             out |= {"risk_id": prop.risk_id, "why": prop.reason, "evidence_id": prop.evidence_id}
+        if prop.kind == "repool":
+            risk = state.risks[prop.risk_id]
+            out |= {"risk_id": prop.risk_id, "why": prop.reason, "factors": prop.change["factors"]}
+            if prop.status == "pending":
+                priors, _, moved = self._repool(state, risk, prop.change["factors"])
+                out |= {"class_since": moved, "would_change": self._repool_effect(risk, priors)}
         if prop.kind == "control":
             out |= {
                 "risk_id": prop.risk_id,
@@ -1330,6 +1338,9 @@ class Service:
             "arises_from": risk.spec.arises_from,
             "reference_class": risk.spec.reference_class,
             "pooled_with_class": self._pooled_view(risk.pooled),
+            "class_has_moved": (
+                (self._repool(state, risk)[2] or None) if risk.status == "active" else None
+            ),
             "owner": state.scopes[risk.scope_id].owner,
             "apportionment": risk.apportionment,
             "drivers": [link.model_dump() for link in risk.spec.drivers],
@@ -1886,6 +1897,8 @@ class Service:
                 return self._accept_evidence(state, principal, proposal, amendments, record)
             if proposal.kind in ("estimate", "withdrawal"):
                 return self._accept_challenge(state, proposal, amendments, record)
+            if proposal.kind == "repool":
+                return self._accept_repool(state, proposal, amendments, record)
             spec = proposal.spec
             if amendments:
                 if "scope_id" in amendments and amendments["scope_id"] != spec.scope_id:
@@ -2960,6 +2973,8 @@ class Service:
                 cause, what = "new_information", "loss or near miss confirmed"
             elif entry.type == "proposal_decided" and p.get("kind") in ("estimate", "withdrawal"):
                 cause, what = "new_information", "estimate challenged and revised"
+            elif entry.type == "proposal_decided" and p.get("kind") == "repool":
+                cause, what = "new_information", "starting estimate re-pooled with its class"
             elif entry.type == "evidence_withdrawn":
                 cause, what = "new_information", "evidence withdrawn"
             elif entry.type == "proposal_decided" and "evidence" in p:
@@ -3934,6 +3949,140 @@ class Service:
             "proposal_id": proposal.id,
             "status": "accepted",
             "risk_id": risk.id,
+            "effect": self._effect_on(state, after, risk.scope_id),
+        }
+        record("proposal_decided", payload, result)
+        return result
+
+    # --- re-pooling --------------------------------------------------------------
+
+    @staticmethod
+    def _repool(
+        state: RegisterState, risk: Risk, factors=None
+    ) -> tuple[Beliefs, dict | None, dict]:
+        """What the risk's starting estimate would be if it were pooled with
+        its reference class as the class is now, keeping the estimator's own
+        stated belief. Returns the priors, the pooling record, and for each
+        factor whose class has moved since, what it held then and now."""
+        before = pooling.by_factor(risk.pooled)
+        record = dict(before)
+        updates, moved = {}, {}
+        for f in ("frequency", "vulnerability", "magnitude"):
+            current = getattr(risk.priors, f)
+            if current is None or (factors is not None and f not in factors):
+                continue
+            old = before.get(f)
+            stated = type(current)(**old["stated_prior"]) if old else current
+            new, made = pooling.pooled(state, risk.spec, f, stated, exclude=risk.id)
+            if _class_signature(made) == _class_signature(old):
+                continue
+            moved[f] = {"then": _class_summary(old), "now": _class_summary(made)}
+            updates[f] = new
+            if made:
+                record[f] = made
+            else:
+                record.pop(f, None)
+        return risk.priors.model_copy(update=updates), record or None, moved
+
+    @staticmethod
+    def _repool_effect(risk: Risk, priors: Beliefs) -> dict:
+        """The risk's current estimate, and what it would be re-pooled, for
+        the factors that would change."""
+        now = inference.summarize(inference.current_beliefs(risk))
+        after = inference.summarize(
+            inference.current_beliefs(risk.model_copy(update={"priors": priors}))
+        )
+        return {
+            f: {"now": now[f], "if_repooled": after[f]}
+            for f in after
+            if getattr(priors, f) != getattr(risk.priors, f)
+        }
+
+    def propose_repool(
+        self,
+        principal: Principal,
+        risk_id: str,
+        rationale: str,
+        idempotency_key: str,
+        factors: list[str] | None = None,
+    ) -> dict:
+        """Propose that a risk's starting estimate be pooled again with its
+        reference class, as the class is now (DESIGN 5.2). The estimator's own
+        stated belief is kept and the risk's evidence still counts; only what
+        the class contributes changes. The owner decides."""
+        if factors is not None and (
+            not isinstance(factors, list)
+            or not factors
+            or not set(factors) <= {"frequency", "vulnerability", "magnitude"}
+        ):
+            raise AletheiaError(
+                "invalid_input", "factors lists frequency, vulnerability or magnitude"
+            )
+
+        def run(tx, record):
+            state = tx.state
+            risk = self._risk(state, principal, risk_id)
+            if risk.status != "active":
+                raise AletheiaError("conflict", "this risk has been retired")
+            priors, _, moved = self._repool(state, risk, factors)
+            if not moved:
+                raise AletheiaError(
+                    "conflict",
+                    "its reference class has not changed since its starting estimate was set"
+                    + (" for those factors" if factors else ""),
+                )
+            proposal = Proposal(
+                id=_new("prop"),
+                kind="repool",
+                scope_id=risk.scope_id,
+                risk_id=risk.id,
+                change={"factors": sorted(moved)},
+                reason=rationale,
+                proposed_by=principal.id,
+                rationale=rationale,
+                created_at=self.store.clock(),
+            )
+            result = {
+                "outcome": "proposed",
+                "reason": "Re-pooling is decided by the risk's owner.",
+                "proposal_id": proposal.id,
+                "awaiting": state.scopes[risk.scope_id].owner,
+                "class_since": moved,
+                "would_change": self._repool_effect(risk, priors),
+            }
+            record("risk_proposed", {"proposal": proposal.model_dump(mode="json")}, result)
+            return result
+
+        return self._write(principal, idempotency_key, rationale, run, "propose_repool")
+
+    def _accept_repool(self, state, proposal: Proposal, amendments, record) -> dict:
+        if amendments:
+            raise AletheiaError("invalid_input", "re-pooling is accepted or rejected as it stands")
+        risk = state.risks[proposal.risk_id]
+        if risk.status != "active":
+            raise AletheiaError("conflict", "this risk has been retired")
+        # The class as it is when the owner accepts, not when it was proposed.
+        priors, pooled, moved = self._repool(state, risk, proposal.change["factors"])
+        if not moved:
+            raise AletheiaError(
+                "conflict", "the starting estimate already reflects its class as it is now"
+            )
+        after = state.model_copy(deep=True)
+        after.risks[risk.id].priors, after.risks[risk.id].pooled = priors, pooled
+        payload = {
+            "proposal_id": proposal.id,
+            "status": "accepted",
+            "kind": "repool",
+            "risk_id": risk.id,
+            "spec": risk.spec.model_dump(mode="json"),
+            "priors": priors.model_dump(),
+            "pooled": pooled,
+        }
+        result = {
+            "proposal_id": proposal.id,
+            "status": "accepted",
+            "risk_id": risk.id,
+            "factors": sorted(moved),
             "effect": self._effect_on(state, after, risk.scope_id),
         }
         record("proposal_decided", payload, result)
@@ -5254,3 +5403,17 @@ def _class_data_view(rec: dict) -> dict:
     if rec.get("recorded_by"):
         view["recorded_by"] = rec["recorded_by"]
     return view
+
+
+def _class_signature(record: dict | None) -> dict | None:
+    """What a pooling record says about the class, without the beliefs
+    derived from it: two records with the same signature pooled the same."""
+    if not record:
+        return None
+    return {k: v for k, v in record.items() if k not in ("class_prior", "stated_prior")}
+
+
+def _class_summary(record: dict | None) -> dict:
+    if not record:
+        return {"members": 0, "outside_data": False}
+    return {"members": record["members"], "outside_data": bool(record.get("outside"))}

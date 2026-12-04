@@ -56,6 +56,7 @@ def test_every_built_tool_is_listed_with_a_description(servers):
         "report_loss_event",
         "get_calibration",
         "challenge_estimate",
+        "propose_repool",
         "propose_decision",
         "decide_decision",
         "get_decision",

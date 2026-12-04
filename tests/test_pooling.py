@@ -387,3 +387,91 @@ def test_members_and_outside_data_are_weighed_together(company):
     assert mean(company, with_both) < mean(company, with_members)
     view = s.get_risk(agent("pat"), with_both)["pooled_with_class"]["frequency"]
     assert view["members"] == 3 and "outside_data" in view
+
+
+# --- re-pooling ------------------------------------------------------------------
+
+
+def test_an_owner_can_have_an_estimate_pooled_again_when_its_class_has_moved(company):
+    s = company.service
+    member(company, 1, 8, 4)
+    member(company, 2, 8, 4)
+    rid = add_risk(s, "pat", company.platform, "Early", reference_class=CLASS, frequency=LOW)
+    evidence(s, "pat", rid, "frequency", {"events": 1, "years": 1}, "own")
+    early = s.get_risk(agent("pat"), rid)
+    assert early["pooled_with_class"] is None and early["class_has_moved"] is None
+    with pytest.raises(AletheiaError) as e:
+        s.propose_repool(agent("pat"), rid, "nothing to do", "r0")
+    assert e.value.code == "conflict"
+
+    member(company, 3, 8, 4)  # the class now has enough to pool
+    moved = s.get_risk(agent("pat"), rid)["class_has_moved"]
+    assert moved == {
+        "frequency": {
+            "then": {"members": 0, "outside_data": False},
+            "now": {"members": 3, "outside_data": False},
+        }
+    }
+    out = s.propose_repool(agent("ceo"), rid, "the class has grown", "r1")
+    change = out["would_change"]["frequency"]
+    assert change["if_repooled"]["mean"] > change["now"]["mean"]
+    (pending,) = [
+        a for a in s.list_my_actions(agent("pat"))["actions"] if a.get("kind") == "repool"
+    ]
+    assert pending["factors"] == ["frequency"] and pending["class_since"] == moved
+
+    estimated_by = company.store.read().risks[rid].estimated_by
+    s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "fair", "r1a")
+    after = s.get_risk(agent("pat"), rid)
+    assert after["estimate"]["frequency"]["mean"] == pytest.approx(change["if_repooled"]["mean"])
+    assert after["pooled_with_class"]["frequency"]["members"] == 3
+    assert after["class_has_moved"] is None
+    state = company.store.read()
+    assert state.risks[rid].estimated_by == estimated_by  # still the estimator's estimate
+    assert len(state.risks[rid].evidence) == 1  # its own evidence still counts
+    # The stated belief is kept: the class's is added to it, not to the old pooled one.
+    record = state.risks[rid].pooled["frequency"]
+    assert record["stated_prior"] == early_prior(company, rid)
+    assert s.verify()["consistent"]
+
+
+def early_prior(company, rid):
+    """The prior the risk was first given, from the ledger."""
+    for entry in company.store.entries():
+        p = entry.payload
+        if entry.type == "proposal_decided" and p.get("risk_id") == rid and "priors" in p:
+            return p["priors"]["frequency"]
+    raise AssertionError("no prior")
+
+
+def test_outside_data_and_a_shrinking_class_both_count_as_moving(company):
+    s = company.service
+    ids = [member(company, n, 8, 4) for n in range(3)]
+    rid = add_risk(s, "pat", company.platform, "Pooled", reference_class=CLASS, frequency=LOW)
+    assert s.get_risk(agent("pat"), rid)["class_has_moved"] is None
+    record(company, "frequency", INDUSTRY)
+    moved = s.get_risk(agent("pat"), rid)["class_has_moved"]["frequency"]
+    assert moved["now"] == {"members": 3, "outside_data": True}
+
+    # Accepting uses the class as it is then: withdrawn data is not used.
+    out = s.propose_repool(agent("pat"), rid, "industry data", "r1")
+    record(company, "frequency", None, key="gone")
+    with pytest.raises(AletheiaError) as e:
+        s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "r1a")
+    assert e.value.code == "conflict"
+    s.decide_proposal(agent("pat"), out["proposal_id"], "reject", "nothing to do", "r1r")
+
+    # A member's own record changing moves the class too.
+    evidence(s, "pat", ids[0], "frequency", {"events": 0, "years": 10}, "quiet")
+    assert s.get_risk(agent("pat"), rid)["class_has_moved"]["frequency"]["now"]["members"] == 3
+    with pytest.raises(AletheiaError) as e:
+        s.propose_repool(agent("pat"), rid, "x", "r2", factors=["likelihood"])
+    assert e.value.code == "invalid_input"
+    assert s.verify()["consistent"]
+
+
+def test_the_update_agent_may_propose_it():
+    from aletheia.tools import tools_for_role
+
+    assert "propose_repool" in tools_for_role("update")
+    assert "propose_repool" not in tools_for_role("discovery")

@@ -196,6 +196,7 @@ def for_entry(state: RegisterState, entry: Entry) -> list[dict]:
             "driver_evidence": "Evidence about a driver needs your decision",
             "control": "A control change needs your decision",
             "risk_change": "A change to a risk needs your decision",
+            "repool": "A risk's reference class has changed; re-pooling needs your decision",
         }[prop["kind"]]
         for who in deciders:
             tell(

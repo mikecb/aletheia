@@ -135,6 +135,7 @@ def test_an_agent_sees_its_jobs_scope_and_nothing_else(company):
     assert (
         job["you_may_write_with"]
         == [
+            "propose_repool",
             "propose_risk_change",
             "record_control",
             "report_loss_event",
@@ -325,7 +326,7 @@ def test_an_agent_is_offered_only_its_roles_tools(company):
         assert hidden not in names(updater) | names(finder)
     person_tools = names(Principal(id="pat"))
     assert "get_job" not in person_tools and "complete_job" not in person_tools
-    assert len(person_tools) == 37  # post_briefing is for agents only
+    assert len(person_tools) == 38  # post_briefing is for agents only
 
 
 # --- running jobs -----------------------------------------------------------

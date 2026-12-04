@@ -238,6 +238,10 @@ agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
  counted at {{ "%g"|format(p.outside_data.relevance) }} of its weight){% if p.members %} and {% endif %}{% endif %}{% if p.members or not p.outside_data %}{{ p.members }} other risk{{ "s" if p.members != 1 }}{% endif %}{% if not loop.last %};{% else %}.{% endif %}{% endfor %}
  <span class="muted">The class counts for as much as its members agree with one another;
  outside data says where the class's centre is, not how far companies differ.</span></p>{% endif %}
+{% if r.class_has_moved %}<p class="note">Its reference class has changed since its starting estimate was set:{% for f, m in r.class_has_moved.items() %}
+ for {{ f }}, {{ m.then.members }} other risk{{ "s" if m.then.members != 1 }}{% if m.then.outside_data %} and outside data{% endif %} then,
+ {{ m.now.members }}{% if m.now.outside_data %} and outside data{% endif %} now{% if not loop.last %};{% else %}.{% endif %}{% endfor %}
+ Its estimate can be pooled again by proposal, for its owner to decide.</p>{% endif %}
 {% for f in r.calibration.flags %}<p class="note">{{ f.reason|capitalize }}.</p>{% endfor %}
 {% if r.drivers %}<h2>Conditions it depends on</h2><div class="wrap"><table>
 <tr><th>Driver</th><th>Effect when present</th></tr>
