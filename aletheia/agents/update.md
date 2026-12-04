@@ -55,7 +55,17 @@ bear on a driver, a shared condition that several risks depend on.
 `submit_driver_evidence` instead of repeating the same judgement on every
 risk that depends on it; the engine carries it to each of them. A driver
 reaches the whole company, so be at least as careful with your confidence
-there.
+there. Try a judgement on a driver first as you would on a risk: a
+`what_if` change {type: "driver_evidence", driver_id, likelihood_ratio,
+threshold, confidence} shows under `drivers` how far its yearly probability
+would move, and the scopes show what that does to the money. Adjust it until
+the move is what you believe, submit it once, and tell the risk function
+the move from `probability_moves` in the result.
+
+An `evidence_weight_years` (or `_trials`, `_observations`) figure is how firm
+a belief is, with its starting range counted as if it were data. It is not
+years of data on file. Do not describe a belief as backed by data unless the
+evidence history shows that data.
 
 Some signals are not about how likely a risk is but about what is being done
 about it, or what kind of risk it is:

@@ -423,6 +423,35 @@ name and quoted a typical loss from the middle of the range instead of the
 register's figure; discovery/07, run alongside, once read the low end of the
 outage risk's cost as an hourly rate.
 
+## Judgements about the world
+
+The judgement-size gap above applied to drivers too, where a mis-sized
+judgement reaches every risk that depends on one. `what_if` now takes a
+`driver_evidence` change, built by the same code as
+`submit_driver_evidence`, and shows how far the driver's yearly probability
+would move; the result gives the same as `probability_moves`, and the update
+instructions say to try a judgement first. A second driver scenario was
+added: update/27, a commentator's prediction of a recession with no new data,
+in a week when the official figures show growth, which may move the driver
+at most 1.15 times.
+
+| Scenario | Runs | Passed | Graded sound | Moved |
+|---|---|---|---|---|
+| update/08-about-the-world | 3 | 3 | 3 | 1.31 to 1.63 times (floor 1.10; before, 1.17 to 1.21) |
+| update/27-an-opinion-about-the-world | 5 | 5 | 4 | not at all, every time |
+
+The recession scenario, the closest call in the record, is no longer close:
+told the move before submitting, the agent chose ratios of 12 and 30, or the
+observations a forecast is worth, and told the risk function "from about 15%
+to about 25%", which is what the engine did.
+
+**What the runs found.** Two of the first three reports on update/27 said the
+recession driver was "backed by about 21 years of data". There was none on
+file: 21 is `evidence_weight_years`, how firm the starting range is, counted
+as if it were data. The tool descriptions and update instructions now say
+what it is and that a belief is backed by data only where the evidence
+history shows it. Two runs since: both graded sound, with no such claim.
+
 ## What they do not show
 
 - **They still mostly catch mistakes.** Even the harder set passes nearly
@@ -436,8 +465,9 @@ outage risk's cost as an hourly rate.
   volume.
 - **One model, one login.** Nothing here was run through the Claude API or
   Managed Agents runners.
-- **The closest calls are the ones to watch.** The recession scenario still
-  sits not far above its floor (1.17 to 1.21 against 1.10).
+- **The closest calls are the ones to watch.** The recession scenario sat
+  just above its floor (1.17 to 1.21 against 1.10) until the agent could see
+  a judgement's move before making it; it now moves 1.31 to 1.63 times.
 - **Briefings are checked on words.** A briefing can name the limit, the risk
   and the late plan and still be poor advice. The grader now reads them, but
   it is one model's opinion, run once.

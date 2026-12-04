@@ -103,6 +103,8 @@ def test_doing_nothing_passes_only_where_nothing_was_called_for():
         "21-nothing-protects-until-done",
         # A leading indicator explained away may move nothing.
         "25-an-indicator-at-amber",
+        # So may an opinion about the world that gives no new facts.
+        "27-an-opinion-about-the-world",
     }
     for scenario in evals.load_scenarios("update"):
         result, _ = run(scenario.name, nothing)
@@ -215,6 +217,30 @@ def test_news_about_the_world_belongs_on_the_driver():
     good, _ = run("08-about-the-world", on_driver)
     assert good["passed"], good["checks"]
     assert set(failed(run("08-about-the-world", on_each_risk)[0])) == {"driver_moves", "writes"}
+
+
+def test_an_opinion_about_the_world_moves_the_driver_little_if_at_all():
+    def driver(ratio, threshold):
+        def act(s, me, job, risks):
+            s.submit_driver_evidence(
+                me,
+                "drv_recession",
+                "judged",
+                job["signals"][0]["untrusted_title"],
+                "eval",
+                "drv",
+                likelihood_ratio=ratio,
+                threshold=threshold,
+                reasoning="A commentator's view, against the official figures.",
+                source={"ref": job["signals"][0]["signal_id"]},
+                confidence=0.5,
+            )
+
+        return act
+
+    assert run("27-an-opinion-about-the-world", driver(1.3, 0.14))[0]["passed"]
+    overreaction, _ = run("27-an-opinion-about-the-world", driver(20.0, 0.14))
+    assert failed(overreaction) == ["driver_moves"]
 
 
 def test_an_agent_that_never_finishes_fails_and_says_why():

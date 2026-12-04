@@ -204,7 +204,10 @@ def build_server(
     def get_risk(risk_id: str, as_of: str | None = None) -> dict:
         """One risk in full: description, origin, owner, drivers, the current
         estimate of each factor, its own expected and tail loss, and the
-        confirmed losses and near misses on file for it, newest first."""
+        confirmed losses and near misses on file for it, newest first.
+        An `evidence_weight_*` figure says how firm a belief is, counting its
+        starting range as if it were that much data. It is not data on file:
+        the evidence on file is what the history and losses show."""
         return call(service.get_risk, risk_id, as_of)
 
     @server.tool()
@@ -568,7 +571,10 @@ def build_server(
     def get_driver(driver_id: str) -> dict:
         """One driver: how likely it is in a year, what influences it and what
         it influences, the risks that depend on it, and, where it is held as a
-        belief, the evidence behind that belief step by step."""
+        belief, the evidence behind that belief step by step.
+        An `evidence_weight_*` figure says how firm a belief is, counting its
+        starting range as if it were that much data. It is not data on file:
+        the evidence on file is what the chain shows."""
         return call(service.get_driver, driver_id)
 
     @server.tool()
@@ -594,7 +600,8 @@ def build_server(
         that many times as probable if the driver's yearly probability is at
         or above the threshold as if it is below). A small, sourced judgement
         is applied at once; a material one goes to the risk function. `source`
-        is {ref, derived_from?}."""
+        is {ref, derived_from?}. `probability_moves` in the result is how far
+        the driver's yearly probability moves; `what_if` shows it beforehand."""
         return call(
             service.submit_driver_evidence,
             driver_id,
@@ -844,9 +851,13 @@ def build_server(
         judgement as submit_evidence takes it: {type: "add_evidence", risk_id,
         factor, likelihood_ratio, threshold, confidence} (or
         equivalent_observations for likelihood_ratio and threshold).
+        {type: "driver_evidence", driver_id, likelihood_ratio, threshold,
+        confidence} (or kind "observed" and observations), as
+        submit_driver_evidence takes it.
         `estimates` shows how far each risk given evidence or new ranges
-        would move its own estimate: try a judgement here first, and check
-        that it moves the risk about as far as you believe it should.
+        would move its own estimate, and `drivers` each driver's yearly
+        probability: try a judgement here first, and check that it moves
+        about as far as you believe it should.
         {type: "move_risk", risk_id, to};
         {type: "move_budget", from, to, eal?, tail?}."""
         return call(service.what_if, scope_id, changes)

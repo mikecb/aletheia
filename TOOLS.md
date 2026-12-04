@@ -178,7 +178,7 @@ Added with the world model (DESIGN 10.6).
 |---|---|---|
 | `get_horizon` | Read | The longer view of a scope: over 1, 5 and 10 years, the chance of each kind of intangible harm beside what the yearly limit would allow; the expected and tail loss in each of those years beside the yearly money limits, and the running total; the loss to people outside the company in each of those years; for each priced risk the chance it has happened by then; and the drivers involved, whether each is persistent, and how likely each is in each year. It lists the dated changes it counts: risks with a start date, and planned controls with the year each counts from or that it is overdue. Informs only; breaches stay on the 12-month measure. |
 | `get_driver` | Read | One driver: its probability in a year, what influences it and what it influences, the risks that depend on it, and the evidence behind its belief step by step. |
-| `submit_driver_evidence` | Write | Evidence about how likely a driver is. Observed (`{years, occurred}`) applies at once. Judged (a likelihood ratio at a threshold probability, or the observations it is worth) applies at once if small and sourced, and otherwise goes to the risk function. The update agent may use it. |
+| `submit_driver_evidence` | Write | Evidence about how likely a driver is. Observed (`{years, occurred}`) applies at once. Judged (a likelihood ratio at a threshold probability, or the observations it is worth) applies at once if small and sourced, and otherwise goes to the risk function. The result's `probability_moves` gives the driver's yearly probability before and after (mean, p5, p50, p95); a caller's second proposal from a source while its first waits is refused. `what_if` can try it first. The update agent may use it. |
 
 `list_drivers` now shows, for each driver, whether it is held as a belief, its
 influences, and its probability in a year with those influences included.
@@ -294,18 +294,23 @@ Input
 }
 ```
 
-Change types: `add_risk`, `change_estimate`, `add_evidence`, `retire_risk`,
+Change types: `add_risk`, `change_estimate`, `add_evidence`, `driver_evidence`, `retire_risk`,
 `add_control`, `remove_control`, `move_budget`, and `move_risk`. A decision may
 use the first, second, fourth, fifth and sixth.
 
 An `add_evidence` change takes observations, or a judgement in the shape
 `submit_evidence` takes (`likelihood_ratio` and `threshold`, or
-`equivalent_observations`, with `confidence`), weighed as it would be.
+`equivalent_observations`, with `confidence`), weighed as it would be. A
+`driver_evidence` change takes a judgement or observations about a driver
+as `submit_driver_evidence` does (`driver_id`, `kind` defaulting to judged,
+`likelihood_ratio` and `threshold` or `observations`, `confidence`).
 
 Output: for the named scope and each ancestor, the measures and budget state
 before and after, and the contributors whose share changed most; and, under
 `estimates`, how far each risk given evidence or new ranges moves its own
-estimate (as in `submit_evidence`'s `estimate_moves`). The result is marked
+estimate (as in `submit_evidence`'s `estimate_moves`), and under `drivers`
+how far each driver given evidence moves its yearly probability, with how
+many risks depend on it. The result is marked
 hypothetical and has no `ledger_ref`.
 
 ### 3.3 `respond_to_breach`

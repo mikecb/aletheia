@@ -1845,6 +1845,25 @@ class Service:
             "evidence_weight_years": round(belief.a + belief.b, 2),
         }
 
+    def _probability_moves(self, before, after) -> dict:
+        """How far a driver's yearly probability moves: its middle and 90%
+        range before and after, and how many times its mean is multiplied."""
+
+        def view(belief):
+            return {
+                k: v
+                for k, v in self._probability_summary(belief).items()
+                if k != "evidence_weight_years"
+            }
+
+        b, a = view(before), view(after)
+        return {
+            "unit": "probability the condition is present in a year",
+            "from": b,
+            "to": a,
+            "mean_times": round(a["mean"] / b["mean"], 2) if b["mean"] else None,
+        }
+
     def list_drivers(self, principal: Principal) -> dict:
         state = self.store.read()
         trials = exp.Trials(state, self.store)
@@ -3339,6 +3358,27 @@ class Service:
                 )
         if estimates:
             out["estimates"] = estimates
+        drivers = []
+        for did in dict.fromkeys(
+            c["driver_id"] for c in changes if c.get("type") == "driver_evidence"
+        ):
+            d0, d1 = state.drivers[did], after.drivers[did]
+            drivers.append(
+                {
+                    "driver_id": did,
+                    "name": d1.name,
+                    "moves": self._probability_moves(
+                        inference.driver_belief(d0), inference.driver_belief(d1)
+                    ),
+                    "risks_depending_on_it": sum(
+                        1
+                        for r in state.active_risks()
+                        if any(link.driver_id == did for link in r.spec.drivers)
+                    ),
+                }
+            )
+        if drivers:
+            out["drivers"] = drivers
         return out
 
     def _apply_hypothetical(
@@ -3409,6 +3449,33 @@ class Service:
                     recorded_at=self.store.clock(),
                 )
             )
+        elif kind == "driver_evidence":
+            d = (
+                after.drivers.get(change["driver_id"])
+                if isinstance(change["driver_id"], str)
+                else None
+            )
+            if d is None:
+                raise _not_found("driver")
+            if d.prior is None:
+                raise AletheiaError(
+                    "invalid_input", f"change {i}: {d.name} is held as a fixed number"
+                )
+            ev = self._driver_evidence(
+                after,
+                principal,
+                change.get("kind", "judged"),
+                "hypothetical",
+                {},
+                change.get("observations"),
+                change.get("likelihood_ratio"),
+                change.get("threshold"),
+                "hypothetical",
+                change.get("confidence"),
+            )
+            ev.id = f"hypothetical_{i}"
+            d.evidence.append(ev)
+            inference.driver_belief(d)  # surfaces a judgement the belief cannot take
         elif kind == "move_risk":
             risk = self._risk(after, principal, change["risk_id"])
             target = self._scope(after, principal, change["to"])
@@ -3460,7 +3527,8 @@ class Service:
             raise AletheiaError(
                 "invalid_input",
                 f"change {i}: type is add_risk, retire_risk, change_estimate, "
-                "add_evidence, add_control, remove_control, move_risk, or move_budget",
+                "add_evidence, driver_evidence, add_control, remove_control, move_risk, "
+                "or move_budget",
             )
 
     # --- signals and jobs ----------------------------------------------------
@@ -4833,63 +4901,35 @@ class Service:
                 raise AletheiaError(
                     "conflict", "this derives from a source already counted for this driver"
                 )
-            fields: dict[str, Any] = {}
-            weight = 1.0
-            if kind == "observed":
-                if not isinstance(observations, dict) or likelihood_ratio is not None:
-                    raise AletheiaError(
-                        "invalid_input", "observed evidence is observations {years, occurred}"
-                    )
-                inference.check_driver_observations(observations)
-                if float(observations["years"]) != int(observations["years"]) or float(
-                    observations["occurred"]
-                ) != int(observations["occurred"]):
-                    raise AletheiaError("invalid_input", "observed years are whole numbers")
-                fields["observations"] = observations
-            else:
-                if not isinstance(confidence, (int, float)) or not 0 < confidence <= 1:
-                    raise AletheiaError(
-                        "invalid_input",
-                        "judged evidence needs your confidence, above 0 and at most 1",
-                    )
-                if not str(reasoning or "").strip():
-                    raise AletheiaError("invalid_input", "judged evidence needs its reasoning")
-                if (observations is None) == (likelihood_ratio is None):
-                    raise AletheiaError(
-                        "invalid_input",
-                        "judged evidence gives either observations it is worth, or a "
-                        "likelihood_ratio with a threshold probability",
-                    )
-                weight = max(
-                    1e-6,
-                    float(confidence)
-                    * calibration.judged_weight(
-                        state.calibration, calibration.source_of(principal.id)
-                    ),
-                )
-                if observations is not None:
-                    if not isinstance(observations, dict):
-                        raise AletheiaError("invalid_input", "observations must be an object")
-                    inference.check_driver_observations(observations)
-                    fields["observations"] = observations
-                else:
-                    fields |= {"likelihood_ratio": likelihood_ratio, "threshold": threshold}
-                fields["reasoning"] = str(reasoning)
-            now = self.store.clock()
-            ev = Evidence(
-                id=_new("ev"),
-                factor="probability",
-                kind=kind,
-                weight=weight,
-                summary=summary or "",
-                source_ref=ref,
-                derived_from=derived,
-                submitted_by=principal.id,
-                job_id=principal.job_id,
-                recorded_at=now,
-                auto_applied=kind == "judged",
-                **fields,
+            ev = self._driver_evidence(
+                state,
+                principal,
+                kind,
+                summary,
+                source,
+                observations,
+                likelihood_ratio,
+                threshold,
+                reasoning,
+                confidence,
             )
+            waiting = [
+                p
+                for p in state.proposals.values()
+                if p.status == "pending"
+                and p.kind == "driver_evidence"
+                and p.driver_id == d.id
+                and p.proposed_by == principal.id
+                and ref
+                and any(e.source_ref == ref for e in p.evidence)
+            ]
+            if waiting:
+                raise AletheiaError(
+                    "conflict",
+                    f"your evidence from this source is already waiting for the risk "
+                    f"function in {waiting[0].id}; it can amend it when deciding",
+                )
+            now = self.store.clock()
             after = state.model_copy(deep=True)
             after.drivers[d.id].evidence.append(ev)
             # Fitting now surfaces a judgement the belief cannot take.
@@ -4908,6 +4948,7 @@ class Service:
                     "before": self._probability_summary(inference.driver_belief(d))["mean"],
                     "after": self._probability_summary(belief)["mean"],
                 },
+                "probability_moves": self._probability_moves(inference.driver_belief(d), belief),
             }
             if self._can_see(state, principal, root.id):
                 result["effect_on_the_company"] = self._effect_on(state, after, root.id)
@@ -4939,6 +4980,81 @@ class Service:
             return result
 
         return self._write(principal, idempotency_key, rationale, run, "submit_driver_evidence")
+
+    def _driver_evidence(
+        self,
+        state: RegisterState,
+        principal: Principal,
+        kind: str,
+        summary: str,
+        source: dict,
+        observations,
+        likelihood_ratio,
+        threshold,
+        reasoning,
+        confidence,
+    ) -> Evidence:
+        """Evidence about a driver's probability, checked and weighed as it
+        would be recorded."""
+        if kind not in ("observed", "judged"):
+            raise AletheiaError("invalid_input", "kind is observed or judged")
+        now = self.store.clock()
+        ref, derived = source.get("ref"), source.get("derived_from")
+        fields: dict[str, Any] = {}
+        weight = 1.0
+        if kind == "observed":
+            if not isinstance(observations, dict) or likelihood_ratio is not None:
+                raise AletheiaError(
+                    "invalid_input", "observed evidence is observations {years, occurred}"
+                )
+            inference.check_driver_observations(observations)
+            if float(observations["years"]) != int(observations["years"]) or float(
+                observations["occurred"]
+            ) != int(observations["occurred"]):
+                raise AletheiaError("invalid_input", "observed years are whole numbers")
+            fields["observations"] = observations
+        else:
+            if not isinstance(confidence, (int, float)) or not 0 < confidence <= 1:
+                raise AletheiaError(
+                    "invalid_input",
+                    "judged evidence needs your confidence, above 0 and at most 1",
+                )
+            if not str(reasoning or "").strip():
+                raise AletheiaError("invalid_input", "judged evidence needs its reasoning")
+            if (observations is None) == (likelihood_ratio is None):
+                raise AletheiaError(
+                    "invalid_input",
+                    "judged evidence gives either observations it is worth, or a "
+                    "likelihood_ratio with a threshold probability",
+                )
+            weight = max(
+                1e-6,
+                float(confidence)
+                * calibration.judged_weight(state.calibration, calibration.source_of(principal.id)),
+            )
+            if observations is not None:
+                if not isinstance(observations, dict):
+                    raise AletheiaError("invalid_input", "observations must be an object")
+                inference.check_driver_observations(observations)
+                fields["observations"] = observations
+            else:
+                fields |= {"likelihood_ratio": likelihood_ratio, "threshold": threshold}
+            fields["reasoning"] = str(reasoning)
+        ev = Evidence(
+            id=_new("ev"),
+            factor="probability",
+            kind=kind,
+            weight=weight,
+            summary=summary or "",
+            source_ref=ref,
+            derived_from=derived,
+            submitted_by=principal.id,
+            job_id=principal.job_id,
+            recorded_at=now,
+            auto_applied=kind == "judged",
+            **fields,
+        )
+        return ev
 
     def _accept_driver_evidence(self, state, proposal: Proposal, amendments, record) -> dict:
         if amendments:
