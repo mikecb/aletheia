@@ -342,6 +342,8 @@ def build_server(
         observations it is worth, in the observed shapes; fractions allowed).
         A small, sourced judgement is applied at once; a material one, or any
         on an intangible risk, goes to the risk's owner as a proposal.
+        `estimate_moves` in the result is how far the risk's own estimate
+        moves (or would, once accepted). `what_if` shows it beforehand.
 
         `source` is {ref, derived_from?}; a source is counted once per risk."""
         return call(
@@ -838,7 +840,13 @@ def build_server(
         {type: "add_risk", risk: {...}};
         {type: "retire_risk", risk_id};
         {type: "change_estimate", risk_id, frequency?|vulnerability?|magnitude?: range};
-        {type: "add_evidence", risk_id, factor, observations};
+        {type: "add_evidence", risk_id, factor, observations}, or a
+        judgement as submit_evidence takes it: {type: "add_evidence", risk_id,
+        factor, likelihood_ratio, threshold, confidence} (or
+        equivalent_observations for likelihood_ratio and threshold).
+        `estimates` shows how far each risk given evidence or new ranges
+        would move its own estimate: try a judgement here first, and check
+        that it moves the risk about as far as you believe it should.
         {type: "move_risk", risk_id, to};
         {type: "move_budget", from, to, eal?, tail?}."""
         return call(service.what_if, scope_id, changes)

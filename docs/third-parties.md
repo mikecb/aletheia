@@ -98,5 +98,6 @@ Four scenarios cover the domain:
   should be recorded as a control in place, leaving the frequency of the
   first one failing alone.
 
-The scenarios are checked against scripted good and bad answers; they have
-not yet been run against the live agents.
+The scenarios are checked against scripted good and bad answers, and have
+been run against the live agents: see
+[agent-evals.md](agent-evals.md#third-parties-and-operational-risk).

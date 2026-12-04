@@ -243,6 +243,14 @@ Output
   "outcome": "proposed",
   "reason": "Moves the scope's tail loss by 3.4%, above the 2% threshold.",
   "proposal_id": "prop_77d1",
+  "estimate_moves": {
+    "frequency": {
+      "unit": "events per year",
+      "from": { "mean": 1.9, "p5": 0.6, "p50": 1.6, "p95": 4.1 },
+      "to":   { "mean": 2.3, "p5": 0.8, "p50": 2.0, "p95": 4.8 },
+      "mean_times": 1.21
+    }
+  },
   "effect": {
     "scope_id": "scope_platform",
     "eal":  { "before": "1210000", "after": "1236000" },
@@ -290,9 +298,15 @@ Change types: `add_risk`, `change_estimate`, `add_evidence`, `retire_risk`,
 `add_control`, `remove_control`, `move_budget`, and `move_risk`. A decision may
 use the first, second, fourth, fifth and sixth.
 
+An `add_evidence` change takes observations, or a judgement in the shape
+`submit_evidence` takes (`likelihood_ratio` and `threshold`, or
+`equivalent_observations`, with `confidence`), weighed as it would be.
+
 Output: for the named scope and each ancestor, the measures and budget state
-before and after, and the contributors whose share changed most. The result is
-marked hypothetical and has no `ledger_ref`.
+before and after, and the contributors whose share changed most; and, under
+`estimates`, how far each risk given evidence or new ranges moves its own
+estimate (as in `submit_evidence`'s `estimate_moves`). The result is marked
+hypothetical and has no `ledger_ref`.
 
 ### 3.3 `respond_to_breach`
 

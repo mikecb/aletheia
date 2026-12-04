@@ -37,6 +37,16 @@ When something bears on a risk, submit it with `submit_evidence`:
   p50 that `get_risk` or `get_driver` shows). A threshold out in the tail
   says nothing about where most of the belief sits, and the estimate will
   barely move however large the ratio.
+  A ratio does not translate into a move by intuition: a ratio of 3 at the
+  middle may move an estimate only about a fifth. Before submitting a judged
+  effect on a risk, try it with `what_if` (an `add_evidence` change with
+  the same ratio, threshold and confidence) and read `estimates`: how far
+  the risk's own estimate would move. If that is not about what you believe
+  the information means, change the ratio or the threshold until it is,
+  and keep the reasoning honest about why. Settle it there: a source can be
+  submitted once for a risk, and a second try is refused. Whatever you tell the owner
+  about how far the estimate moves must be what the engine shows, from
+  `estimate_moves` in the result, not a figure of your own.
 
 Some signals are about the world and not about any one risk: the economy
 turning, a provider's reliability, a law moving through a legislature. Those

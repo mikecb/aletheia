@@ -599,6 +599,62 @@ def test_what_if_shows_the_effect_and_records_nothing(company):
     assert [r["name"] for r in up["scopes"]] == ["Platform", "Acme"]
 
 
+def test_a_judgement_can_be_tried_first_and_says_how_far_it_moves_the_risk(company):
+    """A ratio does not translate into a move by intuition, so the agent can
+    see the move before it submits, and the result says the same."""
+    s, rid = company.service, company.risks["outage"]
+    p50 = s.get_risk(agent("pat"), rid)["estimate"]["frequency"]["p50"]
+    judged = {"factor": "frequency", "likelihood_ratio": 3.0, "threshold": p50}
+    ledger = len(company.store.entries())
+    tried = s.what_if(
+        agent("pat"),
+        company.platform,
+        [{"type": "add_evidence", "risk_id": rid, "confidence": 0.7} | judged],
+    )
+    assert len(company.store.entries()) == ledger
+    (est,) = tried["estimates"]
+    move = est["moves"]["frequency"]
+    assert est["risk_id"] == rid and 1.05 < move["mean_times"] < 1.5
+    assert move["to"]["p50"] > move["from"]["p50"]
+
+    out = s.submit_evidence(
+        agent("pat"),
+        rid,
+        "judged",
+        "an advisory",
+        [judged | {"reasoning": "specific to us"}],
+        "bears on it",
+        "j1",
+        {"ref": "https://example.com/a"},
+        0.7,
+    )
+    assert out["estimate_moves"] == est["moves"]
+    # It went to the owner; the same source cannot be proposed again meanwhile.
+    assert out["outcome"] == "proposed"
+    with pytest.raises(AletheiaError) as e:
+        s.submit_evidence(
+            agent("pat"),
+            rid,
+            "judged",
+            "an advisory",
+            [judged | {"likelihood_ratio": 10.0, "reasoning": "on reflection"}],
+            "stronger",
+            "j2",
+            {"ref": "https://example.com/a"},
+            0.7,
+        )
+    assert e.value.code == "conflict" and out["proposal_id"] in e.value.message
+    with pytest.raises(AletheiaError) as e:
+        s.what_if(
+            agent("pat"),
+            company.platform,
+            [{"type": "add_evidence", "risk_id": rid} | judged],  # no confidence
+        )
+    assert e.value.code == "invalid_input"
+    seen = evidence(s, "pat", rid, "frequency", {"events": 0, "years": 5}, "o1")
+    assert seen["estimate_moves"]["frequency"]["mean_times"] < 1
+
+
 def test_what_if_adding_a_risk_and_moving_budget(company):
     s = company.service
     set_budgets(company)

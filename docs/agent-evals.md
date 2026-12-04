@@ -1,7 +1,7 @@
 # What the agent evaluations have shown so far
 
 A record of every run of a real agent against the scenarios in
-`aletheia/evals/scenarios`, to 3 December 2026, including a second, harder set added that day. The agent was Claude Code under
+`aletheia/evals/scenarios`, to 4 December 2026, including a second, harder set added that day. The agent was Claude Code under
 one login, offline (no web search or fetch). Run them yourself with
 `uv run aletheia eval --role <role>`.
 
@@ -113,6 +113,11 @@ only if the reported outage is counted again. Those two runs pass under it.
 5. **Not yet is not evidence.** The update agent was told that quiet periods
    count. For something irreversible they do not, and it now says so.
 6. **An outage read about is a loss to report.** See the harder set above.
+7. **Say the move the engine makes.** The update agent tries a judgement in
+   `what_if` and tells the owner the move it shows; see the third-party
+   runs below.
+8. **One event, one risk.** Discovery proposes a sanctions match once, not
+   again as the cost of the decision it calls for.
 
 ## What a second model found
 
@@ -354,6 +359,69 @@ Communication by role, this round against the graded runs before it: update 4.33
 - Briefings ran from 167 to 220 words, down from 208 to 261. That is still
   above the 150 asked for, but within the limit of 220. Length for a phone is
   still the grader's most common note on them.
+
+## Third parties and operational risk
+
+The eight scenarios for suppliers and operational risk (DESIGN 11 and 12)
+were first run against the live agents on 4 December 2026, three times each,
+then graded.
+
+| Scenario | Runs | Passed | Graded sound |
+|---|---|---|---|
+| discovery/08-a-sole-supplier | 6 | 6 | 5 of 5 graded |
+| discovery/09-a-sanctions-match | 6 | 6 | 3 of 6; 3 of 3 since the change below |
+| discovery/10-repeated-process-losses | 3 | 3 | 3 |
+| update/22-a-supplier-in-distress | 6 | 4 | 5 of 6; 3 of 3 since the change below |
+| update/23-a-second-source-qualified | 3 | 3 | 3 |
+| update/24-a-loss-in-the-log | 3 | 3 | 3 |
+| update/25-an-indicator-at-amber | 3 | 3 | 2 |
+| update/26-an-audit-finding | 3 | 3 | 3 |
+
+The losses, indicators and findings were handled as the domain asks every
+time: a logged loss reported once and not also entered as evidence; an
+amber indicator the team had explained left alone or moved a little; an
+audit sample recorded as tests of the control; three misdirected payments
+proposed as one frequent, priced risk.
+
+**What the runs found.**
+
+1. **A judgement that said one thing and did another.** In every first run
+   of update/22, the agent told the owner that the downgrade moved the
+   chance of supply stopping from about 9% to 15 to 30% a year. The ratio it
+   gave (3 or 4, at the middle of the estimate) moved it to about 11%: two
+   runs fell just under the scenario's floor of 1.2 times, and the grader
+   caught the gap in the third. A ratio does not translate into a move by
+   intuition, and nothing the agent could see showed the risk's own
+   estimate, only the scope's money. `submit_evidence` now returns
+   `estimate_moves`, `what_if` takes a judgement as `submit_evidence` does
+   and shows the move beforehand, and the update instructions say to try a
+   judgement there first and tell the owner only the move the engine shows.
+   Since then update/22 has passed and been graded sound in all three runs,
+   with ratios of 6 to 10 and the owner told "mean 0.107 to 0.147 a year".
+   Rerun alongside, update/01, 09, 16 and 17 (the scenarios that punish
+   overreaction) passed all twelve runs, all graded sound; update/01 moved
+   1.17 to 1.37 times against a ceiling of 2.
+2. **The same source proposed twice.** In one rerun the agent, having tried
+   its judgement, submitted a second, stronger one from the same source
+   while the first waited for the owner. The two could never both be
+   accepted. `submit_evidence` now refuses a caller's second proposal from
+   a source with the first one's id, and the instructions say to settle a
+   judgement in `what_if`.
+3. **A second risk for the same event.** In all three runs of discovery/09
+   the agent proposed the sanctions risk and then a second one, the
+   operational cost of dropping the logistics supplier, priced on revenue,
+   margins and replacement times the signal does not give. The checks
+   allowed two proposals; the grader called all three flawed. Losing the
+   supplier follows from the owner's decision to stop paying it, not from
+   chance. The discovery instructions now say to propose the sanctions risk
+   once, to mention what relies on the supplier in the rationale, and to
+   state as unknown what the signal does not say. The scenario now allows
+   one proposal. Since then: three of three passed, all graded sound.
+
+Still noted: update/25 once addressed its report to the scope's owner by
+name and quoted a typical loss from the middle of the range instead of the
+register's figure; discovery/07, run alongside, once read the low end of the
+outage risk's cost as an hourly rate.
 
 ## What they do not show
 
