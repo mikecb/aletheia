@@ -294,6 +294,23 @@ def tail_count(settings: Settings) -> int:
     return max(1, math.ceil(settings.trials * (1 - settings.tail_level) - 1e-9))
 
 
+def simulate_gain(key: str, gain, settings: Settings) -> np.ndarray:
+    """What a decision gains in each simulated year, from its calibrated range:
+    log-normal where the range is all positive, normal where it reaches zero
+    or below. Drawn on its own stream, so it is independent of every loss."""
+    u = _uniform(settings, "gain", key)
+    lo_q, hi_q = (1 - gain.confidence) / 2, (1 + gain.confidence) / 2
+    z_lo, z_hi = stats.norm.ppf(lo_q), stats.norm.ppf(hi_q)
+    z = stats.norm.ppf(u)
+    if gain.low > 0:
+        mu = (math.log(gain.low) * z_hi - math.log(gain.high) * z_lo) / (z_hi - z_lo)
+        sigma = (math.log(gain.high) - math.log(gain.low)) / (z_hi - z_lo)
+        return np.exp(mu + sigma * z)
+    mu = (gain.low * z_hi - gain.high * z_lo) / (z_hi - z_lo)
+    sigma = (gain.high - gain.low) / (z_hi - z_lo)
+    return mu + sigma * z
+
+
 def worst_trials(loss: np.ndarray, settings: Settings) -> np.ndarray:
     """Indices of the trials that make up the tail."""
     k = tail_count(settings)

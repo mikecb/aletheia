@@ -8,7 +8,7 @@ from starlette.testclient import TestClient
 
 from aletheia import web
 from aletheia.web import create_app
-from tests.conftest import add_risk, agent
+from tests.conftest import FREQ, MAG, add_risk, agent
 from tests.idp import ISSUER, Idp, settings, verifier
 
 
@@ -172,6 +172,36 @@ def test_you_see_your_scopes_and_nothing_outside_your_authority(browser, company
     stranger = Browser(company, browser.idp)
     stranger.sign_in("nobody")
     assert "You do not own a scope" in stranger.client.get("/").text
+
+
+def test_a_decision_page_shows_its_gain_beside_the_loss_it_adds(browser, company):
+    s = company.service
+    out = s.propose_decision(
+        agent("pat"),
+        company.platform,
+        "Open a <b>second</b> region",
+        [
+            {
+                "type": "add_risk",
+                "risk": {"title": "Failover misfires", "frequency": FREQ, "magnitude": MAG},
+            }
+        ],
+        "EU customers",
+        "d1",
+        expected_gain={"low": 500_000, "high": 3_000_000},
+    )
+    browser.sign_in("pat")
+    scope = browser.client.get(f"/scope/{company.platform}")
+    assert f"/decision/{out['decision_id']}" in scope.text
+    page = browser.client.get(f"/decision/{out['decision_id']}")
+    text = " ".join(page.text.split())
+    assert page.status_code == 200 and "If it were taken now" in text
+    assert "Chance the gain falls short of the loss it adds" in text
+    assert "never netted" in text and "&lt;b&gt;second&lt;/b&gt;" in page.text
+    assert browser.client.get("/decision/dec_nope").status_code == 404
+    other = Browser(company, browser.idp)
+    other.sign_in("dee")
+    assert other.client.get(f"/decision/{out['decision_id']}").status_code == 404
 
 
 # --- committing in person ---------------------------------------------------

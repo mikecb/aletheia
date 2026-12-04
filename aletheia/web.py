@@ -171,6 +171,10 @@ agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
 <td>{{ pair(c.tail, c.eal, child_scale) }}</td>
 <td class="n">{{ c.eal|money }}</td><td class="n">{{ c.tail|money }}</td>
 <td class="state {{ c.budget_state }}">{{ c.budget_state }}</td></tr>{% endfor %}</table></div>{% endif %}
+{% if decisions %}<h2>Decisions</h2><div class="wrap"><table>
+<tr><th>Decision</th><th>Status</th><th>Proposed</th></tr>
+{% for d in decisions %}<tr><td><a href="/decision/{{ d.decision_id }}">{{ d.untrusted_title }}</a></td>
+<td>{{ d.status }}</td><td>{{ d.created_at[:10] }}</td></tr>{% endfor %}</table></div>{% endif %}
 {% if horizon.harm_classes or moving %}<h2>Over a longer horizon</h2>
 <p class="muted">What today's position adds up to if today's estimates and defences held.</p>
 {% if horizon.money and moving %}<div class="wrap"><table><tr><th>Money</th><th class="n">This year</th>
@@ -264,6 +268,38 @@ agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
 <tr><th>When</th><th>Factor</th><th>Kind</th><th>What</th><th>Source</th></tr>
 {% for e in evidence %}<tr><td>{{ e.recorded_at[:10] }}</td><td>{{ e.factor }}</td><td>{{ e.kind }}</td>
 <td>{{ e.untrusted_summary }}</td><td>{{ e.source_ref or "" }}</td></tr>{% endfor %}</table></div>{% endif %}
+{% endblock %}""",
+    "decision.html": """{% extends "base.html" %}{% block main %}<h1>{{ d.untrusted_title }}</h1>
+<p class="muted"><a href="/scope/{{ d.scope_id }}">{{ scope }}</a> · {{ d.status }} ·
+ proposed by {{ d.proposed_by }} on {{ d.created_at[:10] }}{% if d.decided_by %} ·
+ {{ d.status }} by {{ d.decided_by }} on {{ d.decided_at[:10] }}{% endif %}</p>
+{% if d.untrusted_description %}<p>{{ d.untrusted_description }}</p>{% endif %}
+{% if d.expected_gain %}<p>Expected to gain {{ d.expected_gain.low|money }} to {{ d.expected_gain.high|money }}
+ over the next 12 months ({{ "%.0f"|format(d.expected_gain.confidence * 100) }}% sure).</p>{% endif %}
+{% if d.no_longer_applies %}<p class="note">It can no longer be taken as proposed: {{ d.no_longer_applies }}</p>{% endif %}
+{% for w in d.warnings or [] %}<p class="note">It {{ w }}.</p>{% endfor %}
+{% if effect %}<h2>{{ effect_title }}</h2>
+{% for row in effect %}<div class="card"><h2>{{ row.name }}</h2><div class="wrap"><table>
+<tr><th>Measure</th><th class="n">Before</th><th class="n">After</th><th class="n">Added</th></tr>
+<tr><td>Expected annual loss</td><td class="n">{{ row.eal.before|money }}</td><td class="n">{{ row.eal.after|money }}</td>
+<td class="n">{{ row.added_expected_loss|money }}</td></tr>
+<tr><td>Tail loss</td><td class="n">{{ row.tail.before|money }}</td><td class="n">{{ row.tail.after|money }}</td>
+<td class="n">{{ row.added_tail_loss|money }}</td></tr>
+<tr><td>Budget</td><td class="n state {{ row.budget_state.before }}">{{ row.budget_state.before }}</td>
+<td class="n state {{ row.budget_state.after }}">{{ row.budget_state.after }}</td><td></td></tr></table></div>
+{% if row.weighing %}{% set w = row.weighing %}<p><strong>Beside the gain</strong>, in the same simulated years:</p>
+<dl class="facts"><dt>Expected gain</dt><dd>{{ w.expected_gain|money }}</dd>
+<dt>Gain in a poor year</dt><dd>{{ w.gain_in_a_poor_year|money }} <span class="muted">(1 year in 20 is worse)</span></dd>
+<dt>Chance the gain falls short of the loss it adds</dt><dd>{{ w.chance_gain_falls_short|pct }}</dd>
+<dt>Added loss for each unit of gain</dt><dd>{% if w.added_loss_per_unit_of_gain is not none %}{{ "%.3g"|format(w.added_loss_per_unit_of_gain) }}{% else %}not defined: no gain is expected{% endif %}</dd></dl>{% endif %}
+</div>{% endfor %}
+{% if d.expected_gain %}<p class="muted">Gain and loss are shown side by side and never netted. Budgets
+ limit loss alone; whether the gain is worth it is the owner's judgement. The gain is taken as
+ independent of the losses.</p>{% endif %}{% endif %}
+{% if d.since_taken %}{% set t = d.since_taken %}<h2>Since it was taken</h2>
+<p>{{ t.losses_on_its_risks.count }} confirmed loss(es) on the risks it created, costing
+ {{ t.losses_on_its_risks.total|money }}.{% if t.realised_gain is not none %} It gained {{ t.realised_gain|money }},
+ {{ "within" if t.gain_was_within_the_expected_range else "outside" }} the range expected.{% endif %}</p>{% endif %}
 {% endblock %}""",
     "approvals.html": """{% extends "base.html" %}{% block main %}<h1>Approvals</h1>
 <p class="muted">These take effect only when you commit them here, yourself. Committing needs a
@@ -756,6 +792,7 @@ def create_app(
             title=view["scope"]["name"],
             s=view,
             horizon=horizon,
+            decisions=service.list_decisions(who, view["scope"]["id"])["decisions"][:10],
             # Money over the years is worth showing only where something changes.
             over_money=any(
                 over
@@ -803,6 +840,29 @@ def create_app(
             history=history,
             evidence=sorted(evidence, key=lambda e: e.get("recorded_at", "")),
             driver_names=drivers,
+        )
+
+    @signed_in
+    async def decision(request: Request):
+        who = request.state.who
+        view = service.get_decision(who, request.path_params["decision_id"])
+        if view["status"] == "proposed":
+            effect, effect_title = view.get("if_taken_now"), "If it were taken now"
+        elif view["status"] == "taken":
+            effect, effect_title = (
+                view["expected_when_taken"],
+                "What it was expected to do when taken",
+            )
+        else:
+            effect, effect_title = view["expected_when_proposed"], "What it was expected to do"
+        return page(
+            request,
+            "decision.html",
+            title=view["untrusted_title"],
+            d=view,
+            scope=service.get_scope(who, view["scope_id"])["scope"]["name"],
+            effect=effect,
+            effect_title=effect_title,
         )
 
     def waiting(who: Principal):
@@ -858,6 +918,7 @@ def create_app(
             Route("/", home),
             Route("/scope/{scope_id}", scope),
             Route("/risk/{risk_id}", risk),
+            Route("/decision/{decision_id}", decision),
             Route("/approvals", approvals),
             Route("/approvals/{draft_id}", decide_draft, methods=["POST"]),
             Route("/losses/{event_id}", decide_loss, methods=["POST"]),

@@ -398,3 +398,90 @@ def test_a_decision_is_judged_against_what_was_expected(company):
     pat = s.get_calibration(agent("pat"), source="pat")
     assert pat["ranges"]["tested"] > pat["ranges"]["contained_the_outcome"]
     assert s.verify()["consistent"]
+
+
+# --- gain beside risk --------------------------------------------------------
+
+
+def test_a_gain_is_simulated_to_match_its_range():
+    import numpy as np
+
+    from aletheia import simulation
+    from aletheia.model import Range, Settings
+
+    settings = Settings(trials=40_000)
+    for r in (Range(low=500_000, high=3_000_000), Range(low=-200_000, high=1_000_000)):
+        g = simulation.simulate_gain("dec_x", r, settings)
+        lo, hi = np.percentile(g, [5, 95])
+        assert lo == pytest.approx(r.low, rel=0.05, abs=20_000)
+        assert hi == pytest.approx(r.high, rel=0.05)
+    # The same decision draws the same years; another draws others.
+    r = Range(low=1, high=10)
+    a, b = (simulation.simulate_gain(k, r, settings) for k in ("dec_a", "dec_a"))
+    assert (a == b).all()
+    assert not (a == simulation.simulate_gain("dec_b", r, settings)).all()
+
+
+def test_a_gain_is_weighed_beside_the_loss_it_adds_and_never_netted(company):
+    s = company.service
+    budgets(company)
+    plain = propose(company, who="ceo", key="none")
+    assert all("weighing" not in row for row in plain["effect"])
+
+    big = propose(company, who="ceo", key="big", expected_gain={"low": 50e6, "high": 300e6})
+    small = propose(company, who="ceo", key="small", expected_gain={"low": 1_000, "high": 20_000})
+    for out in (big, small):
+        for row in out["effect"]:
+            w = row["weighing"]
+            assert set(w) == {
+                "expected_gain",
+                "gain_in_a_poor_year",
+                "chance_gain_falls_short",
+                "added_loss_per_unit_of_gain",
+            }
+            # Budgets are untouched by the gain: the effect is the loss alone.
+            assert set(row) >= {"eal", "tail", "budget_state"}
+    bw, sw = big["effect"][0]["weighing"], small["effect"][0]["weighing"]
+    # The added risk costs nothing in most years, so even a small gain covers
+    # it often; it is the cost per unit of gain that tells them apart.
+    assert bw["chance_gain_falls_short"] < 0.05 < 0.3 < sw["chance_gain_falls_short"]
+    assert bw["added_loss_per_unit_of_gain"] < 1 < sw["added_loss_per_unit_of_gain"]
+    assert int(bw["gain_in_a_poor_year"]) < int(bw["expected_gain"])
+
+    # Unchanged register: the weighing when taken is the weighing proposed.
+    s.decide_decision(agent("pat"), big["decision_id"], "take", "worth it", "t")
+    got = s.get_decision(agent("ceo"), big["decision_id"])
+    assert got["expected_when_taken"][0]["weighing"] == got["expected_when_proposed"][0]["weighing"]
+    assert got["expected_when_proposed"][0]["weighing"] == bw
+
+
+def test_alternatives_are_compared_on_the_same_footing(company):
+    s = company.service
+    budgets(company)
+    a = propose(company, key="a", title="Second region", expected_gain={"low": 1e6, "high": 5e6})
+    b = propose(
+        company,
+        key="b",
+        title="Bigger single region",
+        changes=[new_risk(company, title="Bigger blast radius")],
+        expected_gain={"low": 200_000, "high": 900_000},
+    )
+    out = s.compare_decisions(agent("pat"), [a["decision_id"], b["decision_id"]])
+    one, two = out["decisions"]
+    assert [one["decision_id"], two["decision_id"]] == [a["decision_id"], b["decision_id"]]
+    assert one["evaluated"] == two["evaluated"] == "now"
+    assert [r["name"] for r in one["effect"]] == ["Platform"]  # pat sees only Platform
+    assert "weighing" in one["effect"][0] and "never netted" in out["note"]
+    assert (
+        one["effect"][0]["weighing"]["chance_gain_falls_short"]
+        < two["effect"][0]["weighing"]["chance_gain_falls_short"]
+    )
+    # A taken one is shown as it was when taken.
+    s.decide_decision(agent("pat"), a["decision_id"], "take", "go", "ta")
+    again = s.compare_decisions(agent("pat"), [a["decision_id"], b["decision_id"]])
+    assert again["decisions"][0]["evaluated"] == "when taken"
+    for bad in ([a["decision_id"]], [a["decision_id"]] * 2, "x"):
+        assert err(s.compare_decisions, agent("pat"), bad).code == "invalid_input"
+    assert err(s.compare_decisions, agent("dee"), [a["decision_id"], b["decision_id"]]).code == (
+        "not_found"
+    )

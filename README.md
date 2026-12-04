@@ -36,8 +36,9 @@ Phases 1 to 4 are built.
 
 - **Decisions:** a decision is recorded with what it does to the register and
   what it is expected to gain; before it is taken the engine shows the added
-  risk at every level and the effect on each budget, and afterwards what
-  actually happened.
+  risk at every level and the effect on each budget, with the gain weighed
+  beside the loss it adds in the same simulated years (never netted, and
+  alternatives side by side), and afterwards what actually happened.
 
 - **The world model:** a driver can be held as a belief updated by evidence,
   and drivers can influence one another, so that one update about the world
@@ -47,7 +48,7 @@ Phases 1 to 4 are built.
   of it update the reliability, so a control that stops working raises
   exposure. Risks can be changed or retired by proposal.
 
-40 tools are available.
+41 tools are available.
 
 - **Pooling:** a new risk's starting estimate (how often, how often an
   attempt succeeds, and the typical loss) is drawn toward what the other
