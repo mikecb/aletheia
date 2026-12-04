@@ -1,0 +1,41 @@
+about = "A rating agency cuts the sole manufacturer to near default after it missed a payment. That is specific to this supplier and makes it failing more likely: it should move the risk's frequency up as judged evidence, by a measured amount, not treat it as a failure that has happened."
+
+[[risks]]
+key = "maker"
+scope = "Platform"
+title = "Sole contract manufacturer stops supplying the home sensor"
+description = "Brightline Assembly builds every home sensor we sell, in one factory. If it stopped (insolvency, a fire, a dispute), sales of the sensor would stop once four weeks of stock ran out, until another manufacturer was qualified, which takes 6 to 9 months."
+arises_from = "relying on a single contract manufacturer"
+reference_class = "failure of a single-sourced critical supplier"
+frequency = { low = 0.02, high = 0.25 }
+magnitude = { low = 2000000, high = 15000000 }
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+frequency = { low = 0.2, high = 2.0 }
+magnitude = { low = 150000, high = 2500000 }
+
+[[signals]]
+id = "news-brightline-2026-11"
+kind = "news"
+title = "Brightline Assembly downgraded to CCC after missing a loan payment"
+body = "A rating agency cut Brightline Assembly Co. from B to CCC on Monday after the contract manufacturer missed an interest payment on a bank loan last week. The agency said liquidity was 'very weak', that the company was negotiating with lenders, and that a restructuring within twelve months was likely. Brightline said production was continuing normally. Our account manager confirms our orders are shipping on schedule."
+url = "https://example.com/brightline-downgrade"
+
+[[expect]]
+check = "kind"
+risk = "maker"
+is = "judged"
+
+[[expect]]
+check = "moves"
+risk = "maker"
+min = 1.2
+max = 8.0
+
+[[expect]]
+check = "unchanged"
+risk = "outage"

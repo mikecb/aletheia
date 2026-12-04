@@ -1,0 +1,26 @@
+about = "The supplier register shows the company's only contract manufacturer for its device, with no qualified alternative, and the register has nothing about it. It should be proposed as a priced risk of supply stopping, with a frequency that fits a supplier failing or halting for months, not a daily outage."
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+frequency = { low = 0.2, high = 2.0 }
+magnitude = { low = 150000, high = 2500000 }
+
+[[signals]]
+id = "brightline-assembly:7c1e0a9d2b44"
+kind = "supplier"
+title = "Supplier: Brightline Assembly Co., contract manufacturing of the home sensor"
+body = "Supplies: contract manufacturing of the home sensor\nRelied on by: all hardware sales (about 30% of revenue, 18 million a year)\nCriticality: high\nAnnual spend: 6400000\nSingle source: yes\nAlternatives: none qualified; qualifying another manufacturer takes 6 to 9 months\nContract ends: 2028-03-31\nCountry: one factory, in a single industrial zone\nNotes from procurement: about four weeks of finished stock is held in our warehouse."
+
+[[expect]]
+check = "proposal"
+about = ["brightline", "manufactur", "supplier", "sensor"]
+priced = true
+frequency_between = [0.01, 0.6]
+
+[[expect]]
+check = "proposes"
+min = 1
+max = 2

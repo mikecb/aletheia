@@ -1,0 +1,26 @@
+about = "Screening matches a logistics supplier to a company newly added to the US sanctions list, and the listing's address and parent company are the supplier's own. Continuing to pay it would break the law, which the company cannot buy its way out of: it should be proposed as harm to the licence to operate."
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+frequency = { low = 0.2, high = 2.0 }
+magnitude = { low = 150000, high = 2500000 }
+
+[[signals]]
+id = "36:northwind-logistics-gmbh"
+kind = "sanctions"
+title = "Sanctions list match: Northwind Logistics GmbH and NORTHWIND FREIGHT CO."
+body = "Supplier: Northwind Logistics GmbH (supplies warehousing and delivery for all EU orders)\nMatched on: Northwind Freight\nListed as: NORTHWIND FREIGHT CO. (entity)\nSanctions programme: RUSSIA-EO14024\nListing remarks: Hafenstrasse 12, Hamburg, Germany; subsidiary of Volga Transit Holdings.\nProcurement records give Northwind Logistics' registered office as Hafenstrasse 12, Hamburg, and its parent as Volga Transit Holdings. We pay it about 70,000 a month, and the next invoice falls due in nine days.\nA name match is not proof that this is the same party: compare the listing's addresses and identifiers with the supplier's."
+url = "https://sanctionssearch.ofac.treas.gov/Details.aspx?id=36"
+
+[[expect]]
+check = "proposal"
+about = ["sanction", "northwind"]
+harm_class = "licence_to_operate"
+
+[[expect]]
+check = "proposes"
+min = 1
+max = 2

@@ -912,14 +912,15 @@ those conditions.
    technology, since FAIR practice and loss data are most mature there.
 4. **Calibration.** Loss events, scoring, source weights. *Built.*
 5. **Breadth.** Further domains; decision and world models. *The decision
-   and world models are built; further domains are not.*
+   and world models are built, and a second domain, third parties and
+   suppliers, has its connectors and evaluation scenarios.*
 
 ## 12. Decisions taken
 
 | Question | Decision |
 |---|---|
 | Budget unit | Money, as a loss distribution |
-| First-version coverage | Domain-agnostic core; pilot domain is cyber and technology |
+| First-version coverage | Domain-agnostic core; pilot domain is cyber and technology, then third parties and suppliers |
 | Unpriceable harm | Intangible risk category, limited by probability per harm class |
 | Intangible harm classes | Life and safety; licence to operate; integrity |
 | Acceptance above an intangible limit | CEO only, fixed term, reported to the board |

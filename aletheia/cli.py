@@ -153,6 +153,19 @@ def main(argv: list[str] | None = None) -> None:
     k.add_argument("--since-days", type=float, default=14)
     k.add_argument("--match", default="", help="comma-separated vendors or products you run")
     k.add_argument("--scope", help="scope the signals belong to (default: the company)")
+    k = kinds.add_parser("suppliers", help="the supplier register, as CSV")
+    k.add_argument("path")
+    k.add_argument(
+        "--criticality",
+        choices=["low", "medium", "high"],
+        help="only suppliers of this criticality or above (unrated ones are kept)",
+    )
+    k.add_argument("--scope", help="scope the signals belong to (default: the company)")
+    k = kinds.add_parser("sanctions", help="screen the supplier register against OFAC's list")
+    k.add_argument("--suppliers", required=True, help="the supplier register, as CSV")
+    k.add_argument("--sdn", help="a local copy of OFAC's sdn.csv (default: download it)")
+    k.add_argument("--alt", help="a local copy of OFAC's alt.csv (default: download it)")
+    k.add_argument("--scope", help="scope the signals belong to (default: the company)")
     k = kinds.add_parser("file", help="a file of JSON lines")
     k.add_argument("path")
     k.add_argument("--source", required=True, help="a name for where these came from")
@@ -315,6 +328,22 @@ def _run(args, service: Service, store: PostgresStore):
                     args.match.split(","),
                 )
                 return service.ingest("cisa-kev", scope, signals)
+            if args.connector == "suppliers":
+                rows = connectors.read_suppliers(args.path)
+                signals = connectors.parse_suppliers(rows, service.store.clock(), args.criticality)
+                return service.ingest("supplier-register", scope, signals)
+            if args.connector == "sanctions":
+                from pathlib import Path
+
+                def text(local, url):
+                    return Path(local).read_text() if local else connectors.fetch_text(url)
+
+                entries = connectors.parse_sdn(
+                    text(args.sdn, connectors.SDN_URL), text(args.alt, connectors.ALT_URL)
+                )
+                rows = connectors.read_suppliers(args.suppliers)
+                signals = connectors.screen_suppliers(entries, rows, service.store.clock())
+                return service.ingest("ofac-sdn", scope, signals)
             return service.ingest(args.source, scope, connectors.read_jsonl(args.path))
         case "job":
             return service.create_job(args.role, args.scope, args.question, args.risk)

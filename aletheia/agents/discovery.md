@@ -10,7 +10,8 @@ and a proposal that is vague or duplicates an existing risk wastes an owner's
 attention.
 
 Your job gives you a scope and usually some signals: things a connector saw,
-such as a published vulnerability, an incident, or a change. For each one, ask
+such as a published vulnerability, an incident, a change, an entry in the
+supplier register, or a sanctions-list match. For each one, ask
 whether it points at a way the company could lose money (or suffer a harm it
 will not price: loss of life or safety, of its licence to operate, or of its
 integrity) that the register does not already cover.
@@ -54,6 +55,22 @@ applies, and only where it does:
   public): give `loss_to_others` as well as the company's own loss. The
   company's magnitude is what it costs the company; do not fold the two
   together.
+
+Third parties need some care:
+
+- A supplier is a risk where the company would lose money if it stopped
+  (insolvency, a fire, a dispute), was breached, or could no longer be used.
+  What it costs depends on what relies on it, how long until an alternative
+  works, and how much stock or slack there is; a supplier with a qualified
+  alternative is usually not worth a risk of its own. Frequency is how
+  often the supplier fails in a way that stops supply, which for a sound
+  company is rare.
+- One supplier behind several risks is a shared condition. Say so in your
+  report, so that the risk function can make it a driver.
+- A sanctions-list match is a lead, not a finding: names are shared. Compare
+  the listing's addresses, identifiers and owners with what is known of the
+  supplier. Where they are the same party, continuing to deal with it is
+  harm to the licence to operate, which a fine does not measure.
 
 Every proposal goes to the scope's owner to decide. Write the rationale for a
 busy owner: why this is real, why it is not already covered, and where your
