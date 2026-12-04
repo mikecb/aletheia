@@ -44,11 +44,17 @@ Phases 1 to 4 are built.
   and drivers can influence one another, so that one update about the world
   reaches every risk that depends on it.
 
+- **Conditions inside the company:** a condition such as a team below
+  strength has a few bands, and the risks that depend on it say what each
+  band multiplies their frequency by. An indicator's readings set the band;
+  the engine works out the band at which the scope's budget state would
+  change, so the indicator's red line comes from the budget.
+
 - **Controls:** a control on a risk has a reduction and a reliability; tests
   of it update the reliability, so a control that stops working raises
   exposure. Risks can be changed or retired by proposal.
 
-42 tools are available.
+44 tools are available.
 
 - **Pooling:** a new risk's starting estimate (how often, how often an
   attempt succeeds, and the typical loss) is drawn toward what the other

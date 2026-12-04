@@ -1066,6 +1066,32 @@ differ from conditions outside in four ways, and each changes how one is held.
   the company. Agents may propose conditions, indicators and links; owners
   and the risk function accept them.
 
+#### As built
+
+The first part of phase 6:
+
+- A condition is held beside the drivers rather than as one: its bands,
+  their chances when not measured, the chance a band holds from one year to
+  the next, and the band measured now. The risk function sets conditions and
+  indicators in person. A risk's link to a condition is part of the risk and
+  goes to its owner like any other change.
+- An indicator measures one condition, and a condition has one indicator.
+  Readings come from an indicator export (`ingest kris`) or from a file in
+  the feed shape (`ingest readings`); a reader that follows a publisher's
+  feed by cursor is not built. A reading for the same period, or older than
+  the last, is skipped.
+- What is observed of a risk while its conditions are measured in a worse
+  band is scaled to the usual band, as it is scaled for controls: a quiet
+  month at three times the usual rate is worth three months of evidence about
+  that rate. An unmeasured condition scales nothing.
+- The engine stops taking a condition as measured when its reading is
+  older than twice its indicator's cadence, and records that it did.
+- `get_condition` holds the condition in each band in turn, measures its
+  scope, and gives the first band whose budget state differs from the usual
+  band's, with the reading it begins at.
+- Not built yet: links to controls, decisions that set conditions, losses
+  that record conditions, and learned and scored links.
+
 ## 11. Phasing
 
 1. **Core.** Scope tree, register, ledger, simulation, roll-up, budgets and
@@ -1086,7 +1112,7 @@ differ from conditions outside in four ways, and each changes how one is held.
    and bands, and the indicators that measure them, with red lines derived
    from budgets; then links from conditions to controls; then losses that
    record conditions, and links that are learned and scored (10.7).
-   *Designed, not built.*
+   *The first part is built: conditions, indicators and red lines.*
 
 ## 12. Decisions taken
 

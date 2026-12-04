@@ -9,7 +9,7 @@ each named for a task someone actually has.
 
 **Built so far (phases 1 to 4):** `whoami`, `list_my_actions`, `get_scope`,
 `list_risks`, `get_risk`, `get_estimate_history`, `search_register`,
-`list_reference_classes`, `list_drivers`, `record_class_data`, `merge_reference_classes`, `propose_risk`, `submit_evidence` (observed evidence only),
+`list_reference_classes`, `list_drivers`, `list_conditions`, `get_condition`, `record_class_data`, `merge_reference_classes`, `propose_risk`, `submit_evidence` (observed evidence only),
 `decide_proposal`, `draft_budget_allocation`, `draft_scope_change` (add, move
 or merge a scope, change an owner, move a risk), `get_approval`, `what_if`, `list_breaches`,
 `get_breach`, `respond_to_breach`, `draft_acceptance`, `explain_change`,
@@ -184,6 +184,20 @@ Added with the world model (DESIGN 10.6).
 
 `list_drivers` now shows, for each driver, whether it is held as a belief, its
 influences, and its probability in a year with those influences included.
+
+### 2.10 Conditions inside the company
+
+Added with the first part of phase 6 (DESIGN 10.7). Conditions and their
+indicators are set by the risk function in person (`aletheia set-condition`,
+`aletheia set-indicator`); readings arrive through `aletheia ingest kris` or
+`aletheia ingest readings`. A risk links to a condition through its
+`conditions` field (`propose_risk`, `propose_risk_change`): what each band
+after the first multiplies its frequency by.
+
+| Tool | Tier | Purpose |
+|---|---|---|
+| `list_conditions` | Read | Conditions in scopes the caller can see, and the band each is measured in now; `stale` when the last reading is older than expected. |
+| `get_condition` | Read | One condition: its bands, the band measured now, its indicator and where each band begins, the risks that depend on it with their multipliers, its scope's 12-month measures with the condition held in each band, and `red_line`, the first band (and reading) at which the scope's budget state would change. |
 
 A platform agent makes its changes with the write tools above, under a service
 identity tied to its job. Every such call is validated and routed by the same

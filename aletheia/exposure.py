@@ -117,6 +117,47 @@ def spillover(state: RegisterState, risk_id: str, controls_on) -> float:
     return factor
 
 
+def condition_links(state: RegisterState, risk) -> list:
+    """A risk's links to conditions that exist, with each condition."""
+    return [
+        (link, state.conditions[link.condition_id])
+        for link in risk.spec.conditions
+        if link.condition_id in state.conditions
+    ]
+
+
+def condition_key(state: RegisterState, risk) -> list:
+    """What a risk's conditions contribute to its cache key."""
+    return [
+        [sorted(link.multipliers.items()), simulation.condition_signature(c)]
+        for link, c in condition_links(state, risk)
+    ]
+
+
+def condition_factor(state: RegisterState, risk, bands_on) -> np.ndarray | None:
+    """What a risk's conditions multiply its frequency by in each trial, given
+    `bands_on(condition_id)`, the band each trial is in; None if it has none."""
+    links = condition_links(state, risk)
+    if not links:
+        return None
+    factor = np.ones(state.settings.trials)
+    for link, c in links:
+        table = np.array([1.0] + [link.multipliers.get(b, 1.0) for b in c.bands[1:]])
+        factor = factor * table[bands_on(c.id)]
+    return factor
+
+
+def band_multiplier(state: RegisterState, risk) -> float:
+    """What a risk's measured conditions multiply its frequency by now, for
+    scaling what is observed of it to its rate in the usual band. A condition
+    that is not measured counts for nothing here."""
+    factor = 1.0
+    for link, c in condition_links(state, risk):
+        if c.state:
+            factor *= link.multipliers.get(c.bands[c.state], 1.0)
+    return factor
+
+
 class Trials:
     """Trial vectors for every active risk in a register, computed on demand
     and cached by content, so only risks that changed are re-simulated."""
@@ -125,7 +166,15 @@ class Trials:
         self.state = state
         self._cache = cache
         self._drivers: dict[str, np.ndarray] = {}
+        self._conditions: dict[str, np.ndarray] = {}
         self._risks: dict[str, RiskTrials] = {}
+
+    def condition(self, condition_id: str) -> np.ndarray:
+        if condition_id not in self._conditions:
+            self._conditions[condition_id] = simulation.simulate_condition(
+                self.state.conditions[condition_id], self.state.settings
+            )
+        return self._conditions[condition_id]
 
     def driver(self, driver_id: str) -> np.ndarray:
         if driver_id not in self._drivers:
@@ -149,7 +198,15 @@ class Trials:
         )
         once = risk.spec.irreversible
         key = simulation.cache_key(
-            risk_id, beliefs, links, self.state.drivers, self.state.settings, controls, pushed, once
+            risk_id,
+            beliefs,
+            links,
+            self.state.drivers,
+            self.state.settings,
+            controls,
+            pushed,
+            once,
+            condition_key(self.state, risk),
         )
         trials = self._cache.get_trials(key) if self._cache else None
         if trials is None:
@@ -162,6 +219,7 @@ class Trials:
                 controls,
                 rate_factor=pushed,
                 once=once,
+                condition_factor=condition_factor(self.state, risk, self.condition),
             )
             if self._cache:
                 self._cache.put_trials(key, trials)
@@ -413,6 +471,8 @@ def scope_horizon(
         r.id: others_belief(state, r) for r in everything if r.spec.loss_to_others is not None
     }
     others_running = np.zeros(settings.trials)
+    # The band each condition inside the company is in, in each trial, this year.
+    bands: dict[str, np.ndarray] = {}
 
     def losses(risk, year: int):
         """One priced risk's trials for one year, cached by everything that
@@ -421,7 +481,15 @@ def scope_horizon(
         pushed = spillover(state, risk.id, lambda rid: controls(rid, year))
         once = risk.spec.irreversible
         key = simulation.cache_key(
-            risk.id, beliefs[risk.id], links, state.drivers, settings, in_place, pushed, once
+            risk.id,
+            beliefs[risk.id],
+            links,
+            state.drivers,
+            settings,
+            in_place,
+            pushed,
+            once,
+            condition_key(state, risk),
         )
         if year > 1:
             later = [simulation.horizon_signature(state.drivers, x.driver_id) for x in links]
@@ -438,12 +506,17 @@ def scope_horizon(
                 year,
                 pushed,
                 once,
+                condition_factor(state, risk, lambda cid: bands[cid]),
             )
             if cache:
                 cache.put_trials(key, trials)
         return trials
 
     for year in range(1, max(years) + 1):
+        bands = {
+            cid: simulation.simulate_condition(c, settings, year, bands.get(cid))
+            for cid, c in sorted(state.conditions.items())
+        }
         now: dict[str, np.ndarray] = {}
         for driver_id in needed:
             driver = state.drivers[driver_id]
@@ -469,6 +542,7 @@ def scope_horizon(
                 year,
                 spillover(state, r.id, lambda rid, year=year: controls(rid, year)),
                 r.spec.irreversible,
+                condition_factor(state, r, lambda cid, bands=bands: bands[cid]),
             )
             if r.spec.irreversible:
                 events = np.where(happened[r.id], 0, events)

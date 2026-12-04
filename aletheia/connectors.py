@@ -474,6 +474,81 @@ def parse_kris(rows: list[dict], now: datetime) -> list[dict]:
     return out
 
 
+def period_end(period: str) -> datetime | None:
+    """When a reporting period ends: a date, a month (2026-11), or a quarter
+    (2026-Q3). None for anything else."""
+    text = period.strip()
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+            return datetime.fromisoformat(text).replace(tzinfo=UTC)
+        m = re.fullmatch(r"(\d{4})-(\d{2})", text)
+        if m:
+            year, month = int(m[1]), int(m[2])
+            return datetime(year + month // 12, month % 12 + 1, 1, tzinfo=UTC) - timedelta(
+                seconds=1
+            )
+        m = re.fullmatch(r"(\d{4})-?[Qq]([1-4])", text)
+        if m:
+            year, quarter = int(m[1]), int(m[2])
+            month = quarter * 3
+            return datetime(year + month // 12, month % 12 + 1, 1, tzinfo=UTC) - timedelta(
+                seconds=1
+            )
+    except ValueError:
+        return None
+    return None
+
+
+def kri_readings(rows: list[dict], now: datetime) -> list[dict]:
+    """Indicator export rows as readings: each taken at the end of its period
+    (or now, if the period is not a date, a month or a quarter), with the
+    period as its reference so that it is read once."""
+    return [
+        {
+            "indicator": row["kri"],
+            "value": row["value"],
+            "at": (period_end(row["period"]) or now).isoformat(),
+            "ref": row["period"],
+        }
+        for row in rows
+    ]
+
+
+READINGS_SCHEMA = 1
+
+
+def read_readings(path: str) -> list[dict]:
+    """Indicator readings in the family's feed shape, one JSON object per
+    line: {schema_version, indicator, value, at, unit?, ref?}. A line that
+    states only a cursor is the snapshot's position and is skipped, as is a
+    reading whose value the publisher says it does not have (null)."""
+    out = []
+    for number, line in enumerate(Path(path).read_text().splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            item = json.loads(line)
+        except json.JSONDecodeError as e:
+            raise AletheiaError("invalid_input", f"{path} line {number}: {e.msg}") from None
+        if not isinstance(item, dict):
+            raise AletheiaError("invalid_input", f"{path} line {number}: not an object")
+        if set(item) <= {"cursor", "schema_version"}:
+            continue
+        if item.get("schema_version") != READINGS_SCHEMA:
+            raise AletheiaError(
+                "invalid_input",
+                f"{path} line {number}: schema_version {READINGS_SCHEMA} is the one read",
+            )
+        if not item.get("indicator") or not item.get("at") or "value" not in item:
+            raise AletheiaError(
+                "invalid_input", f"{path} line {number}: needs indicator, value and at"
+            )
+        if item["value"] is None:
+            continue
+        out.append({k: item[k] for k in ("indicator", "value", "at", "ref") if k in item})
+    return out
+
+
 SEVERITY = ("low", "medium", "high", "critical")
 
 

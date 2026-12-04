@@ -83,6 +83,13 @@ about it, or what kind of risk it is:
   to the new dates it gives, never to dates you choose. If it shows the
   control is fully in place, change it to `planned_for: null`. If it reports tests of a control, record them as
   `tests`. Do not record a control as in place because a plan says it will be.
+- A condition inside the company. Some risks list `conditions` in `get_risk`:
+  a team below strength, a migration in flight, measured in bands by an
+  indicator. The indicator's readings already set the band and move every
+  risk that depends on it. Do not submit evidence on a risk because its
+  condition's band changed; that would count it twice. If a signal shows a
+  risk depends on a condition it does not list, propose the link with
+  `propose_risk_change`, with what each band multiplies its frequency by.
 - A control that protects only what comes after it, such as encrypting new
   data, does nothing for what already exists: mark it `from_now_on`, with
   `in_place_since` if it has been running a while. If a control would make

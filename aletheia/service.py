@@ -23,12 +23,14 @@ from .model import (
     AletheiaError,
     Beliefs,
     Budget,
+    Condition,
     Control,
     Decision,
     Draft,
     Driver,
     Entry,
     Evidence,
+    Indicator,
     Job,
     Limits,
     LossEvent,
@@ -302,6 +304,21 @@ class Service:
                         id=_new("led"),
                         type="risk_started",
                         payload={"risk_id": risk.id, "scope_id": risk.scope_id},
+                        principal=escalation.ENGINE,
+                        recorded_at=now,
+                    )
+                )
+        for condition in sorted(tx.state.conditions.values(), key=lambda c: c.id):
+            indicator = tx.state.indicators.get(condition.state_from or "")
+            if condition.state is None or indicator is None or condition.state_at is None:
+                continue
+            if now - condition.state_at > timedelta(days=2 * indicator.cadence_days):
+                # No reading for twice the indicator's cadence: no longer measured.
+                tx.append(
+                    Entry(
+                        id=_new("led"),
+                        type="condition_lapsed",
+                        payload={"condition_id": condition.id, "indicator_id": indicator.id},
                         principal=escalation.ENGINE,
                         recorded_at=now,
                     )
@@ -1148,6 +1165,13 @@ class Service:
                 else None
             ),
             "diversification": self._diversification_view(state, trials, scope.id),
+            # Conditions inside the company held by this scope or below, and the
+            # band each is measured in now.
+            "conditions": [
+                self._condition_summary(state, c)
+                for c in sorted(state.conditions.values(), key=lambda c: c.id)
+                if c.scope_id in state.subtree(scope.id)
+            ],
             # Risks here that read alike and may be one risk counted twice.
             "possible_duplicates": self._duplicate_pairs(state, principal, state.subtree(scope.id)),
             "children": [
@@ -1422,6 +1446,18 @@ class Service:
             "owner": state.scopes[risk.scope_id].owner,
             "apportionment": risk.apportionment,
             "drivers": [link.model_dump() for link in risk.spec.drivers],
+            # Conditions inside the company it depends on: what each band after
+            # the first multiplies its frequency by, and the band measured now.
+            # Its estimate is its rate in each condition's first band.
+            "conditions": [
+                {
+                    "condition_id": c.id,
+                    "name": c.name,
+                    "multipliers": {b: link.multipliers.get(b, 1.0) for b in c.bands[1:]},
+                    **self._condition_measured(c, state),
+                }
+                for link, c in exp.condition_links(state, risk)
+            ],
             "estimate": inference.summarize(beliefs),
             "events_per_year": _p(own.events.mean()),
             "probability_of_any_event": _p((own.events > 0).mean()),
@@ -2082,6 +2118,336 @@ class Service:
             out["chain"] = chain
         return out
 
+    # --- conditions inside the company (DESIGN 10.7) ---------------------------
+
+    def set_condition(
+        self, principal: Principal, condition: dict, rationale: str, key: str
+    ) -> dict:
+        """Create or revise a condition inside the company that several risks
+        share: its scope, its bands from the usual state to the worst, the
+        chance of each band in a year when it is not measured, and the chance
+        a band holds from one year to the next. For the risk function, in
+        person. Its band is set by its indicator's readings, never here."""
+        self._require_human(principal, "change conditions")
+        if not isinstance(condition, dict):
+            raise AletheiaError("invalid_input", "a condition is an object")
+        allowed = {"id", "name", "description", "scope_id", "bands", "chances", "stays"}
+        if set(condition) - allowed:
+            raise AletheiaError(
+                "invalid_input",
+                f"unknown field {sorted(set(condition) - allowed)[0]!r}; a condition's band "
+                "is set by its indicator",
+            )
+
+        def run(tx, record):
+            state = tx.state
+            if "risk_function" not in self._roles(state, principal):
+                raise AletheiaError(
+                    "not_permitted_for_tier", "only the risk function can change conditions"
+                )
+            existing = state.conditions.get(str(condition.get("id", "")))
+            kept = {}
+            if existing is not None:
+                kept = {"created_by": existing.created_by, "created_at": existing.created_at}
+                if len(condition.get("bands", existing.bands)) == len(existing.bands):
+                    kept |= {
+                        "state": existing.state,
+                        "state_at": existing.state_at,
+                        "state_from": existing.state_from,
+                    }
+                elif any(i.condition_id == existing.id for i in state.indicators.values()):
+                    raise AletheiaError(
+                        "conflict",
+                        "its indicator maps readings onto the bands it has; change the "
+                        "indicator's thresholds with the bands",
+                    )
+                else:
+                    # New bands: what was measured no longer names one of them.
+                    kept |= {"state": None, "state_at": None, "state_from": None}
+            base = existing.model_dump() if existing else {}
+            c = _parse(
+                Condition,
+                base
+                | {"created_by": principal.id, "created_at": self.store.clock()}
+                | kept
+                | condition,
+                "condition",
+            )
+            if c.scope_id not in state.scopes:
+                raise AletheiaError("invalid_input", f"unknown scope {c.scope_id!r}")
+            result = {"condition_id": c.id, "bands": c.bands}
+            record("condition_set", {"condition": c.model_dump(mode="json")}, result)
+            return result
+
+        return self._write(principal, key, rationale, run, "set_condition")
+
+    def set_indicator(
+        self, principal: Principal, indicator: dict, rationale: str, key: str
+    ) -> dict:
+        """Register an indicator as measuring a condition: the publisher's
+        identifier for it (`source_ref`), which way is worse, where each band
+        after the first begins (`thresholds`), its unit, and how often a
+        reading is expected. Once registered, its readings set the condition's
+        band and are no longer signals for an agent to weigh. For the risk
+        function, in person."""
+        self._require_human(principal, "register indicators")
+        if not isinstance(indicator, dict):
+            raise AletheiaError("invalid_input", "an indicator is an object")
+        allowed = {
+            "id",
+            "name",
+            "condition_id",
+            "source_ref",
+            "direction",
+            "thresholds",
+            "unit",
+            "cadence_days",
+        }
+        if set(indicator) - allowed:
+            raise AletheiaError(
+                "invalid_input", f"unknown field {sorted(set(indicator) - allowed)[0]!r}"
+            )
+
+        def run(tx, record):
+            state = tx.state
+            if "risk_function" not in self._roles(state, principal):
+                raise AletheiaError(
+                    "not_permitted_for_tier", "only the risk function can register indicators"
+                )
+            existing = state.indicators.get(str(indicator.get("id", "")))
+            base = existing.model_dump() if existing else {}
+            ind = _parse(
+                Indicator,
+                base | {"created_by": principal.id, "created_at": self.store.clock()} | indicator,
+                "indicator",
+            )
+            condition = state.conditions.get(ind.condition_id)
+            if condition is None:
+                raise AletheiaError("invalid_input", f"unknown condition {ind.condition_id!r}")
+            if len(ind.thresholds) != len(condition.bands) - 1:
+                raise AletheiaError(
+                    "invalid_input",
+                    f"{condition.name} has {len(condition.bands)} bands, so give "
+                    f"{len(condition.bands) - 1} thresholds: where each band after "
+                    f"{condition.bands[0]!r} begins",
+                )
+            for other in state.indicators.values():
+                if other.id == ind.id:
+                    continue
+                if other.source_ref == ind.source_ref:
+                    raise AletheiaError(
+                        "conflict", f"{ind.source_ref!r} is already registered as {other.id}"
+                    )
+                if other.condition_id == ind.condition_id:
+                    raise AletheiaError(
+                        "conflict", f"{condition.name} is already measured by {other.id}"
+                    )
+            result = {
+                "indicator_id": ind.id,
+                "condition_id": condition.id,
+                "bands": self._band_edges(condition, ind),
+            }
+            record("indicator_set", {"indicator": ind.model_dump(mode="json")}, result)
+            return result
+
+        return self._write(principal, key, rationale, run, "set_indicator")
+
+    @staticmethod
+    def _band_edges(condition: Condition, indicator: Indicator) -> list[dict]:
+        """Each band, and the reading it begins at."""
+        return [
+            {"band": band, "from": None if i == 0 else indicator.thresholds[i - 1]}
+            for i, band in enumerate(condition.bands)
+        ]
+
+    def record_readings(self, source: str, readings: list[dict]) -> dict:
+        """Record readings from a publisher: each {indicator, value, at, ref?},
+        where `indicator` is the publisher's identifier. A reading of a
+        registered indicator sets its condition's band at once, as an
+        observation; one already recorded, or older than the last, is
+        skipped. Readings of indicators not registered are returned, so their
+        old path (signals) can take them."""
+        if not isinstance(readings, list):
+            raise AletheiaError("invalid_input", "readings is a list")
+        with self.store.transaction() as tx:
+            state = tx.state
+            by_ref = {i.source_ref: i for i in state.indicators.values()}
+            recorded, unregistered, moved = 0, [], []
+            for n, raw in enumerate(readings, 1):
+                if not isinstance(raw, dict) or not {"indicator", "value", "at"} <= set(raw):
+                    raise AletheiaError(
+                        "invalid_input", f"reading {n}: give indicator, value and at"
+                    )
+                ref = str(raw["indicator"])
+                value = raw["value"]
+                if isinstance(value, bool) or not isinstance(value, (int, float)):
+                    raise AletheiaError("invalid_input", f"reading {n}: value is a number")
+                try:
+                    at = _parse_date(raw["at"]) if isinstance(raw["at"], str) else raw["at"]
+                except ValueError:
+                    raise AletheiaError(
+                        "invalid_input", f"reading {n}: at is a date or a time"
+                    ) from None
+                indicator = by_ref.get(ref)
+                if indicator is None:
+                    unregistered.append(ref)
+                    continue
+                period = raw.get("ref")
+                if (period is not None and period == indicator.last_ref) or (
+                    indicator.last_at is not None and at <= indicator.last_at
+                ):
+                    continue
+                condition = state.conditions[indicator.condition_id]
+                band = indicator.band(float(value))
+                before = condition.state
+                self._system(
+                    tx,
+                    f"{CONNECTOR}:{source}",
+                    "indicator_read",
+                    {
+                        "indicator_id": indicator.id,
+                        "value": float(value),
+                        "at": at.isoformat(),
+                        "ref": period,
+                        "band": band,
+                    },
+                )
+                recorded += 1
+                if before != band:
+                    moved.append(
+                        {
+                            "condition_id": condition.id,
+                            "from": condition.bands[before] if before is not None else None,
+                            "to": condition.bands[band],
+                        }
+                    )
+            return {
+                "source": source,
+                "received": len(readings),
+                "recorded": recorded,
+                "moved": moved,
+                "unregistered": sorted(set(unregistered)),
+            }
+
+    def _condition_measured(self, condition: Condition, state: RegisterState) -> dict:
+        """Whether a condition's band is measured now, and how fresh it is."""
+        indicator = state.indicators.get(condition.state_from or "")
+        if condition.state is None or condition.state_at is None or indicator is None:
+            return {"measured": False, "band": None}
+        age = self.store.clock() - condition.state_at
+        return {
+            "measured": True,
+            "band": condition.bands[condition.state],
+            "read_at": condition.state_at.isoformat(),
+            # Older than its cadence: stale. Past twice it, the engine stops
+            # taking it as measured.
+            "stale": age > timedelta(days=indicator.cadence_days),
+        }
+
+    def _condition_summary(self, state: RegisterState, condition: Condition) -> dict:
+        return {
+            "condition_id": condition.id,
+            "name": condition.name,
+            "scope_id": condition.scope_id,
+            "scope": self._scope_name(state, condition.scope_id),
+            "bands": condition.bands,
+            **self._condition_measured(condition, state),
+        }
+
+    def list_conditions(self, principal: Principal, scope_id: str | None = None) -> dict:
+        """Conditions inside the company in scopes you can see, with the band
+        each is measured in now."""
+        state = self.store.read()
+        inside = state.subtree(self._scope(state, principal, scope_id).id) if scope_id else None
+        return {
+            "conditions": [
+                self._condition_summary(state, c)
+                for c in sorted(state.conditions.values(), key=lambda c: c.id)
+                if self._can_see(state, principal, c.scope_id)
+                and (inside is None or c.scope_id in inside)
+            ]
+        }
+
+    def get_condition(self, principal: Principal, condition_id: str) -> dict:
+        """One condition: its bands, the band it is measured in, its
+        indicator, the risks that depend on it, and what its scope's measures
+        would be in each band, with the band at which the scope's budget state
+        would first change: the indicator's red line, worked out rather than
+        chosen."""
+        state = self.store.read()
+        condition = state.conditions.get(condition_id)
+        if condition is None or not self._can_see(state, principal, condition.scope_id):
+            raise _not_found("condition")
+        indicator = next(
+            (i for i in state.indicators.values() if i.condition_id == condition.id), None
+        )
+        risks = [
+            {
+                "risk_id": r.id,
+                "title": r.spec.title,
+                "scope": self._scope_name(state, r.scope_id),
+                "multipliers": {b: link.multipliers.get(b, 1.0) for b in condition.bands[1:]},
+            }
+            for r in sorted(state.active_risks(), key=lambda r: r.id)
+            for link in r.spec.conditions
+            if link.condition_id == condition.id and self._can_see(state, principal, r.scope_id)
+        ]
+        by_band, red_line = self._condition_bands(state, condition)
+        out = self._condition_summary(state, condition) | {
+            "untrusted_description": condition.description,
+            "chances_when_not_measured": dict(zip(condition.bands, condition.chances, strict=True)),
+            "chance_a_band_holds_a_year": condition.stays,
+            "indicator": (
+                {
+                    "indicator_id": indicator.id,
+                    "name": indicator.name,
+                    "source_ref": indicator.source_ref,
+                    "direction": indicator.direction,
+                    "unit": indicator.unit,
+                    "bands": self._band_edges(condition, indicator),
+                    "cadence_days": indicator.cadence_days,
+                    "last_value": indicator.last_value,
+                    "last_read": indicator.last_at.isoformat() if indicator.last_at else None,
+                }
+                if indicator
+                else None
+            ),
+            "risks_depending_on_it": risks,
+            # The scope's 12-month measures with the condition held in each band.
+            "if_in_band": by_band,
+            "red_line": red_line,
+        }
+        if indicator and red_line:
+            i = condition.bands.index(red_line["band"])
+            red_line["reading"] = indicator.thresholds[i - 1]
+        return out
+
+    def _condition_bands(self, state: RegisterState, condition: Condition):
+        """The condition's scope measured with the condition held in each band,
+        and the first band in which its budget state differs from the usual
+        band's."""
+        rows, red = [], None
+        usual = None
+        for i, band in enumerate(condition.bands):
+            held = condition.model_copy(update={"state": i})
+            after = state.model_copy(update={"conditions": state.conditions | {held.id: held}})
+            e = exp.scope_exposure(after, exp.Trials(after, self.store), condition.scope_id)
+            status = exp.budget_status(after, e)["state"]
+            rows.append(
+                {
+                    "band": band,
+                    "eal": _money(e.eal),
+                    "tail": _money(e.tail),
+                    "intangible": {c: _p(p) for c, p in e.intangible.items() if p > 0},
+                    "budget_state": status,
+                }
+            )
+            if i == 0:
+                usual = status
+            elif red is None and status != usual:
+                red = {"band": band, "budget_state": status, "usual_budget_state": usual}
+        return rows, red
+
     # --- proposals -----------------------------------------------------------
 
     def _check_spec(self, state: RegisterState, principal: Principal, spec: RiskSpec) -> None:
@@ -2089,6 +2455,21 @@ class Service:
         for link in spec.drivers:
             if link.driver_id not in state.drivers:
                 raise AletheiaError("invalid_input", f"unknown driver {link.driver_id!r}")
+        seen = set()
+        for clink in spec.conditions:
+            condition = state.conditions.get(clink.condition_id)
+            if condition is None:
+                raise AletheiaError("invalid_input", f"unknown condition {clink.condition_id!r}")
+            if clink.condition_id in seen:
+                raise AletheiaError("invalid_input", f"{condition.name} is linked twice")
+            seen.add(clink.condition_id)
+            unknown = set(clink.multipliers) - set(condition.bands[1:])
+            if unknown:
+                raise AletheiaError(
+                    "invalid_input",
+                    f"{condition.name}: multipliers are for the bands after the first "
+                    f"({', '.join(condition.bands[1:])}); not {sorted(unknown)[0]!r}",
+                )
         for target in spec.apportionment or {}:
             if target not in state.scopes:
                 raise AletheiaError("invalid_input", f"unknown scope {target!r} in apportionment")
@@ -5388,6 +5769,11 @@ class Service:
             for control in exp.working_controls(state, risk):
                 if control.factor in on:
                     scale *= inference.control_multiplier(control)
+            if ev.factor == "frequency":
+                # And in the band its conditions are measured in: a quiet year
+                # while a condition triples the rate says three years' worth
+                # about the rate in the usual band (DESIGN 10.7).
+                scale *= exp.band_multiplier(state, risk)
             ev.scale = scale
 
     def _build_control(
@@ -5815,6 +6201,7 @@ class Service:
         "reference_class",
         "arises_from",
         "drivers",
+        "conditions",
         "apportionment",
         "exposure_lasts_years",
         "exposure_by_year",

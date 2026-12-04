@@ -171,6 +171,9 @@ agent to answer through the tool interface.</p>{% endif %}{% endblock %}""",
 <td>{{ pair(c.tail, c.eal, child_scale) }}</td>
 <td class="n">{{ c.eal|money }}</td><td class="n">{{ c.tail|money }}</td>
 <td class="state {{ c.budget_state }}">{{ c.budget_state }}</td></tr>{% endfor %}</table></div>{% endif %}
+{% if s.conditions %}<h2>Conditions</h2><ul>
+{% for c in s.conditions %}<li><a href="/condition/{{ c.condition_id }}">{{ c.name }}</a>:
+{% if c.measured %}{{ c.band }}{% if c.stale %} <span class="state warning">(stale)</span>{% endif %}{% else %}<span class="muted">not measured</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
 {% if s.possible_duplicates %}<h2>Possibly counted twice</h2>
 <p class="muted">These risks read alike. If two are one risk, it is counted twice in the figures above:
 retire one as a duplicate of the other, or say they are different.</p><ul>
@@ -275,6 +278,26 @@ and <a href="/risk/{{ d.risk_ids[1] }}">{{ d.titles[1] }}</a> ({{ d.scopes[1] }}
 <tr><th>When</th><th>Factor</th><th>Kind</th><th>What</th><th>Source</th></tr>
 {% for e in evidence %}<tr><td>{{ e.recorded_at[:10] }}</td><td>{{ e.factor }}</td><td>{{ e.kind }}</td>
 <td>{{ e.untrusted_summary }}</td><td>{{ e.source_ref or "" }}</td></tr>{% endfor %}</table></div>{% endif %}
+{% endblock %}""",
+    "condition.html": """{% extends "base.html" %}{% block main %}<h1>{{ c.name }}</h1>
+<p class="muted"><a href="/scope/{{ c.scope_id }}">{{ c.scope }}</a> · a condition inside the company</p>
+{% if c.untrusted_description %}<p>{{ c.untrusted_description }}</p>{% endif %}
+<p>{% if c.measured %}Measured in <strong>{{ c.band }}</strong>, read {{ c.read_at[:10] }}{% if c.stale %}
+ <span class="state warning">(stale: the next reading is overdue)</span>{% endif %}.{% else %}Not measured now:
+ each band is drawn with its chance when not measured.{% endif %}</p>
+{% if c.indicator %}<p class="muted">Measured by {{ c.indicator.name }}, expected every {{ c.indicator.cadence_days }} days{% if c.indicator.last_value is not none %};
+ last reading {{ "%g"|format(c.indicator.last_value) }}{% if c.indicator.unit %} {{ c.indicator.unit }}{% endif %}{% endif %}.</p>{% endif %}
+<h2>Its scope in each band</h2><div class="wrap"><table>
+<tr><th>Band</th>{% if c.indicator %}<th class="n">From</th>{% endif %}<th class="n">Expected annual loss</th><th class="n">Tail loss</th><th>Budget</th></tr>
+{% for row in c.if_in_band %}<tr><td>{{ row.band }}</td>{% if c.indicator %}<td class="n">{% if c.indicator.bands[loop.index0]["from"] is not none %}{{ "%g"|format(c.indicator.bands[loop.index0]["from"]) }}{% endif %}</td>{% endif %}
+<td class="n">{{ row.eal|money }}</td><td class="n">{{ row.tail|money }}</td>
+<td class="state {{ row.budget_state }}">{{ row.budget_state }}</td></tr>{% endfor %}</table></div>
+{% if c.red_line %}<p>The red line is <strong>{{ c.red_line.band }}</strong>{% if c.red_line.reading is defined %}, from a reading of {{ "%g"|format(c.red_line.reading) }}{% endif %}:
+ the first band in which the scope's budget state would change, from {{ c.red_line.usual_budget_state }} to {{ c.red_line.budget_state }}.</p>
+{% else %}<p class="muted">No band would change the scope's budget state.</p>{% endif %}
+{% if c.risks_depending_on_it %}<h2>Risks that depend on it</h2><ul>
+{% for r in c.risks_depending_on_it %}<li><a href="/risk/{{ r.risk_id }}">{{ r.title }}</a> ({{ r.scope }}):
+{% for b, m in r.multipliers.items() %}{{ "%g"|format(m) }} times as frequent when {{ b }}{% if not loop.last %}; {% endif %}{% endfor %}.</li>{% endfor %}</ul>{% endif %}
 {% endblock %}""",
     "decision.html": """{% extends "base.html" %}{% block main %}<h1>{{ d.untrusted_title }}</h1>
 <p class="muted"><a href="/scope/{{ d.scope_id }}">{{ scope }}</a> · {{ d.status }} ·
@@ -882,6 +905,11 @@ def create_app(
             effect_title=effect_title,
         )
 
+    @signed_in
+    async def condition(request: Request):
+        view = service.get_condition(request.state.who, request.path_params["condition_id"])
+        return page(request, "condition.html", title=view["name"], c=view)
+
     def waiting(who: Principal):
         actions = service.list_my_actions(who)["actions"]
         drafts = [
@@ -936,6 +964,7 @@ def create_app(
             Route("/scope/{scope_id}", scope),
             Route("/risk/{risk_id}", risk),
             Route("/decision/{decision_id}", decision),
+            Route("/condition/{condition_id}", condition),
             Route("/approvals", approvals),
             Route("/approvals/{draft_id}", decide_draft, methods=["POST"]),
             Route("/losses/{event_id}", decide_loss, methods=["POST"]),
