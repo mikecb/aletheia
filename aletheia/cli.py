@@ -123,6 +123,37 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--description", default="")
     p.add_argument("--rationale", required=True)
 
+    p = sub.add_parser("set-condition", help="create or revise a condition inside the company")
+    p.add_argument("--as", dest="who", required=True)
+    p.add_argument("--id", required=True)
+    p.add_argument("--name", required=True)
+    p.add_argument("--scope", required=True)
+    p.add_argument("--bands", required=True, help="comma-separated, from usual to worst")
+    p.add_argument(
+        "--chances", required=True, help="comma-separated: each band's chance when unmeasured"
+    )
+    p.add_argument("--stays", type=float, default=0.5, help="the chance a band holds a year")
+    p.add_argument("--description", default="")
+    p.add_argument("--rationale", required=True)
+
+    p = sub.add_parser("set-indicator", help="register an indicator as measuring a condition")
+    p.add_argument("--as", dest="who", required=True)
+    p.add_argument("--id", required=True)
+    p.add_argument("--name", required=True)
+    p.add_argument("--condition", required=True)
+    p.add_argument("--source-ref", required=True, help="the publisher's name for it")
+    p.add_argument(
+        "--thresholds",
+        required=True,
+        help="comma-separated: where each band after the first begins",
+    )
+    p.add_argument(
+        "--direction", choices=["higher_is_worse", "lower_is_worse"], default="higher_is_worse"
+    )
+    p.add_argument("--unit", default="")
+    p.add_argument("--cadence-days", type=int, required=True)
+    p.add_argument("--rationale", required=True)
+
     p = sub.add_parser("approvals", help="what is waiting for you to commit")
     p.add_argument("--as", dest="who", required=True)
 
@@ -169,9 +200,18 @@ def main(argv: list[str] | None = None) -> None:
     k = kinds.add_parser("losses", help="the internal loss-event log, as CSV")
     k.add_argument("path")
     k.add_argument("--scope", help="scope the signals belong to (default: the company)")
-    k = kinds.add_parser("kris", help="key risk indicators, as CSV (amber and red only)")
+    k = kinds.add_parser(
+        "kris",
+        help="key risk indicators, as CSV: readings of registered indicators set their "
+        "conditions; the rest become signals at amber and red",
+    )
     k.add_argument("path")
     k.add_argument("--scope", help="scope the signals belong to (default: the company)")
+    k = kinds.add_parser(
+        "readings", help="indicator readings in the feed shape, as JSON Lines, from a publisher"
+    )
+    k.add_argument("path")
+    k.add_argument("--source", required=True, help="the publisher")
     k = kinds.add_parser("findings", help="audit and control-test findings, as CSV")
     k.add_argument("path")
     k.add_argument(
@@ -321,6 +361,39 @@ def _run(args, service: Service, store: PostgresStore):
                 args.rationale,
                 f"driver:{args.id}:{json.dumps(driver, sort_keys=True)}",
             )
+        case "set-condition":
+            condition = {
+                "id": args.id,
+                "name": args.name,
+                "scope_id": args.scope,
+                "description": args.description,
+                "bands": [b.strip() for b in args.bands.split(",")],
+                "chances": [float(x) for x in args.chances.split(",")],
+                "stays": args.stays,
+            }
+            return service.set_condition(
+                person(),
+                condition,
+                args.rationale,
+                f"condition:{args.id}:{json.dumps(condition, sort_keys=True)}",
+            )
+        case "set-indicator":
+            indicator = {
+                "id": args.id,
+                "name": args.name,
+                "condition_id": args.condition,
+                "source_ref": args.source_ref,
+                "thresholds": [float(x) for x in args.thresholds.split(",")],
+                "direction": args.direction,
+                "unit": args.unit,
+                "cadence_days": args.cadence_days,
+            }
+            return service.set_indicator(
+                person(),
+                indicator,
+                args.rationale,
+                f"indicator:{args.id}:{json.dumps(indicator, sort_keys=True)}",
+            )
         case "approvals":
             return service.list_my_actions(person())
         case "approve":
@@ -363,8 +436,14 @@ def _run(args, service: Service, store: PostgresStore):
                 signals = connectors.parse_losses(connectors.read_losses(args.path), now)
                 return service.ingest("loss-log", scope, signals)
             if args.connector == "kris":
-                signals = connectors.parse_kris(connectors.read_kris(args.path), now)
-                return service.ingest("kri", scope, signals)
+                rows = connectors.read_kris(args.path)
+                read = service.record_readings("kri", connectors.kri_readings(rows, now))
+                # Indicators that measure no condition keep the old path.
+                rest = [r for r in rows if r["kri"] in read["unregistered"]]
+                signals = service.ingest("kri", scope, connectors.parse_kris(rest, now))
+                return {"readings": read, "signals": signals}
+            if args.connector == "readings":
+                return service.record_readings(args.source, connectors.read_readings(args.path))
             if args.connector == "findings":
                 rows = connectors.read_findings(args.path)
                 signals = connectors.parse_findings(rows, now, args.severity)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -267,6 +268,103 @@ class SideEffect(Model):
     frequency_multiplier: float = Field(gt=0)
 
 
+class Condition(Model):
+    """A condition inside the company that several risks share: a major
+    migration in flight, a team below strength, a backlog nobody is clearing
+    (DESIGN 10.7). It is held beside the drivers and drawn in the same
+    simulated years, with three differences: it belongs to a scope, it has a
+    few ordered states (bands) rather than present or absent, and its current
+    band is measured, by an indicator, rather than drawn."""
+
+    id: str
+    name: str
+    description: str = ""
+    scope_id: str
+    # Ordered from the usual state to the worst. A risk's estimate is its rate
+    # in the first band; links say what each later band multiplies it by.
+    bands: list[str] = Field(min_length=2, max_length=5)
+    # The chance of each band in a year when it is not measured, and the band
+    # a later year moves to when it does not hold.
+    chances: list[float]
+    # The chance a band holds from one year to the next.
+    stays: float = Field(default=0.5, ge=0.0, le=1.0)
+    # The band measured now, by the reading taken at `state_at` from the
+    # indicator `state_from`; None while it is not measured.
+    state: int | None = None
+    state_at: datetime | None = None
+    state_from: str | None = None
+    created_by: str
+    created_at: datetime
+
+    _state_utc = field_validator("state_at")(_in_utc)
+
+    @model_validator(mode="after")
+    def _bands_and_chances(self) -> Condition:
+        if len(set(self.bands)) != len(self.bands) or not all(b.strip() for b in self.bands):
+            raise ValueError("bands are named, each once")
+        if len(self.chances) != len(self.bands):
+            raise ValueError("give a chance for each band")
+        if any(not 0 <= c <= 1 for c in self.chances) or abs(sum(self.chances) - 1) > 1e-6:
+            raise ValueError("the chances of the bands are shares that add up to 1")
+        if self.state is not None and not 0 <= self.state < len(self.bands):
+            raise ValueError("state is the index of a band")
+        return self
+
+
+class Indicator(Model):
+    """A key risk indicator: a measurement of a condition. Its readings set
+    the condition's band; they are not evidence on any risk (DESIGN 10.7)."""
+
+    id: str
+    name: str
+    condition_id: str
+    # The publisher's own identifier for what it measures: the `kri` column
+    # of an indicator export, or the `indicator` of a feed line.
+    source_ref: str
+    direction: Literal["higher_is_worse", "lower_is_worse"] = "higher_is_worse"
+    # Where each band after the first begins, in the worse direction.
+    thresholds: list[float] = Field(min_length=1)
+    unit: str = ""
+    # How often a reading is expected. Older than this it is stale; older than
+    # twice this, the condition is no longer taken as measured.
+    cadence_days: int = Field(gt=0)
+    last_value: float | None = None
+    last_at: datetime | None = None
+    last_ref: str | None = None
+    created_by: str
+    created_at: datetime
+
+    _last_utc = field_validator("last_at")(_in_utc)
+
+    @model_validator(mode="after")
+    def _thresholds_in_order(self) -> Indicator:
+        worse = 1 if self.direction == "higher_is_worse" else -1
+        if any((b - a) * worse <= 0 for a, b in itertools.pairwise(self.thresholds)):
+            raise ValueError("thresholds run from the first band's end to the worst band's start")
+        return self
+
+    def band(self, value: float) -> int:
+        """The band a reading falls in."""
+        worse = 1 if self.direction == "higher_is_worse" else -1
+        return sum(1 for t in self.thresholds if (value - t) * worse >= 0)
+
+
+class ConditionLink(Model):
+    """How a risk depends on a condition inside the company: what each band
+    after the first multiplies its frequency by. A band not named leaves it
+    as it is."""
+
+    condition_id: str
+    multipliers: dict[str, float]
+
+    @field_validator("multipliers")
+    @classmethod
+    def _positive(cls, v: dict[str, float]) -> dict[str, float]:
+        if not v or any(not x > 0 for x in v.values()):
+            raise ValueError("multipliers are positive numbers, by band")
+        return v
+
+
 class DriverLink(Model):
     """How a risk depends on a driver. Usually the driver makes the risk more
     (or less) frequent when it is present. With `requires`, the risk cannot
@@ -310,6 +408,8 @@ class RiskSpec(Model):
     vulnerability: Range | None = None
     magnitude: Range | None = None
     drivers: list[DriverLink] = []
+    # Conditions inside the company it depends on (DESIGN 10.7).
+    conditions: list[ConditionLink] = []
     apportionment: dict[str, float] | None = None
     # For a risk that cannot happen before a known date: a rule that comes
     # into force, a deadline. Until then it is in the register and in the
@@ -691,6 +791,10 @@ EntryType = Literal[
     "class_data_recorded",
     "reference_classes_merged",
     "risks_marked_distinct",
+    "condition_set",
+    "indicator_set",
+    "indicator_read",
+    "condition_lapsed",
     "evidence_applied",
     "draft_created",
     "draft_committed",

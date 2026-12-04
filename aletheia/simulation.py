@@ -16,7 +16,7 @@ import numpy as np
 from scipy import stats
 
 from . import inference
-from .model import AletheiaError, Beliefs, Control, Driver, DriverLink, Settings
+from .model import AletheiaError, Beliefs, Condition, Control, Driver, DriverLink, Settings
 
 MAX_EVENTS_PER_TRIAL = 5_000
 
@@ -78,6 +78,40 @@ def simulate_driver(
     return present
 
 
+def simulate_condition(
+    condition: Condition, settings: Settings, year: int = 1, was: np.ndarray | None = None
+) -> np.ndarray:
+    """The band a condition inside the company is in, in each trial. In the
+    first year a measured condition is in its measured band in every trial;
+    one that is not measured is drawn from its chances. In a later year each
+    trial's band holds with the chance it `stays`, and otherwise is drawn
+    afresh."""
+    n = settings.trials
+    last = len(condition.bands) - 1
+    edges = np.cumsum(condition.chances)
+    drawn = np.minimum(
+        np.searchsorted(edges, _uniform(settings, "condition", condition.id, "band", *_year(year))),
+        last,
+    )
+    if was is None:
+        if condition.state is not None:
+            return np.full(n, condition.state)
+        return drawn
+    holds = _uniform(settings, "condition", condition.id, "stays", *_year(year)) < condition.stays
+    return np.where(holds, was, drawn)
+
+
+def condition_signature(condition: Condition) -> list:
+    """Everything that determines a condition's trials, for cache keys."""
+    return [
+        condition.id,
+        len(condition.bands),
+        [round(c, 9) for c in condition.chances],
+        condition.stays,
+        condition.state,
+    ]
+
+
 def _shifted(stated: float, p, driver: Driver):
     """A later year's chance in each trial. It was stated beside the first
     year's, so whatever a trial believes about the first year relative to
@@ -131,6 +165,7 @@ def simulate_events(
     year: int = 1,
     rate_factor: float = 1.0,
     once: bool = False,
+    condition_factor: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Loss events in each trial for one year, and what its controls multiply
     each loss by. Parameters are drawn from current belief once per trial and
@@ -161,6 +196,9 @@ def simulate_events(
             rate = rate * multiplier
     # What controls on other risks do to this one while they are in place.
     rate = rate * rate_factor
+    if condition_factor is not None:
+        # The bands that conditions inside the company are in, in each trial.
+        rate = rate * condition_factor
     events = stats.poisson.ppf(_uniform(settings, "risk", risk_id, "count", *_year(year)), rate)
     events = np.nan_to_num(events, nan=0.0).astype(np.int32)
     if once:
@@ -179,6 +217,7 @@ def simulate_risk(
     year: int = 1,
     rate_factor: float = 1.0,
     once: bool = False,
+    condition_factor: np.ndarray | None = None,
 ) -> RiskTrials:
     """Simulate one risk over one year: the next 12 months unless `year` says
     a later one. Parameters are drawn from current belief in every trial, so
@@ -187,7 +226,16 @@ def simulate_risk(
     afresh."""
     n = settings.trials
     events, cost_factor = simulate_events(
-        risk_id, beliefs, links, driver_on, settings, controls, year, rate_factor, once
+        risk_id,
+        beliefs,
+        links,
+        driver_on,
+        settings,
+        controls,
+        year,
+        rate_factor,
+        once,
+        condition_factor,
     )
 
     if beliefs.magnitude is None:
@@ -255,6 +303,7 @@ def cache_key(
     controls: tuple[Control, ...] = (),
     rate_factor: float = 1.0,
     once: bool = False,
+    conditions: list | None = None,
 ) -> str:
     """Identifies a risk's trial vector by everything that determines it."""
     doc = {
@@ -284,6 +333,8 @@ def cache_key(
         doc["rate_factor"] = round(rate_factor, 6)
     if once:
         doc["once"] = True
+    if conditions:
+        doc["conditions"] = conditions
     return hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()
 
 

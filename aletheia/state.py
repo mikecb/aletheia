@@ -16,12 +16,14 @@ from .model import (
     Beliefs,
     Breach,
     Budget,
+    Condition,
     Control,
     Decision,
     Draft,
     Driver,
     Entry,
     Evidence,
+    Indicator,
     Job,
     LossEvent,
     Model,
@@ -57,6 +59,8 @@ class RegisterState(Model):
     distinct_risks: list[str] = []
     scopes: dict[str, Scope] = {}
     drivers: dict[str, Driver] = {}
+    conditions: dict[str, Condition] = {}
+    indicators: dict[str, Indicator] = {}
     risks: dict[str, Risk] = {}
     budgets: dict[str, Budget] = {}
     proposals: dict[str, Proposal] = {}
@@ -206,6 +210,21 @@ def apply(state: RegisterState, entry: Entry) -> None:
                 state.diversification.pop(p["scope_id"], None)
             else:
                 state.diversification[p["scope_id"]] = p["share"]
+        case "condition_set":
+            state.conditions[p["condition"]["id"]] = Condition(**p["condition"])
+        case "indicator_set":
+            state.indicators[p["indicator"]["id"]] = Indicator(**p["indicator"])
+        case "indicator_read":
+            indicator = state.indicators[p["indicator_id"]]
+            indicator.last_value = p["value"]
+            indicator.last_at = datetime.fromisoformat(p["at"])
+            indicator.last_ref = p.get("ref")
+            condition = state.conditions[indicator.condition_id]
+            condition.state = p["band"]
+            condition.state_at = indicator.last_at
+            condition.state_from = indicator.id
+        case "condition_lapsed":
+            state.conditions[p["condition_id"]].state = None
         case "risks_marked_distinct":
             pair = "|".join(sorted(p["risk_ids"]))
             if pair not in state.distinct_risks:

@@ -712,3 +712,49 @@ def test_a_scope_page_shows_risks_that_may_be_counted_twice(browser, company):
     text = browser.client.get(f"/scope/{company.platform}").text
     assert "Possibly counted twice" in text and "Cloud region outage" in text
     assert "sharing scope" in text
+
+
+def test_a_condition_page_shows_each_band_and_the_red_line(browser, company):
+    from tests.conftest import person
+
+    s = company.service
+    s.set_condition(
+        person("rita"),
+        {
+            "id": "cond_staffing",
+            "name": "Operations staffing",
+            "scope_id": company.platform,
+            "bands": ["normal", "stretched", "critical"],
+            "chances": [0.7, 0.2, 0.1],
+        },
+        "test",
+        "cond",
+    )
+    s.set_indicator(
+        person("rita"),
+        {
+            "id": "ind_vacancy",
+            "name": "Vacancy rate",
+            "condition_id": "cond_staffing",
+            "source_ref": "vacancy",
+            "thresholds": [10, 25],
+            "cadence_days": 31,
+        },
+        "test",
+        "ind",
+    )
+    s.record_readings(
+        "hr", [{"indicator": "vacancy", "value": 12, "at": company.store.clock.now.isoformat()}]
+    )
+    browser.sign_in("pat")
+    scope = browser.client.get(f"/scope/{company.platform}").text
+    assert 'href="/condition/cond_staffing"' in scope and "stretched" in scope
+    page = browser.client.get("/condition/cond_staffing")
+    assert page.status_code == 200
+    for expected in (
+        "Measured in <strong>stretched</strong>",
+        "Its scope in each band",
+        "critical",
+    ):
+        assert expected in page.text, expected
+    assert "<script" not in page.text and "style=" not in page.text

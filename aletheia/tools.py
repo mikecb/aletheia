@@ -35,6 +35,8 @@ ALL_TOOLS = {
     "search_register",
     "list_reference_classes",
     "list_drivers",
+    "list_conditions",
+    "get_condition",
     "record_class_data",
     "merge_reference_classes",
     "propose_risk",
@@ -79,6 +81,8 @@ READ_TOOLS = {
     "search_register",
     "list_reference_classes",
     "list_drivers",
+    "list_conditions",
+    "get_condition",
     "what_if",
     "get_calibration",
     "get_driver",
@@ -288,6 +292,25 @@ def build_server(
         """The shared drivers (conditions several risks depend on), how likely
         each is in a year, and which of your risks depend on it."""
         return call(service.list_drivers)
+
+    @server.tool()
+    def list_conditions(scope_id: str | None = None) -> dict:
+        """Conditions inside the company (a migration in flight, a team below
+        strength) in scopes you can see, and the band each is measured in now
+        by its indicator. `stale` means the last reading is older than
+        expected; a condition that is not measured is drawn from its chances."""
+        return call(service.list_conditions, scope_id)
+
+    @server.tool()
+    def get_condition(condition_id: str) -> dict:
+        """One condition inside the company: its bands, the band its indicator
+        measures it in now, the risks that depend on it and what each band
+        multiplies their frequency by, and its scope's 12-month measures with
+        the condition held in each band. `red_line` is the first band at which
+        the scope's budget state would change, with the reading it begins at:
+        worked out from the budget, not chosen. An indicator's readings set the
+        band; they are not evidence to submit on the risks."""
+        return call(service.get_condition, condition_id)
 
     # --- changing the register ---
 

@@ -66,6 +66,34 @@ uv run aletheia ingest kris kris.csv
 
 Only indicators at amber or red become signals, one per indicator and period.
 
+This is the path for an indicator that measures no condition. An indicator
+registered as measuring a condition inside the company sets that
+condition's band instead and produces no signal (DESIGN 10.7). To register
+one, the risk function sets the condition and then the indicator, whose
+`--source-ref` is the indicator's name in the `kri` column and whose
+thresholds are where each band after the first begins (an export's amber
+and red make three bands):
+
+```sh
+uv run aletheia set-condition --as rita --id cond_ops_staffing \
+    --name "Operations staffing against plan" --scope scope_operations \
+    --bands normal,stretched,critical --chances 0.7,0.2,0.1 --stays 0.6 \
+    --rationale "Two years of staffing reports"
+uv run aletheia set-indicator --as rita --id ind_ops_vacancy \
+    --name "Operations vacancy rate" --condition cond_ops_staffing \
+    --source-ref "Ops vacancy rate" --thresholds 10,25 --unit % \
+    --cadence-days 31 --rationale "Monthly HR report"
+```
+
+A reading's time is the end of its period (a date, a month such as
+`2026-11`, or a quarter such as `2026-Q4`). Readings from any other
+publisher are read in the family's feed shape, one JSON object per line,
+`{"schema_version": 1, "indicator", "value", "at", "ref"?}`:
+
+```sh
+uv run aletheia ingest readings readings.jsonl --source hr-system
+```
+
 ### Audit and control-test findings
 
 ```sh
