@@ -4413,10 +4413,18 @@ class Service:
     )
 
     def _decision_effects(
-        self, state: RegisterState, principal: Principal, scope: Scope, changes
+        self,
+        state: RegisterState,
+        principal: Principal,
+        scope: Scope,
+        changes,
+        gain: Range | None = None,
+        decision_id: str = "",
     ) -> tuple[RegisterState, list[dict]]:
         """The register as it would be if the decision were taken, and its
-        effect on the deciding scope and every scope above it."""
+        effect on the deciding scope and every scope above it. With an
+        expected gain, each scope's row also weighs the gain against the
+        loss the decision adds there, trial by trial (DESIGN 10.5)."""
         if not changes or not isinstance(changes, list):
             raise AletheiaError("invalid_input", "a decision lists at least one change")
         after = copy.deepcopy(state)
@@ -4452,16 +4460,44 @@ class Service:
                 ) from None
         t0 = exp.Trials(state, self.store)
         t1 = exp.Trials(after, _ReadThrough(self.store))
-        rows = [
-            {
+        gains = (
+            simulation.simulate_gain(decision_id, gain, state.settings)
+            if gain is not None
+            else None
+        )
+        rows = []
+        for sid in [scope.id, *state.ancestors(scope.id)]:
+            row = {
                 "scope_id": sid,
                 "name": state.scopes[sid].name,
                 "before": self._scope_view(state, t0, sid),
                 "after": self._scope_view(after, t1, sid),
             }
-            for sid in [scope.id, *state.ancestors(scope.id)]
-        ]
+            if gains is not None:
+                row["weighing"] = self._weighing(
+                    gains,
+                    exp.scope_exposure(state, t0, sid),
+                    exp.scope_exposure(after, t1, sid),
+                )
+            rows.append(row)
         return after, rows
+
+    @staticmethod
+    def _weighing(gains, before, after) -> dict:
+        """A decision's gain beside the loss it adds to one scope, in the same
+        simulated years; the added expected and tail loss are in the row
+        beside it. Side by side for the owner's judgement: nothing here is
+        netted, and budgets stay limits on loss."""
+        added = after.loss - before.loss
+        mean_gain, mean_added = float(gains.mean()), float(added.mean())
+        return {
+            "expected_gain": _money(mean_gain),
+            "gain_in_a_poor_year": _money(float(np.percentile(gains, 5))),
+            "chance_gain_falls_short": _p(float((gains < added).mean())),
+            "added_loss_per_unit_of_gain": (
+                round(mean_added / mean_gain, 3) if mean_gain > 0 else None
+            ),
+        }
 
     @staticmethod
     def _prepared(changes: list, scope: Scope, title: str) -> list[dict]:
@@ -4501,6 +4537,7 @@ class Service:
                     "budget_state": {"before": b["budget_state"], "after": a["budget_state"]},
                     "limits_after": a["limits"],
                 }
+                | ({"weighing": row["weighing"]} if "weighing" in row else {})
             )
         return out
 
@@ -4547,9 +4584,10 @@ class Service:
             listed = self._prepared(
                 changes if isinstance(changes, list) else [], scope, title.strip()
             )
-            _, rows = self._decision_effects(state, principal, scope, listed)
+            decision_id = _new("dec")
+            _, rows = self._decision_effects(state, principal, scope, listed, gain, decision_id)
             decision = Decision(
-                id=_new("dec"),
+                id=decision_id,
                 scope_id=scope.id,
                 title=title.strip(),
                 description=description or "",
@@ -4604,7 +4642,9 @@ class Service:
                 return result
             try:
                 # Evaluated afresh: the register may have moved since it was proposed.
-                _, rows = self._decision_effects(state, principal, scope, d.changes)
+                _, rows = self._decision_effects(
+                    state, principal, scope, d.changes, d.expected_gain, d.id
+                )
             except AletheiaError as e:
                 raise AletheiaError(
                     "conflict",
@@ -4764,6 +4804,45 @@ class Service:
         ]
         return {"decisions": rows}
 
+    def compare_decisions(self, principal: Principal, decision_ids: list[str]) -> dict:
+        """Several decisions side by side, each with its gain weighed against
+        the loss it adds at its own scope and above (DESIGN 10.5). One not
+        yet taken is evaluated against the register as it is now, so that
+        alternatives are compared on the same footing; one taken, as it was
+        when taken. Nothing is netted or ranked: the choice is the owner's."""
+        if (
+            not isinstance(decision_ids, list)
+            or not 2 <= len(decision_ids) <= 6
+            or len(set(decision_ids)) != len(decision_ids)
+        ):
+            raise AletheiaError("invalid_input", "compare two to six different decisions")
+        state = self.store.read()
+        out = []
+        for decision_id in decision_ids:
+            d = self._decision(state, principal, decision_id)
+            row = self._decision_summary(d) | {"expected_gain": self._gain_view(d.expected_gain)}
+            if d.status == "taken":
+                row["evaluated"] = "when taken"
+                row["effect"] = self._evaluation_view(state, principal, d.evaluation_when_taken)
+            else:
+                row["evaluated"] = "now"
+                try:
+                    _, rows = self._decision_effects(
+                        state, principal, state.scopes[d.scope_id], d.changes, d.expected_gain, d.id
+                    )
+                    row["effect"] = self._evaluation_view(state, principal, rows)
+                    row["warnings"] = self._warnings(rows)
+                except AletheiaError as e:
+                    row["no_longer_applies"] = e.message
+            out.append(row)
+        return {
+            "decisions": out,
+            "note": (
+                "Gain and added loss are shown side by side, never netted; budgets "
+                "limit loss alone. The gain is taken as independent of the losses."
+            ),
+        }
+
     def get_decision(self, principal: Principal, decision_id: str) -> dict:
         """A decision, what it was expected to do when proposed and when
         taken, and what has happened since."""
@@ -4781,7 +4860,9 @@ class Service:
         if d.status == "proposed":
             scope = state.scopes[d.scope_id]
             try:
-                _, rows = self._decision_effects(state, principal, scope, d.changes)
+                _, rows = self._decision_effects(
+                    state, principal, scope, d.changes, d.expected_gain, d.id
+                )
                 out["if_taken_now"] = self._evaluation_view(state, principal, rows)
                 out["warnings"] = self._warnings(rows)
             except AletheiaError as e:

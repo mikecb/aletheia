@@ -56,6 +56,7 @@ ALL_TOOLS = {
     "propose_decision",
     "decide_decision",
     "get_decision",
+    "compare_decisions",
     "list_decisions",
     "record_decision_outcome",
     "get_job",
@@ -638,7 +639,12 @@ def build_server(
         frequency?|vulnerability?|magnitude?: range}. `expected_gain` is what it
         should bring in over the next 12 months, as a calibrated range; it is
         shown beside the risk, never netted against it. The scope's owner
-        then takes or declines it."""
+        then takes or declines it.
+        With an expected gain, each scope's effect carries a `weighing` from
+        the same simulated years as its added expected and tail loss: the
+        expected gain, the gain in a poor year (5th percentile), the chance
+        the gain falls short of the loss added, and added loss per unit of
+        gain. Side by side for the owner's judgement, never netted."""
         return call(
             service.propose_decision,
             scope_id,
@@ -667,8 +673,19 @@ def build_server(
     def get_decision(decision_id: str) -> dict:
         """One decision: what it changes, its expected gain, its expected
         effect when proposed and when taken, and since then the losses on the
-        risks it created and the gain it actually brought."""
+        risks it created and the gain it actually brought. Where it has an
+        expected gain, each effect has a `weighing` (see propose_decision)."""
         return call(service.get_decision, decision_id)
+
+    @server.tool()
+    def compare_decisions(decision_ids: list[str]) -> dict:
+        """Two to six decisions side by side, such as alternatives for the
+        same problem: each one's expected gain and its effect at its scope
+        and above, with the gain weighed against the loss it adds (see
+        propose_decision). One not yet taken is evaluated against the
+        register as it is now; one taken, as it was when taken. Nothing is
+        netted or ranked: the choice is the owner's."""
+        return call(service.compare_decisions, decision_ids)
 
     @server.tool()
     def list_decisions(

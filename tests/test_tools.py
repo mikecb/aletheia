@@ -61,6 +61,7 @@ def test_every_built_tool_is_listed_with_a_description(servers):
         "propose_decision",
         "decide_decision",
         "get_decision",
+        "compare_decisions",
         "list_decisions",
         "record_decision_outcome",
         "get_driver",

@@ -116,6 +116,14 @@ dispatches are rows in a queue table. No separate broker.
   over that scope's worst 5% of trials, computed from the stored vectors.
 - **What-if.** The same code path, run against a copy of the affected vectors
   and never written back.
+- **A decision's gain.** Drawn on its own stream, keyed by the decision's
+  id, from its calibrated range: log-normal where the range is all positive,
+  normal where it reaches zero or below. The loss a decision adds to a scope
+  is the difference between the scope's vectors with and without it, trial
+  by trial; since unchanged risks keep their draws, that difference is the
+  decision's alone. The two are compared in the same trials (the chance the
+  gain falls short of the added loss, the added loss per unit of gain) and
+  never summed. The gain is taken as independent of the losses.
 
 ## 6. Inference
 

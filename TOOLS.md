@@ -15,7 +15,7 @@ or merge a scope, change an owner, move a risk), `get_approval`, `what_if`, `lis
 `get_breach`, `respond_to_breach`, `draft_acceptance`, `explain_change`,
 `withdraw_evidence`, `get_job`, `complete_job`, `list_jobs`,
 `report_loss_event`, `get_calibration`, `challenge_estimate`, `propose_repool`,
-`record_control`, `propose_risk_change`, the five decision tools in 2.8, and
+`record_control`, `propose_risk_change`, the six decision tools in 2.8, and
 the two world-model tools in 2.9, and `post_briefing`. Notifications are
 delivered by `aletheia deliver` (or the worker) to the webhook in
 `ALETHEIA_WEBHOOK_URL`, or per person from the JSON file named by
@@ -164,10 +164,11 @@ Added with the decision model (DESIGN 10.5).
 
 | Tool | Tier | Purpose |
 |---|---|---|
-| `propose_decision` | Write | Record a decision a scope is considering: what it does to the scope's own risks (add, retire, change an estimate) and, optionally, its expected gain as a range. Returns its effect at that scope and every scope above, with warnings where a budget would be strained. |
+| `propose_decision` | Write | Record a decision a scope is considering: what it does to the scope's own risks (add, retire, change an estimate) and, optionally, its expected gain as a range. Returns its effect at that scope and every scope above, with warnings where a budget would be strained. With an expected gain, each scope's effect carries a `weighing` from the same simulated years: expected gain, gain in a poor year, the chance the gain falls short of the loss added, and the added loss per unit of gain. Never netted. |
 | `decide_decision` | Decide | The scope's owner takes or declines it. Taking it applies the changes and records the effect expected at that moment. Not blocked by a budget. |
 | `get_decision` | Read | What it changes, its expected gain, the effect expected when proposed and when taken, and since then the losses on its risks and the gain it brought. |
 | `list_decisions` | Read | Decisions in the caller's scopes, newest first. |
+| `compare_decisions` | Read | Two to six decisions side by side, each with its expected gain and its effect (and `weighing`) at its scope and above. One not yet taken is evaluated against the register now; one taken, as when taken. Nothing is netted or ranked. |
 | `record_decision_outcome` | Decide | The owner records the gain a decision actually brought. Scored against the expected gain at the next calibration. |
 
 ### 2.9 The world model

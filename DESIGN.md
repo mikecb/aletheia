@@ -867,7 +867,18 @@ recorded as such.
   costs the company less tail than it costs the team.
 - **Gain and risk are shown side by side and never netted.** Budgets remain
   limits on loss. Whether the gain is worth the risk is the owner's judgement,
-  made with both numbers in front of them.
+  made with both numbers in front of them. To help that judgement, the gain
+  is simulated alongside the loss the decision adds, in the same years, at
+  each scope: the expected gain, the gain in a poor year (1 in 20 is worse),
+  the chance the gain falls short of the loss added, and the loss added for
+  each unit of gain. These are comparisons, not a net figure. The chance
+  alone can mislead, since a rare risk adds nothing in most years and even a
+  small gain covers it then; it is read with the loss per unit of gain and
+  the added tail.
+- **Alternatives are compared on the same footing.** Several decisions,
+  such as different answers to one problem, can be shown side by side, each
+  not yet taken evaluated against the register as it is now. Nothing is
+  ranked: the choice is the owner's.
 - **The engine warns; it does not block.** A decision that would strain a
   budget says so, the owner may still take it, and any breach then runs its
   usual course. An owner above is told only when their own scope's state would
@@ -946,7 +957,7 @@ those conditions.
 | Acceptance above an intangible limit | CEO only, fixed term, reported to the board |
 | Intangible breaches | Immediate effect, 2-business-day response, parent informed at once |
 | Tail confidence level | 95% expected shortfall |
-| Upside | Out of scope; budgets are loss-only until the decision model |
+| Upside | A decision's gain is weighed beside the loss it adds, in the same simulated years, and never netted; budgets limit loss only |
 | Budget period | Annual, reviewed quarterly, forward-looking 12-month exposure |
 | Re-orgs | Budget follows the risks; breaches and acceptances transfer and are reconfirmed |
 | Default thresholds | Moderate (see 6.5) |
@@ -966,8 +977,8 @@ those conditions.
 
 ## 13. Open questions
 
-None outstanding at the design level. Upside and return are deferred to the
-decision model. The stack is in
+None outstanding at the design level. Upside is carried by decisions,
+weighed beside risk and never netted (10.5). The stack is in
 [STACK.md](STACK.md) and the tool interface in [TOOLS.md](TOOLS.md).
 
 ## 14. References
