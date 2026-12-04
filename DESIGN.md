@@ -1107,11 +1107,51 @@ The second part, links to controls:
   odds in the usual band. Each test records the bands it was run in, for
   learning the links later. The views show its reliability in the usual
   bands and, where they differ, in the bands measured now.
-- Departures are given, not yet learned: a control's own figure is its
-  owner's, and the shared figure is the risk function's. Learning both from
-  tests in each band is part of learned and scored links.
-- Not built yet: decisions that set conditions, losses that record
-  conditions, and learned and scored links.
+- A control's own figure is its owner's and the shared figure is the risk
+  function's; both are then learned, as below.
+
+The rest of phase 6:
+
+- **Decisions.** A decision's `set_condition` change holds a condition of
+  its scope, or one below, in at least a band for a number of months, from a
+  date or from when it is taken. A setting is a floor, not a reading: a
+  decision adds to whatever else is going on, so a reading in a better band
+  does not lift it. A simulated year is never in a lower band than a setting
+  that overlaps it, and after the setting ends the band holds or moves on by
+  the condition's persistence. What is observed of a risk meanwhile is
+  scaled for the band it is held in.
+- **Band history.** Each condition keeps the bands it has been in: each
+  reading, each lapse (dated from when the reading ran out, not when the
+  engine noticed), and the decisions that held it.
+- **Losses.** A confirmed loss records the band of every condition linked
+  to its risk when it happened, from that history.
+- **Learning.** Each calibration learns every condition's links and records
+  what it learned in the ledger. For each band after the first, a shared
+  correction is learned from all linked risks' losses in that band against
+  what the stated multipliers predicted for the time spent there (a gamma
+  posterior worth four events beforehand), and each risk departs from it
+  only as far as its own losses show (its own posterior, worth four events,
+  centred on the shared one). Controls are learned the same way from test
+  failures in each band. The figures in use are the stated ones times the
+  learned corrections.
+- **Scoring.** Each side of a condition (risks, controls) is scored on the
+  record with its stated figures and without them. For risks the comparison
+  holds fixed the number of events the link expects in all, so it asks only
+  whether the link put them in the right bands; for controls it is the
+  binomial record of tests. From the log ratio, with even odds beforehand,
+  the chance the link is the better account gives how far it is counted:
+  in full at even odds or better, in proportion below, never under a
+  quarter. The figures in use are raised to that power. A side counted for
+  half or less is flagged to the risk function (`review_condition_links` in
+  `list_my_actions`).
+- **Feeds.** `aletheia ingest feed` follows a publisher's feed of readings
+  in the family's shape: the snapshot first, then the changes after the
+  trailer's cursor, and after that each time from the last cursor read. The
+  cursor is recorded in the ledger with the readings it covers, so a failed
+  run reads them again and a finished one never does. Lines may be the
+  convention's envelope or the flat reading line a file uses.
+- Not built: a publisher of readings. Horae, once it publishes in the
+  convention, would be the first.
 
 ## 11. Phasing
 
@@ -1133,8 +1173,9 @@ The second part, links to controls:
    and bands, and the indicators that measure them, with red lines derived
    from budgets; then links from conditions to controls; then losses that
    record conditions, and links that are learned and scored (10.7).
-   *The first two parts are built: conditions, indicators and red lines,
-   and links from conditions to controls.*
+   *Built: conditions, indicators and red lines; links to controls;
+   decisions that set conditions; losses that record them; learned and
+   scored links; and a reader that follows a feed of readings by cursor.*
 
 ## 12. Decisions taken
 

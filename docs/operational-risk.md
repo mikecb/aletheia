@@ -104,6 +104,22 @@ condition weakens are drawn in the same band in each simulated year, so they
 fail together. Tests run while the condition is measured in a worse band
 count their failures at that band's figure.
 
+To follow a publisher's feed of readings rather than a file, give its base
+URL and the feed's name. The first run reads the snapshot; each later run
+reads the changes after the last cursor read, which is kept in the ledger:
+
+```sh
+ALETHEIA_FEED_TOKEN=... uv run aletheia ingest feed \
+    --url https://horae.example.internal --feed readings --source horae
+```
+
+A line may be the convention's envelope, whose `record` is
+`{indicator, value, at, unit?, ref?}`, or the flat line above. A decision
+that changes a condition, such as a migration, holds it in a band with a
+`set_condition` change. Each `aletheia calibrate` learns the links from the
+losses and test results recorded in each band, and flags to the risk
+function a condition whose links have predicted no better than none.
+
 ### Audit and control-test findings
 
 ```sh

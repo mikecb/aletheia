@@ -916,6 +916,7 @@ EntryType = Literal[
     "indicator_read",
     "condition_lapsed",
     "links_learned",
+    "feed_read",
     "evidence_applied",
     "draft_created",
     "draft_committed",

@@ -782,3 +782,103 @@ def test_control_links_learn_from_tests_in_each_band(company):
     (weak,) = s.get_condition(agent("pat"), "cond_staffing")["controls_it_weakens"]
     assert weak["odds_by_band"]["critical"] > 0.1
     assert s.verify()["consistent"]
+
+
+# --- a feed followed by cursor ---------------------------------------------------
+
+
+def test_readings_are_followed_from_a_feed_by_cursor(company, monkeypatch, capsys):
+    import threading
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from urllib.parse import parse_qs, urlparse
+
+    condition(company)
+    indicator(company)
+
+    def line(cursor, value, at, op="upsert", indicator="Ops vacancy rate"):
+        return {
+            "feed": "readings",
+            "v": 1,
+            "cursor": cursor,
+            "op": op,
+            "recorded_at": at,
+            "effective_at": at,
+            "key": {"indicator": indicator},
+            "record": {"indicator": indicator, "value": value, "at": at, "unit": "%", "ref": at},
+        }
+
+    changes = [
+        line("12", 30, "2026-11-30T00:00:00Z"),
+        line("13", None, "2026-11-30T00:00:00Z", indicator="Overtime hours"),
+        line("14", 5, "2026-11-30T00:00:00Z", op="retire", indicator="Old metric"),
+    ]
+    seen = []
+
+    class Feed(BaseHTTPRequestHandler):
+        def do_GET(self):
+            url = urlparse(self.path)
+            seen.append((url.path, parse_qs(url.query), self.headers.get("Authorization")))
+            if url.path == "/feeds/v1/readings/snapshot":
+                rows = [
+                    line("10", 12, "2026-10-31T00:00:00Z"),
+                    {"feed": "readings", "v": 1, "trailer": True, "cursor": "11", "count": 1},
+                ]
+            elif url.path == "/feeds/v1/readings/changes":
+                after = int(parse_qs(url.query)["after"][0])
+                rows = [x for x in changes if int(x["cursor"]) > after]
+            else:
+                self.send_error(404)
+                return
+            body = "\n".join(json.dumps(r) for r in rows).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/x-ndjson")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Feed)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    url = f"http://127.0.0.1:{server.server_address[1]}"
+    monkeypatch.setattr(cli, "_service", lambda: (company.service, company.store))
+    monkeypatch.setenv("ALETHEIA_FEED_TOKEN", "reader-token")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    args = ["ingest", "feed", "--url", url, "--feed", "readings", "--source", "hr"]
+    try:
+        cli.main(args)
+        first = json.loads(capsys.readouterr().out)
+        assert first["read"] == "snapshot" and first["recorded"] == 1 and first["cursor"] == "11"
+        (c,) = company.service.list_conditions(agent("pat"))["conditions"]
+        assert c["band"] == "stretched"
+
+        cli.main(args)
+        second = json.loads(capsys.readouterr().out)
+        assert second["read"] == "changes" and second["recorded"] == 1
+        assert second["cursor"] == "14"
+        (c,) = company.service.list_conditions(agent("pat"))["conditions"]
+        assert c["band"] == "critical"
+
+        cli.main(args)  # nothing new
+        third = json.loads(capsys.readouterr().out)
+        assert third["received"] == 0 and third["cursor"] == "14"
+    finally:
+        server.shutdown()
+    assert [(p, q.get("after"), auth) for p, q, auth in seen] == [
+        ("/feeds/v1/readings/snapshot", None, "Bearer reader-token"),
+        ("/feeds/v1/readings/changes", ["11"], "Bearer reader-token"),
+        ("/feeds/v1/readings/changes", ["14"], "Bearer reader-token"),
+    ]
+    assert company.service.feed_cursor("hr") == "14"
+    assert company.service.verify()["consistent"]
+
+
+def test_a_snapshot_needs_a_cursor_to_follow():
+    lines = [json.dumps({"feed": "readings", "v": 1, "record": {"indicator": "a", "at": "x"}})]
+    with pytest.raises(AletheiaError, match="needs indicator, value and at"):
+        connectors.parse_readings(lines)
+    readings, cursor = connectors.parse_readings(
+        [json.dumps({"schema_version": 1, "indicator": "a", "value": 2, "at": "2026-11-30"})]
+    )
+    assert readings == [{"indicator": "a", "value": 2, "at": "2026-11-30"}] and cursor is None

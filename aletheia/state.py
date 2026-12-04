@@ -60,6 +60,8 @@ class RegisterState(Model):
     # Pairs of risks someone with authority has said are not the same, each
     # as "a|b" with a < b, so that they are no longer offered as duplicates.
     distinct_risks: list[str] = []
+    # The last cursor read from each publisher's feed, by source.
+    feed_cursors: dict[str, str] = {}
     scopes: dict[str, Scope] = {}
     drivers: dict[str, Driver] = {}
     conditions: dict[str, Condition] = {}
@@ -242,6 +244,8 @@ def apply(state: RegisterState, entry: Entry) -> None:
             for cid, raw in p["learned"].items():
                 if cid in state.conditions:
                     state.conditions[cid].learned = LinkLearning(**raw)
+        case "feed_read":
+            state.feed_cursors[p["source"]] = p["cursor"]
         case "risks_marked_distinct":
             pair = "|".join(sorted(p["risk_ids"]))
             if pair not in state.distinct_risks:

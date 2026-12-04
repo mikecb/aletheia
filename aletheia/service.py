@@ -2314,13 +2314,19 @@ class Service:
             for i, band in enumerate(condition.bands)
         ]
 
-    def record_readings(self, source: str, readings: list[dict]) -> dict:
+    def feed_cursor(self, source: str) -> str | None:
+        """The last cursor read from a publisher's feed; None before the first."""
+        return self.store.read().feed_cursors.get(source)
+
+    def record_readings(self, source: str, readings: list[dict], cursor: str | None = None) -> dict:
         """Record readings from a publisher: each {indicator, value, at, ref?},
         where `indicator` is the publisher's identifier. A reading of a
         registered indicator sets its condition's band at once, as an
         observation; one already recorded, or older than the last, is
         skipped. Readings of indicators not registered are returned, so their
-        old path (signals) can take them."""
+        old path (signals) can take them. `cursor`, for readings from a feed,
+        is the position they were read up to: it is recorded with them, so the
+        next read starts after it and nothing is read twice or missed."""
         if not isinstance(readings, list):
             raise AletheiaError("invalid_input", "readings is a list")
         with self.store.transaction() as tx:
@@ -2375,9 +2381,14 @@ class Service:
                             "to": condition.bands[band],
                         }
                     )
+            if cursor is not None and cursor != state.feed_cursors.get(source):
+                self._system(
+                    tx, f"{CONNECTOR}:{source}", "feed_read", {"source": source, "cursor": cursor}
+                )
             return {
                 "source": source,
                 "received": len(readings),
+                "cursor": cursor,
                 "recorded": recorded,
                 "moved": moved,
                 "unregistered": sorted(set(unregistered)),

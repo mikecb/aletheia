@@ -200,6 +200,15 @@ where its owner gives one. Tests recorded while a linked condition is
 measured in a worse band count their failures at that band's figure, so they
 describe the control in the usual band; each records the bands it was run in.
 
+A decision sets a condition with a `set_condition` change (see `what_if`). A
+confirmed loss records the band each linked condition was in (`in_bands` in
+loss views). Calibration learns each condition's links from losses and tests
+in each band and scores them: `get_condition` gives the `learning`, risk and
+control rows give the figures `in_use` beside those stated, and a side that
+has predicted no better than no link is flagged to the risk function as
+`review_condition_links` in `list_my_actions`. Readings can be followed from a
+publisher's feed by cursor with `aletheia ingest feed`.
+
 | Tool | Tier | Purpose |
 |---|---|---|
 | `list_conditions` | Read | Conditions in scopes the caller can see, and the band each is measured in now; `stale` when the last reading is older than expected. |

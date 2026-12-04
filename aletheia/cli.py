@@ -218,6 +218,17 @@ def main(argv: list[str] | None = None) -> None:
     )
     k.add_argument("path")
     k.add_argument("--source", required=True, help="the publisher")
+    k = kinds.add_parser(
+        "feed", help="indicator readings from a publisher's feed, after the last cursor read"
+    )
+    k.add_argument("--url", required=True, help="the publisher's base URL")
+    k.add_argument("--feed", required=True, help="the feed's name, as the publisher gives it")
+    k.add_argument("--source", required=True, help="the publisher; its cursor is kept by this")
+    k.add_argument(
+        "--token-env",
+        default="ALETHEIA_FEED_TOKEN",
+        help="environment variable holding the reader's bearer token, if one is needed",
+    )
     k = kinds.add_parser("findings", help="audit and control-test findings, as CSV")
     k.add_argument("path")
     k.add_argument(
@@ -417,7 +428,7 @@ def _run(args, service: Service, store: PostgresStore):
             from . import connectors
 
             root = service.store.read().root()
-            scope = args.scope or (root.id if root else "")
+            scope = getattr(args, "scope", None) or (root.id if root else "")
             if args.connector == "kev":
                 signals = connectors.parse_kev(
                     connectors.fetch_kev(),
@@ -455,6 +466,21 @@ def _run(args, service: Service, store: PostgresStore):
                 return {"readings": read, "signals": signals}
             if args.connector == "readings":
                 return service.record_readings(args.source, connectors.read_readings(args.path))
+            if args.connector == "feed":
+                import os
+
+                after = service.feed_cursor(args.source)
+                lines = connectors.fetch_feed(
+                    args.url, args.feed, after, os.environ.get(args.token_env)
+                )
+                readings, cursor = connectors.parse_readings(lines, args.feed)
+                if after is None and cursor is None:
+                    raise AletheiaError(
+                        "invalid_input",
+                        f"the {args.feed} snapshot names no cursor to follow changes from",
+                    )
+                out = service.record_readings(args.source, readings, cursor or after)
+                return out | {"read": "snapshot" if after is None else "changes"}
             if args.connector == "findings":
                 rows = connectors.read_findings(args.path)
                 signals = connectors.parse_findings(rows, now, args.severity)
