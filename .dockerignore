@@ -1,0 +1,6 @@
+*
+!pyproject.toml
+!uv.lock
+!aletheia/
+**/__pycache__
+**/*.pyc

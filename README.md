@@ -159,6 +159,33 @@ changes, acceptances and reported losses are committed in person; the
 
 More screenshots are in [`docs/screenshots`](docs/screenshots).
 
+## Running with Docker
+
+`compose.yaml` runs the web view and the worker from the published image
+(`ghcr.io/mikecb/aletheia`), with PostgreSQL 16 beside them. The tables are
+created or updated on every start. Put the settings in a `.env` file next to
+it; `docker compose config` names any that are missing:
+
+```sh
+ALETHEIA_DB_PASSWORD=...                       # letters and digits only
+ALETHEIA_OIDC_ISSUER=https://id.example.com
+ALETHEIA_OIDC_AUDIENCE=aletheia
+ALETHEIA_OIDC_CLIENT_ID=... ALETHEIA_OIDC_CLIENT_SECRET=...
+ALETHEIA_PUBLIC_URL=https://risk.example.com   # the provider must allow <this>/callback
+ALETHEIA_SESSION_SECRET=...                    # openssl rand -hex 32
+```
+
+```sh
+docker compose up -d                           # the web view on port 8080
+docker compose exec server aletheia bootstrap --company "Acme" --owner alice@example.com
+docker compose exec server aletheia grant-role --as alice@example.com --to rita@example.com --role risk_function
+```
+
+Owners are named as the provider's `email` claim names them. The tool
+interface over HTTP is opt-in: set `ALETHEIA_MCP_URL` and run
+`docker compose --profile mcp up -d` (port 8000). `docker compose build`
+builds the image from this checkout instead.
+
 ## Losses and calibration
 
 ```sh
