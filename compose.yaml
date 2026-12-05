@@ -1,0 +1,81 @@
+# Aletheia: the web view and the worker on one Postgres (STACK 10).
+# `docker compose up -d`, then bootstrap the company once (see README).
+# The tool interface over HTTP is opt-in: `docker compose --profile mcp up -d`.
+
+x-aletheia: &aletheia
+  image: ghcr.io/mikecb/aletheia:latest
+  build: .
+  restart: unless-stopped
+  depends_on:
+    init-db:
+      condition: service_completed_successfully
+  environment: &env
+    ALETHEIA_DATABASE_URL: postgresql://aletheia:${ALETHEIA_DB_PASSWORD:?set a database password}@db/aletheia
+    # Sign-in: any OpenID Connect provider.
+    ALETHEIA_OIDC_ISSUER: ${ALETHEIA_OIDC_ISSUER:?set the identity provider's issuer URL}
+    ALETHEIA_OIDC_AUDIENCE: ${ALETHEIA_OIDC_AUDIENCE:?set what agents' tokens are issued for}
+    ALETHEIA_OIDC_PRINCIPAL_CLAIM: ${ALETHEIA_OIDC_PRINCIPAL_CLAIM:-email}  # must match scope owners
+    # Notifications are posted here (a Slack incoming-webhook URL works); held until set.
+    ALETHEIA_WEBHOOK_URL: ${ALETHEIA_WEBHOOK_URL:-}
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: aletheia
+      POSTGRES_PASSWORD: ${ALETHEIA_DB_PASSWORD:?set a database password}
+      POSTGRES_DB: aletheia
+    volumes:
+      - db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "aletheia", "-d", "aletheia"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # Creates or updates the tables, then exits. Safe to run on every start.
+  init-db:
+    <<: *aletheia
+    command: ["init-db"]
+    restart: "no"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # The web view: read-only pages and in-person approvals.
+  server:
+    <<: *aletheia
+    command: ["web", "--host", "0.0.0.0", "--port", "8080"]
+    ports:
+      - "${ALETHEIA_PORT:-8080}:8080"
+    environment:
+      <<: *env
+      # The web view's own registration; the provider must allow <public URL>/callback.
+      ALETHEIA_OIDC_CLIENT_ID: ${ALETHEIA_OIDC_CLIENT_ID:?set the web view's OIDC client id}
+      ALETHEIA_OIDC_CLIENT_SECRET: ${ALETHEIA_OIDC_CLIENT_SECRET:?set the web view's OIDC client secret}
+      ALETHEIA_PUBLIC_URL: ${ALETHEIA_PUBLIC_URL:?set where people reach the web view, e.g. https://risk.example.com}
+      ALETHEIA_SESSION_SECRET: ${ALETHEIA_SESSION_SECRET:?set at least 32 random characters (openssl rand -hex 32)}
+
+  # Time passing: breaches confirmed, escalated and reopened; notifications sent.
+  worker:
+    <<: *aletheia
+    command: ["worker"]
+    environment:
+      <<: *env
+      # Only for running agent jobs here with `run-jobs --backend claude-api`.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+
+  # The tool interface over HTTP, for people's own agents. Opt-in.
+  mcp:
+    <<: *aletheia
+    profiles: [mcp]
+    command: ["serve", "--http", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "${ALETHEIA_MCP_PORT:-8000}:8000"
+    environment:
+      <<: *env
+      ALETHEIA_MCP_URL: ${ALETHEIA_MCP_URL:-http://localhost:8000/mcp}  # where it is published
+
+volumes:
+  db:
