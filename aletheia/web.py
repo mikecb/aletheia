@@ -711,7 +711,9 @@ def create_app(
     async def login(request: Request):
         config = verifier.config()
         fresh = request.query_params.get("fresh") == "1"
-        state, nonce, proof = (secrets.token_urlsafe(24) for _ in range(3))
+        state, nonce = (secrets.token_urlsafe(24) for _ in range(2))
+        # A PKCE verifier must be 43 to 128 characters (RFC 7636 4.1); providers refuse shorter.
+        proof = secrets.token_urlsafe(48)
         query = {
             "response_type": "code",
             "client_id": settings.client_id,
