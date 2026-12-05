@@ -104,6 +104,8 @@ def test_signing_in_goes_through_the_provider_and_proves_the_request(browser):
         .decode()
     )
     assert asked["code_challenge"] == [challenge]
+    # RFC 7636 4.1: providers refuse a verifier outside 43 to 128 characters.
+    assert 43 <= len(sent["code_verifier"]) <= 128
     home = browser.client.get("/")
     assert home.status_code == 200 and "pat · " in home.text and "Platform" in home.text
     cookie = back.headers["set-cookie"]
