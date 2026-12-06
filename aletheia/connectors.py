@@ -14,15 +14,27 @@ import csv
 import hashlib
 import io
 import json
+import math
 import re
 import urllib.parse
-import urllib.request
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from . import http
 from .model import AletheiaError
 
 KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
+USER_AGENT = "aletheia-connector"
+# The most a connector reads from one download. The published catalogues and
+# lists are a few megabytes; a feed's changes are fewer.
+MAX_DOWNLOAD = 64 * http.MiB
+
+
+def _download(url: str, headers: dict, timeout: float, options: dict) -> bytes:
+    """A download, tried again if the service is briefly down and cut off past
+    MAX_DOWNLOAD; `options` are passed on to `http.request`."""
+    settings = {"headers": headers, "timeout": timeout, "max_bytes": MAX_DOWNLOAD} | options
+    return http.request(url, **settings)
 
 
 def parse_kev(
@@ -64,13 +76,17 @@ def parse_kev(
     return out
 
 
-def fetch_kev(url: str = KEV_URL, timeout: float = 30) -> dict:
-    request = urllib.request.Request(url, headers={"User-Agent": "aletheia-connector"})
+def fetch_kev(url: str = KEV_URL, timeout: float = 30, **options) -> dict:
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return json.load(response)
+        body = _download(url, {"User-Agent": USER_AGENT}, timeout, options)
+        catalogue = json.loads(body)
     except OSError as e:
         raise AletheiaError("invalid_input", f"could not fetch the KEV catalogue: {e}") from None
+    except ValueError:
+        raise AletheiaError("invalid_input", "the KEV catalogue is not JSON") from None
+    if not isinstance(catalogue, dict):
+        raise AletheiaError("invalid_input", "the KEV catalogue is not a JSON object")
+    return catalogue
 
 
 def read_jsonl(path: str) -> list[dict]:
@@ -276,13 +292,12 @@ def screen_suppliers(entries: list[dict], suppliers: list[dict], now: datetime) 
     return out
 
 
-def fetch_text(url: str, timeout: float = 60) -> str:
-    request = urllib.request.Request(url, headers={"User-Agent": "aletheia-connector"})
+def fetch_text(url: str, timeout: float = 60, **options) -> str:
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.read().decode("utf-8", errors="replace")
+        body = _download(url, {"User-Agent": USER_AGENT}, timeout, options)
     except OSError as e:
         raise AletheiaError("invalid_input", f"could not fetch {url}: {e}") from None
+    return body.decode("utf-8", errors="replace")
 
 
 # --- operational risk --------------------------------------------------------------
@@ -311,9 +326,13 @@ def _amount(path: str, number: int, row: dict, key: str) -> float | None:
     if not raw:
         return None
     try:
-        return float(raw)
+        value = float(raw)
     except ValueError:
-        raise AletheiaError("invalid_input", f"{path} line {number}: {key} is a number") from None
+        value = math.nan
+    # float() also reads "nan" and "inf", which no export means.
+    if not math.isfinite(value):
+        raise AletheiaError("invalid_input", f"{path} line {number}: {key} is a number")
+    return value
 
 
 def _date(path: str, number: int, row: dict, key: str) -> str:
@@ -580,7 +599,12 @@ def parse_readings(lines, where: str = "feed") -> tuple[list[dict], str | None]:
 
 
 def fetch_feed(
-    base_url: str, feed: str, after: str | None = None, token: str | None = None, timeout=30
+    base_url: str,
+    feed: str,
+    after: str | None = None,
+    token: str | None = None,
+    timeout=30,
+    **options,
 ) -> list[str]:
     """A feed's lines from its publisher: the snapshot when there is no cursor
     yet, and otherwise every change after the cursor (GET
@@ -593,16 +617,18 @@ def fetch_feed(
         if after is None
         else f"{base}/changes?" + urllib.parse.urlencode({"after": after})
     )
-    headers = {"User-Agent": "aletheia-connector", "Accept": "application/x-ndjson"}
+    headers = {"User-Agent": USER_AGENT, "Accept": "application/x-ndjson"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
+    # Reading a feed changes nothing at the publisher, so it is safe to repeat.
     try:
-        with urllib.request.urlopen(
-            urllib.request.Request(url, headers=headers), timeout=timeout
-        ) as response:
-            return response.read().decode("utf-8").splitlines()
+        body = _download(url, headers, timeout, options)
     except OSError as e:
         raise AletheiaError("invalid_input", f"could not read the feed {feed}: {e}") from None
+    try:
+        return body.decode("utf-8").splitlines()
+    except UnicodeDecodeError:
+        raise AletheiaError("invalid_input", f"the feed {feed} is not UTF-8 text") from None
 
 
 SEVERITY = ("low", "medium", "high", "critical")

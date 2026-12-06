@@ -14,7 +14,6 @@ import json
 import secrets
 import time
 import urllib.parse
-import urllib.request
 from collections.abc import Callable
 
 from jinja2 import DictLoader, Environment, select_autoescape
@@ -23,7 +22,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, RedirectResponse, Response
 from starlette.routing import Route
 
-from . import charts
+from . import charts, http
 from .auth import AuthError, OidcSettings, OidcVerifier
 from .model import AletheiaError, Principal
 from .service import Service
@@ -608,13 +607,15 @@ def _b64(data: bytes) -> str:
 
 def exchange_code(token_endpoint: str, fields: dict) -> dict:
     """Trade the code the provider sent back for the person's ID token."""
-    request = urllib.request.Request(
+    body = http.request(
         token_endpoint,
         data=urllib.parse.urlencode(fields).encode(),
         headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
+        timeout=10,
+        max_bytes=http.MiB,
+        retries=0,  # a code is good for one exchange
     )
-    with urllib.request.urlopen(request, timeout=10) as response:
-        return json.load(response)
+    return json.loads(body)
 
 
 def create_app(
@@ -778,7 +779,7 @@ def create_app(
             who = verifier.principal(claims)
         except AuthError as e:
             return message(request, "Sign-in failed", str(e), 400)
-        except (KeyError, OSError, ValueError):
+        except (KeyError, OSError, TypeError, ValueError):
             return message(
                 request,
                 "Sign-in failed",

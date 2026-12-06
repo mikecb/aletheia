@@ -162,6 +162,14 @@ the same chain as observed evidence.
   refitted to the factor's own family with that mean and variance, so later
   evidence still updates it in closed form.
 
+  All of a factor's judgements are taken together and refitted once. Counts
+  are applied first, in closed form; the judgements then multiply the belief
+  by one step function, the product of their ratios above each threshold,
+  whose exact mean and variance are sums over the steps. Refitting after each
+  judgement would lose a little every time: judgements that cancel would leave
+  the belief narrower than they found it, and many of them would make it
+  certain. Taken together, the order evidence arrives in changes nothing.
+
 A judgement's weight is the caller's stated confidence times its source's
 calibration weight (DESIGN 9). The weight is fixed when the judgement is
 recorded, so replaying the chain never depends on a later calibration run.
@@ -263,14 +271,26 @@ credential for it leaves the worker.
 
 - **Claude API** (`run-jobs --backend claude-api`): the worker asks the model,
   runs the tools it calls, and returns the results until it stops. Web search
-  and fetch are Anthropic-hosted tools. A policy refusal falls back to another
-  model inside the same call.
+  and fetch are Anthropic-hosted tools, held to the sites the deployment names
+  (below). A policy refusal falls back to another model inside the same call.
 - **Managed Agents** (`run-jobs --backend managed-agents`, after `aletheia
   agents sync`): each role is an agent on the platform whose Aletheia tools are
   custom tools; a job is a session, and the worker stays connected to answer
   those tool calls. The platform's own tools are off except web search and
   fetch. Each session has a spending cap (5 USD by default) and its agent
   pinned by version; agent ids are kept in `.aletheia/managed-agents.json`.
+  The sandbox runs none of Aletheia's tools, and its network is limited to
+  the same named sites, which limited networking also holds the hosted web
+  tools to; it is replaced when that list changes.
+
+**The web is closed unless named.** An agent reads text that others wrote, and
+a page it fetches is a request whose address it chose, so the web tools are a
+way out for anything the agent has read. They reach only the sites named in
+`ALETHEIA_AGENT_WEB_HOSTS` (comma-separated hostnames, each covering its
+subdomains), on every backend: as the hosted tools' `allowed_domains`, as the
+Managed Agents environment's `allowed_hosts`, and as `WebFetch(domain:…)`
+rules for Claude Code. With none named, the agents have no web tools and are
+told so. `*` opens the web to any site, as a decision someone has taken.
 
 The Claude Code backend: it starts `claude` in
 headless mode with only Aletheia's MCP server attached, offers the agent only
@@ -390,6 +410,11 @@ As built:
   publishes, with an asymmetric method, for this service, and unexpired. One
   claim (email by default, and then only if verified) names the person; it
   must match the names used as scope owners.
+- **A made-up key id costs nothing.** A token naming a key not yet seen has
+  the provider's keys read again, so a rotation is picked up, but at most once
+  a minute, by one caller at a time while the rest wait for that read; the
+  provider's documents are capped at 256 KB. Anyone can send a token, so no
+  token may cost a request to the provider of its own.
 - **The tool interface over HTTP** (`aletheia serve --http`) takes a bearer
   token on every request and makes each call as whoever the token names. It
   answers only to its published hostname and to the local machine.
@@ -438,6 +463,14 @@ its evidence.
 ## 10. Deployment and operations
 
 - One container image, run as `server` and `worker`, plus a managed Postgres.
+- Every read from another service goes through one helper (`aletheia.http`):
+  a timeout, a cap on what it may return (64 MB for a connector's download,
+  256 KB for the identity provider's documents), and a few tries with growing
+  waits when the service is briefly down or asks callers to slow down, as long
+  as its `Retry-After` says and never more than a minute at a time. A request
+  that is not safe to repeat, like trading a sign-in code, is tried once.
+- No number the register keeps may be NaN or infinite. Python's JSON reads
+  both, and either would pass checks written as comparisons.
 - Backups are Postgres backups. Recovery is restore and, if needed, replay.
 - Each tool call, job, and agent run is logged with its principal, job id, and
   ledger references.

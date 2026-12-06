@@ -107,6 +107,10 @@ def _estimate_moves(before, after, factors) -> dict:
     return out
 
 
+def _positive_amount(x: object) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and x > 0
+
+
 def _money(x: float) -> str:
     return str(int(round(x)))
 
@@ -1593,10 +1597,11 @@ class Service:
                 "summary": inference.summarize(beliefs)[factor],
             }
         ]
-        for ev in risk.evidence:
-            beliefs = inference.apply_evidence(beliefs, ev)
+        for i, ev in enumerate(risk.evidence):
             if ev.factor != factor:
                 continue
+            # The belief on all the evidence so far, as the estimate replays it.
+            beliefs = inference.replay(risk.priors, risk.evidence[: i + 1])
             chain.append(
                 {"step": "evidence"}
                 | self._evidence_view(ev)
@@ -2347,16 +2352,28 @@ class Service:
                     raise AletheiaError(
                         "invalid_input", f"reading {n}: give indicator, value and at"
                     )
+                if not isinstance(raw["indicator"], (str, int)) or isinstance(
+                    raw["indicator"], bool
+                ):
+                    raise AletheiaError("invalid_input", f"reading {n}: indicator is a name")
                 ref = str(raw["indicator"])
                 value = raw["value"]
-                if isinstance(value, bool) or not isinstance(value, (int, float)):
-                    raise AletheiaError("invalid_input", f"reading {n}: value is a number")
+                if (
+                    isinstance(value, bool)
+                    or not isinstance(value, (int, float))
+                    or not math.isfinite(value)
+                ):
+                    raise AletheiaError("invalid_input", f"reading {n}: value is a finite number")
                 try:
-                    at = _parse_date(raw["at"]) if isinstance(raw["at"], str) else raw["at"]
+                    if not isinstance(raw["at"], (str, datetime)):
+                        raise ValueError
+                    at = _parse_date(raw["at"])
                 except ValueError:
                     raise AletheiaError(
                         "invalid_input", f"reading {n}: at is a date or a time"
                     ) from None
+                if raw.get("ref") is not None and not isinstance(raw["ref"], str):
+                    raise AletheiaError("invalid_input", f"reading {n}: ref is text")
                 indicator = by_ref.get(ref)
                 if indicator is None:
                     unregistered.append(ref)
@@ -2860,9 +2877,7 @@ class Service:
                 self.store.clock(),
             )
         self._check_source(risk, evidence[0].source_ref, evidence[0].derived_from)
-        beliefs = inference.current_beliefs(risk)
-        for ev in evidence:
-            beliefs = inference.apply_evidence(beliefs, ev)
+        beliefs = inference.replay(risk.priors, [*risk.evidence, *evidence])
         after = state.model_copy(deep=True)
         after.risks[risk.id].evidence.extend(evidence)
         result = {
@@ -3078,9 +3093,8 @@ class Service:
                 calibration.judged_weight(state.calibration, calibration.source_of(principal.id)),
             )
             self._scale_evidence(state, risk, recorded)
-            beliefs = before = inference.current_beliefs(risk)
-            for ev in recorded:
-                beliefs = inference.apply_evidence(beliefs, ev)
+            before = inference.current_beliefs(risk)
+            beliefs = inference.replay(risk.priors, [*risk.evidence, *recorded])
 
             after = state.model_copy(deep=True)
             auto, reason = True, "Observed evidence is applied at any size."
@@ -4666,15 +4680,10 @@ class Service:
         if kind not in ("loss", "near_miss"):
             raise AletheiaError("invalid_input", "kind is loss or near_miss")
         if cost_to_others is not None and (
-            not isinstance(cost_to_others, (int, float))
-            or isinstance(cost_to_others, bool)
-            or cost_to_others <= 0
-            or kind == "near_miss"
+            not _positive_amount(cost_to_others) or kind == "near_miss"
         ):
             raise AletheiaError("invalid_input", "cost_to_others is a positive amount, for a loss")
-        if cost is not None and (
-            not isinstance(cost, (int, float)) or isinstance(cost, bool) or cost <= 0
-        ):
+        if cost is not None and not _positive_amount(cost):
             raise AletheiaError("invalid_input", "cost must be a positive amount")
         if kind == "near_miss" and cost is not None:
             raise AletheiaError("invalid_input", "a near miss has no cost; record a loss instead")

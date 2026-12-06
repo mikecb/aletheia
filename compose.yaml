@@ -65,6 +65,8 @@ services:
       <<: *env
       # Only for running agent jobs here with `run-jobs --backend claude-api`.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # The sites agents' web tools may reach, comma-separated; none if unset (STACK 7).
+      ALETHEIA_AGENT_WEB_HOSTS: ${ALETHEIA_AGENT_WEB_HOSTS:-}
 
   # The tool interface over HTTP, for people's own agents. Opt-in.
   mcp:

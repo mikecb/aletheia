@@ -23,7 +23,10 @@ def _in_utc(value: datetime | None) -> datetime | None:
 
 
 class Model(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    # No field the register keeps may be unknown, and no number may be NaN or
+    # infinite: Python's JSON reads both, and either would pass every check
+    # written as a comparison and then poison whatever it is added to.
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
 
 class AletheiaError(Exception):

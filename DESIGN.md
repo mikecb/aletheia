@@ -1131,8 +1131,10 @@ The rest of phase 6:
   what the stated multipliers predicted for the time spent there (a gamma
   posterior worth four events beforehand), and each risk departs from it
   only as far as its own losses show (its own posterior, worth four events,
-  centred on the shared one). Controls are learned the same way from test
-  failures in each band. The figures in use are the stated ones times the
+  centred on the shared one). A risk's time in a band and its losses there
+  are counted over the same window, from when the risk was registered: time
+  before then held no record of its events, so none are expected of it.
+  Controls are learned the same way from test failures in each band. The figures in use are the stated ones times the
   learned corrections.
 - **Scoring.** Each side of a condition (risks, controls) is scored on the
   record with its stated figures and without them. For risks the comparison

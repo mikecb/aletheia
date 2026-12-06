@@ -9,11 +9,14 @@ from __future__ import annotations
 
 import json
 import os
-import urllib.request
+import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
 import jwt
+
+from . import http
 
 # Signed with the provider's private key. Never "none", and never a shared
 # secret, which would let anyone holding the public key forge a token.
@@ -24,10 +27,27 @@ class AuthError(Exception):
     """A token that cannot be trusted. The message is safe to show."""
 
 
+# A provider's configuration and keys are a few kilobytes.
+MAX_DOCUMENT = 256 * 1024
+# How long an unknown key waits before the provider's keys are read again. A
+# provider rotates its keys rarely and publishes a new one before signing
+# with it; anyone can make up a key id.
+KEY_REFRESH_INTERVAL = 60.0
+
+
 def fetch_json(url: str, timeout: float = 10) -> dict:
-    request = urllib.request.Request(url, headers={"Accept": "application/json"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        return json.load(response)
+    body = http.request(
+        url,
+        headers={"Accept": "application/json"},
+        timeout=timeout,
+        max_bytes=MAX_DOCUMENT,
+        retries=1,
+        backoff=0.5,
+    )
+    doc = json.loads(body)
+    if not isinstance(doc, dict):
+        raise ValueError(f"{url} did not return a JSON object")
+    return doc
 
 
 @dataclass(frozen=True)
@@ -70,33 +90,69 @@ class OidcVerifier:
         settings: OidcSettings,
         fetch: Callable[[str], dict] = fetch_json,
         leeway: float = 30,
+        refresh_interval: float = KEY_REFRESH_INTERVAL,
+        clock: Callable[[], float] = time.monotonic,
     ):
         self.settings, self._fetch, self._leeway = settings, fetch, leeway
+        self._refresh_interval, self._clock = refresh_interval, clock
         self._config: dict | None = None
         self._keys: dict[str, jwt.PyJWK] = {}
+        self._keys_read_at: float | None = None
+        # One reader of the provider at a time: callers that arrive while the
+        # keys are being read wait for that read rather than starting another.
+        self._lock = threading.Lock()
 
     def config(self) -> dict:
         """The provider's published configuration."""
         if self._config is None:
-            doc = self._fetch(f"{self.settings.issuer}/.well-known/openid-configuration")
-            if str(doc.get("issuer", "")).rstrip("/") != self.settings.issuer:
-                raise AuthError("the identity provider's configuration names a different issuer")
-            self._config = doc
+            with self._lock:
+                if self._config is None:
+                    self._config = self._read_config()
         return self._config
 
+    def _read_config(self) -> dict:
+        try:
+            doc = self._fetch(f"{self.settings.issuer}/.well-known/openid-configuration")
+        except (OSError, ValueError):
+            raise AuthError("the identity provider could not be reached") from None
+        if str(doc.get("issuer", "")).rstrip("/") != self.settings.issuer:
+            raise AuthError("the identity provider's configuration names a different issuer")
+        if not isinstance(doc.get("jwks_uri"), str):
+            raise AuthError("the identity provider's configuration names no keys")
+        return doc
+
     def _load_keys(self) -> None:
-        keys = self._fetch(self.config()["jwks_uri"]).get("keys", [])
-        self._keys = {
-            k["kid"]: jwt.PyJWK.from_dict(k)
-            for k in keys
-            if k.get("kid") and k.get("use", "sig") == "sig"
-        }
+        """Read the provider's keys. Called with the lock held."""
+        if self._config is None:
+            self._config = self._read_config()
+        self._keys_read_at = self._clock()
+        try:
+            keys = self._fetch(self._config["jwks_uri"]).get("keys", [])
+        except (OSError, ValueError, AttributeError):
+            raise AuthError("the identity provider's keys could not be read") from None
+        loaded = {}
+        for k in keys if isinstance(keys, list) else []:
+            if not isinstance(k, dict) or not k.get("kid") or k.get("use", "sig") != "sig":
+                continue
+            try:
+                loaded[k["kid"]] = jwt.PyJWK.from_dict(k)
+            except jwt.PyJWTError:
+                continue  # a key of a kind this service does not verify with
+        self._keys = loaded
 
     def _key(self, kid: str | None) -> jwt.PyJWK:
-        if not kid:
+        if not kid or not isinstance(kid, str):
             raise AuthError("the token does not say which key signed it")
         if kid not in self._keys:
-            self._load_keys()  # the provider may have rotated its keys
+            with self._lock:
+                # The provider may have rotated its keys. Read them again only
+                # if no one has lately: a key id costs nothing to make up, and
+                # each one must not cost a request to the provider.
+                fresh = self._keys_read_at is not None and (
+                    self._clock() - self._keys_read_at < self._refresh_interval
+                )
+                if kid not in self._keys and not fresh:
+                    self._load_keys()
         if kid not in self._keys:
             raise AuthError(
                 "the token was signed with a key the identity provider does not publish"
@@ -176,10 +232,13 @@ class McpTokenVerifier:
         self._verifier = verifier
 
     async def verify_token(self, token: str):
+        import anyio
         from mcp.server.auth.provider import AccessToken
 
         try:
-            claims = self._verifier.verify(token)
+            # Checking may read the provider's keys; that waits off the event
+            # loop, so other requests are not held up behind it.
+            claims = await anyio.to_thread.run_sync(self._verifier.verify, token)
             subject = self._verifier.principal(claims)
         except AuthError:
             return None

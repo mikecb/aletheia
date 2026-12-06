@@ -229,6 +229,11 @@ Claude Managed Agents (run `uv run aletheia agents sync` once first, and after
 changing an agent definition). Both need an Anthropic API credential in the
 environment, and neither has yet been run against the live API.
 
+Agents have no web tools until you name the sites they may reach, since a page
+an agent fetches is a way out for anything it has read:
+`ALETHEIA_AGENT_WEB_HOSTS=nvd.nist.gov,cisa.gov` (each covers its subdomains),
+or `*` for any site. Re-run `agents sync` after changing it.
+
 By default `run-jobs` uses the `claude` command on this machine and whatever account it is
 signed in to. That is for testing only: it spends that account's usage and is
 one person's identity, not a production one. An agent's small, sourced

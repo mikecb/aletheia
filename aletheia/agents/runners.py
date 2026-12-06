@@ -25,7 +25,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from ..model import Principal
 from ..service import Service
 from ..tools import AGENT_INSTRUCTIONS, build_server
-from . import KICKOFF, AgentDefinition, Outcome, load_definition
+from . import KICKOFF, AgentDefinition, Outcome, WebAccess, load_definition
 
 DEFAULT_MODEL = "claude-opus-5-5"
 ROLES = ("discovery", "update", "calibration", "briefing")
@@ -57,8 +57,9 @@ class ToolBox:
         return content[0].text, False
 
 
-def system_prompt(definition: AgentDefinition) -> str:
-    return f"{definition.instructions}\n\n{AGENT_INSTRUCTIONS}"
+def system_prompt(definition: AgentDefinition, web: WebAccess | None = None) -> str:
+    instructions = (web or WebAccess()).instructions(definition)
+    return f"{instructions}\n\n{AGENT_INSTRUCTIONS}"
 
 
 # --- Claude API -------------------------------------------------------------
@@ -68,6 +69,17 @@ SERVER_TOOLS = {
     "WebSearch": {"type": "web_search_20260209", "name": "web_search", "max_uses": 10},
     "WebFetch": {"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 10},
 }
+
+
+def server_tools(definition: AgentDefinition, web: WebAccess) -> list[dict]:
+    """The hosted web tools a role may have here, held to the sites named."""
+    out = []
+    for name in web.tools(definition):
+        tool = dict(SERVER_TOOLS[name])
+        if not web.any_host:
+            tool["allowed_domains"] = list(web.hosts)
+        out.append(tool)
+    return out
 
 
 class ClaudeApiRunner:
@@ -82,9 +94,11 @@ class ClaudeApiRunner:
         effort: str = "high",
         max_turns: int = 60,
         fallbacks: bool = True,
+        web: WebAccess | None = None,
     ):
         self.service, self.model, self.effort = service, model, effort
         self.max_turns, self.fallbacks = max_turns, fallbacks
+        self.web = web if web is not None else WebAccess.from_env()
         self._client = client
 
     @property
@@ -99,7 +113,7 @@ class ClaudeApiRunner:
         params: dict[str, Any] = {
             "model": self.model,
             "max_tokens": 16000,
-            "system": system_prompt(definition),
+            "system": system_prompt(definition, self.web),
             "tools": tools,
             "messages": messages,
             # Thinking is adaptive by default on this model; effort sets its depth.
@@ -116,7 +130,7 @@ class ClaudeApiRunner:
         import anthropic
 
         box = ToolBox(self.service, self.service.principal_for_job(job_id))
-        tools = box.definitions() + [SERVER_TOOLS[t] for t in definition.builtin_tools]
+        tools = box.definitions() + server_tools(definition, self.web)
         messages: list = [{"role": "user", "content": KICKOFF}]
         create = self.client.beta.messages.create if self.fallbacks else self.client.messages.create
         for _ in range(self.max_turns):
@@ -165,10 +179,14 @@ DEFAULT_LOCK = ".aletheia/managed-agents.json"
 TOOLSET_NAMES = {"WebSearch": "web_search", "WebFetch": "web_fetch"}
 
 
-def agent_config(service: Service, role: str, model: str = DEFAULT_MODEL) -> dict:
+def agent_config(
+    service: Service, role: str, model: str = DEFAULT_MODEL, web: WebAccess | None = None
+) -> dict:
     """What one role's agent is on the platform: its instructions, Aletheia's
     tools for that role as custom tools (answered by this process), and the
-    platform's own tools all off except the web tools the role asks for."""
+    platform's own tools all off except the web tools the role asks for, held
+    to the sites the deployment names."""
+    web = web or WebAccess()
     definition = load_definition(role)
     schema_principal = Principal(id=f"agent:{role}", job_id="schema", role=role)
     custom = [
@@ -177,12 +195,16 @@ def agent_config(service: Service, role: str, model: str = DEFAULT_MODEL) -> dic
     toolset = {
         "type": "agent_toolset_20260401",
         "default_config": {"enabled": False, "permission_policy": {"type": "auto"}},
-        "configs": [{"name": TOOLSET_NAMES[t], "enabled": True} for t in definition.builtin_tools],
+        "configs": [
+            {"name": TOOLSET_NAMES[t], "enabled": True}
+            | ({} if web.any_host else {"allowed_domains": list(web.hosts)})
+            for t in web.tools(definition)
+        ],
     }
     return {
         "name": f"aletheia-{role}",
         "model": model,
-        "system": system_prompt(definition),
+        "system": system_prompt(definition, web),
         "tools": [toolset, *custom],
     }
 
@@ -191,26 +213,46 @@ def _digest(config: dict) -> str:
     return hashlib.sha256(json.dumps(config, sort_keys=True).encode()).hexdigest()
 
 
+def environment_config(web: WebAccess) -> dict:
+    """The sandbox holds nothing of Aletheia's and runs none of its tools. Its
+    network is closed but for the sites the web tools may reach, which limited
+    networking also holds the hosted web tools to."""
+    if web.any_host:
+        return {"type": "cloud", "networking": {"type": "unrestricted"}}
+    return {
+        "type": "cloud",
+        "networking": {
+            "type": "limited",
+            "allowed_hosts": list(web.hosts),
+            "allow_package_managers": False,
+            "allow_mcp_servers": False,
+        },
+    }
+
+
 def sync_managed_agents(
-    service: Service, client: Any, lock_path: str = DEFAULT_LOCK, model: str = DEFAULT_MODEL
+    service: Service,
+    client: Any,
+    lock_path: str = DEFAULT_LOCK,
+    model: str = DEFAULT_MODEL,
+    web: WebAccess | None = None,
 ) -> dict:
     """Create the environment and one agent per role, once, and update an
-    agent when its definition or tools have changed. Their ids are kept in a
-    lock file; sessions refer to them by id and version."""
+    agent when its definition or tools have changed. An environment whose
+    network no longer matches the deployment's is replaced. Their ids are kept
+    in a lock file; sessions refer to them by id and version."""
+    web = web if web is not None else WebAccess.from_env()
     path = Path(lock_path)
     lock = json.loads(path.read_text()) if path.exists() else {"agents": {}}
     changed = []
-    if "environment_id" not in lock:
-        environment = client.beta.environments.create(
-            name="aletheia",
-            # The sandbox holds nothing of Aletheia's and runs none of its
-            # tools; it needs the network only for the web tools.
-            config={"type": "cloud", "networking": {"type": "unrestricted"}},
-        )
+    env_config = environment_config(web)
+    if "environment_id" not in lock or lock.get("environment_digest") != _digest(env_config):
+        environment = client.beta.environments.create(name="aletheia", config=env_config)
         lock["environment_id"] = environment.id
+        lock["environment_digest"] = _digest(env_config)
         changed.append("environment")
     for role in ROLES:
-        config = agent_config(service, role, model)
+        config = agent_config(service, role, model, web)
         digest, held = _digest(config), lock["agents"].get(role)
         if held and held["digest"] == digest:
             continue

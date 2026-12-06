@@ -813,3 +813,18 @@ def test_an_irreversible_estimate_moved_far_by_judgement_alone_is_flagged(compan
     assert not [
         f for f in s.store.read().calibration["flags"] if f["risk_id"] == company.risks["outage"]
     ]
+
+
+@pytest.mark.parametrize("field", ["cost", "cost_to_others"])
+@pytest.mark.parametrize("amount", [float("nan"), float("inf"), -1, 0, True])
+def test_a_loss_costs_a_finite_positive_amount(company, field, amount):
+    # Issue #53: a NaN passed "cost <= 0" and an infinite cost passed it too.
+    rid = company.risks["outage"]
+    with pytest.raises(AletheiaError, match="positive amount"):
+        report(
+            company,
+            person("pat"),
+            f"bad-{field}",
+            risk_id=rid,
+            **({"cost": 1000} | {field: amount}),
+        )

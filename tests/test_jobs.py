@@ -385,7 +385,8 @@ def test_agent_definitions_say_what_matters():
 
 
 def test_the_claude_code_command_limits_the_agent_to_its_tools():
-    argv = ClaudeCodeRunner(model="claude-opus-5-5").command(
+    web = agents.WebAccess(hosts=("nvd.nist.gov", "cisa.gov"))
+    argv = ClaudeCodeRunner(model="claude-opus-5-5", web=web).command(
         "job_1", load_definition("update"), "/tmp/config.json"
     )
     assert argv[:3] == ["claude", "--print", agents.KICKOFF]
@@ -397,8 +398,19 @@ def test_the_claude_code_command_limits_the_agent_to_its_tools():
     assert "mcp__aletheia__submit_evidence" in allowed and "mcp__aletheia__get_job" in allowed
     assert "mcp__aletheia__propose_risk" not in allowed and "Bash" not in allowed
     assert not any("decide" in a or "draft" in a or "commit" in a for a in allowed)
+    # A fetch is allowed only to the sites named.
+    assert "WebFetch" not in allowed and "WebSearch" in allowed
+    assert {"WebFetch(domain:nvd.nist.gov)", "WebFetch(domain:cisa.gov)"} <= set(allowed)
     assert argv[-2:] == ["--model", "claude-opus-5-5"]
     assert argv[argv.index("--append-system-prompt") + 1] == load_definition("update").instructions
+
+
+def test_the_claude_code_command_has_no_web_unless_sites_are_named(monkeypatch):
+    monkeypatch.delenv("ALETHEIA_AGENT_WEB_HOSTS", raising=False)
+    argv = ClaudeCodeRunner().command("job_1", load_definition("update"), "/tmp/config.json")
+    assert argv[argv.index("--tools") + 1] == ""
+    assert not any(a.startswith("Web") for a in argv)
+    assert agents.NO_WEB_NOTE in argv[argv.index("--append-system-prompt") + 1]
 
 
 def test_the_claude_code_runner_reports_how_a_run_ended(company, tmp_path):
