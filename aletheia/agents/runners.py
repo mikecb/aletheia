@@ -73,11 +73,11 @@ SERVER_TOOLS = {
 
 def server_tools(definition: AgentDefinition, web: WebAccess) -> list[dict]:
     """The hosted web tools a role may have here, held to the sites named."""
-    out = []
-    for name in web.tools(definition):
+    out, access = [], web.for_role(definition)
+    for name in access.tools(definition):
         tool = dict(SERVER_TOOLS[name])
-        if not web.any_host:
-            tool["allowed_domains"] = list(web.hosts)
+        if not access.any_host:
+            tool["allowed_domains"] = list(access.hosts)
         out.append(tool)
     return out
 
@@ -186,8 +186,8 @@ def agent_config(
     tools for that role as custom tools (answered by this process), and the
     platform's own tools all off except the web tools the role asks for, held
     to the sites the deployment names."""
-    web = web or WebAccess()
     definition = load_definition(role)
+    web = (web or WebAccess()).for_role(definition)
     schema_principal = Principal(id=f"agent:{role}", job_id="schema", role=role)
     custom = [
         {"type": "custom", **tool} for tool in ToolBox(service, schema_principal).definitions()
@@ -237,31 +237,38 @@ def sync_managed_agents(
     model: str = DEFAULT_MODEL,
     web: WebAccess | None = None,
 ) -> dict:
-    """Create the environment and one agent per role, once, and update an
-    agent when its definition or tools have changed. An environment whose
-    network no longer matches the deployment's is replaced. Their ids are kept
-    in a lock file; sessions refer to them by id and version."""
+    """Create the environments and one agent per role, once, and update an
+    agent when its definition or tools have changed. Each role runs in an
+    environment whose network is what that role may reach, since limited
+    networking also holds the hosted web tools to it: roles that may reach the
+    same sites share one, and a role whose sites change moves to another. Their
+    ids are kept in a lock file; sessions refer to them by id and version."""
     web = web if web is not None else WebAccess.from_env()
     path = Path(lock_path)
     lock = json.loads(path.read_text()) if path.exists() else {"agents": {}}
+    lock.pop("environment_id", None)  # one environment for every role, before
+    lock.pop("environment_digest", None)
+    environments = lock.setdefault("environments", {})
     changed = []
-    env_config = environment_config(web)
-    if "environment_id" not in lock or lock.get("environment_digest") != _digest(env_config):
-        environment = client.beta.environments.create(name="aletheia", config=env_config)
-        lock["environment_id"] = environment.id
-        lock["environment_digest"] = _digest(env_config)
-        changed.append("environment")
     for role in ROLES:
+        access = web.for_role(load_definition(role))
+        env_config = environment_config(access)
+        env_digest = _digest(env_config)
+        if env_digest not in environments:
+            name = "aletheia-open-web" if access.any_host else "aletheia"
+            environment = client.beta.environments.create(name=name, config=env_config)
+            environments[env_digest] = environment.id
+            changed.append(f"environment:{name}")
         config = agent_config(service, role, model, web)
         digest, held = _digest(config), lock["agents"].get(role)
-        if held and held["digest"] == digest:
-            continue
-        if held:
-            agent = client.beta.agents.update(agent_id=held["id"], **config)
-        else:
-            agent = client.beta.agents.create(**config)
-        lock["agents"][role] = {"id": agent.id, "version": agent.version, "digest": digest}
-        changed.append(role)
+        if not (held and held["digest"] == digest):
+            if held:
+                agent = client.beta.agents.update(agent_id=held["id"], **config)
+            else:
+                agent = client.beta.agents.create(**config)
+            held = {"id": agent.id, "version": agent.version, "digest": digest}
+            changed.append(role)
+        lock["agents"][role] = held | {"environment_id": environments[env_digest]}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(lock, indent=2, sort_keys=True) + "\n")
     return {"lock": str(path), "changed": changed}
@@ -297,7 +304,7 @@ class ManagedAgentsRunner:
         held = lock["agents"][role]
         params: dict[str, Any] = {
             "agent": {"type": "agent", "id": held["id"], "version": held["version"]},
-            "environment_id": lock["environment_id"],
+            "environment_id": held["environment_id"],
             "title": f"aletheia {role} {job_id}",
         }
         if self.max_cost_usd is not None:
@@ -311,7 +318,7 @@ class ManagedAgentsRunner:
     def run(self, job_id: str, definition: AgentDefinition) -> Outcome:
         path = Path(self.lock_path)
         lock = json.loads(path.read_text()) if path.exists() else {}
-        if definition.role not in lock.get("agents", {}) or "environment_id" not in lock:
+        if "environment_id" not in lock.get("agents", {}).get(definition.role, {}):
             return Outcome(False, "run `aletheia agents sync` first to create the agents")
         box = ToolBox(self.service, self.service.principal_for_job(job_id))
         events = self.client.beta.sessions.events

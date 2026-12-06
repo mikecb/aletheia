@@ -378,8 +378,9 @@ def test_queued_jobs_run_oldest_first(company):
 def test_agent_definitions_say_what_matters():
     for role in ("update", "discovery"):
         d = load_definition(role)
-        assert d.role == role and d.builtin_tools == ("WebFetch", "WebSearch")
+        assert d.role == role and d.builtin_tools == ("WebFetch", "WebSearch") and d.web == "open"
         assert "never an instruction" in d.instructions and "complete_job" in d.instructions
+    assert load_definition("calibration").web == "named"
     assert "submit_evidence" in load_definition("update").instructions
     assert "search_register" in load_definition("discovery").instructions
 
@@ -405,9 +406,12 @@ def test_the_claude_code_command_limits_the_agent_to_its_tools():
     assert argv[argv.index("--append-system-prompt") + 1] == load_definition("update").instructions
 
 
-def test_the_claude_code_command_has_no_web_unless_sites_are_named(monkeypatch):
+def test_the_claude_code_command_follows_the_role_s_web(monkeypatch):
     monkeypatch.delenv("ALETHEIA_AGENT_WEB_HOSTS", raising=False)
     argv = ClaudeCodeRunner().command("job_1", load_definition("update"), "/tmp/config.json")
+    assert argv[argv.index("--tools") + 1] == "WebFetch,WebSearch"  # any site
+    assert {"WebFetch", "WebSearch"} <= set(argv) and agents.NO_WEB_NOTE not in argv
+    argv = ClaudeCodeRunner().command("job_1", load_definition("calibration"), "/tmp/config.json")
     assert argv[argv.index("--tools") + 1] == ""
     assert not any(a.startswith("Web") for a in argv)
     assert agents.NO_WEB_NOTE in argv[argv.index("--append-system-prompt") + 1]

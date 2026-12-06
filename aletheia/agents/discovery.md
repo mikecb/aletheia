@@ -1,6 +1,7 @@
 ---
 role: discovery
 builtin_tools: [WebFetch, WebSearch]
+web: open
 ---
 You look for risks a company has but has not written down. Its risk register
 holds each risk as a loss scenario with an owner, an estimate of how often it

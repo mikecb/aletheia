@@ -279,18 +279,24 @@ credential for it leaves the worker.
   those tool calls. The platform's own tools are off except web search and
   fetch. Each session has a spending cap (5 USD by default) and its agent
   pinned by version; agent ids are kept in `.aletheia/managed-agents.json`.
-  The sandbox runs none of Aletheia's tools, and its network is limited to
-  the same named sites, which limited networking also holds the hosted web
-  tools to; it is replaced when that list changes.
+  The sandbox runs none of Aletheia's tools. Each role's session runs in an
+  environment whose network is what that role may reach (below), since
+  limited networking also holds the hosted web tools to it; roles that may
+  reach the same sites share one.
 
-**The web is closed unless named.** An agent reads text that others wrote, and
-a page it fetches is a request whose address it chose, so the web tools are a
-way out for anything the agent has read. They reach only the sites named in
-`ALETHEIA_AGENT_WEB_HOSTS` (comma-separated hostnames, each covering its
-subdomains), on every backend: as the hosted tools' `allowed_domains`, as the
-Managed Agents environment's `allowed_hosts`, and as `WebFetch(domain:…)`
-rules for Claude Code. With none named, the agents have no web tools and are
-told so. `*` opens the web to any site, as a decision someone has taken.
+**Each role has the web its work needs.** An agent reads text that others
+wrote, and a page it fetches is a request whose address it chose, so every
+site it can reach is a way out for what it has read. A role whose work
+crosses the whole web says `web: open` in its definition: discovery and
+update, which follow signals to the pages they link to, wherever those are,
+and look for corroboration. They have any site by default. Calibration works
+from the register's own record and has no web by default; briefing asks for
+none. `ALETHEIA_AGENT_WEB_HOSTS` overrides the defaults for every role:
+comma-separated hostnames (each covering its subdomains) hold all roles to
+those sites, `*` opens the web to all, and `none` closes it. Each backend
+applies it: as the hosted tools' `allowed_domains`, as the Managed Agents
+environment's `allowed_hosts`, and as `WebFetch(domain:…)` rules for Claude
+Code. A role without the web is told so.
 
 The Claude Code backend: it starts `claude` in
 headless mode with only Aletheia's MCP server attached, offers the agent only

@@ -31,6 +31,10 @@ class AgentDefinition:
     role: str
     instructions: str
     builtin_tools: tuple[str, ...]
+    # "open": the role's work reaches across the whole web (pages a signal
+    # links to, wherever they are), so it has any site unless the deployment
+    # says otherwise. "named": only the sites the deployment names.
+    web: str = "named"
 
 
 def load_definition(role: str) -> AgentDefinition:
@@ -38,10 +42,14 @@ def load_definition(role: str) -> AgentDefinition:
     _, header, body = text.split("---", 2)
     fields = dict(line.split(":", 1) for line in header.strip().splitlines())
     tools = fields.get("builtin_tools", "").strip().strip("[]")
+    web = fields.get("web", "named").strip()
+    if web not in ("open", "named"):
+        raise ValueError(f"{role}.md: web is open or named")
     return AgentDefinition(
         role=fields["role"].strip(),
         instructions=body.strip(),
         builtin_tools=tuple(t.strip() for t in tools.split(",") if t.strip()),
+        web=web,
     )
 
 
@@ -59,25 +67,42 @@ _HOST = re.compile(r"^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{
 class WebAccess:
     """Which sites an agent may reach with its web tools. An agent reads text
     that others wrote, and a page it fetches is a request it chose the address
-    of, so the web is closed unless the deployment names the sites
-    (ALETHEIA_AGENT_WEB_HOSTS, comma-separated hostnames, each covering its
-    subdomains). `*` opens it to any site, on purpose."""
+    of, so each site it can reach is a way out for what it has read.
+
+    By default each role has what its work needs: a role whose definition says
+    `web: open` (its work follows signals to pages anywhere) has any site, and
+    every other role has none. ALETHEIA_AGENT_WEB_HOSTS overrides that for all
+    roles: comma-separated hostnames (each covering its subdomains) hold every
+    role to those sites, `*` opens the web to every role, and `none` closes
+    it."""
 
     hosts: tuple[str, ...] = ()
     any_host: bool = False
+    # Unset: each role's own default, from its definition.
+    by_role: bool = False
 
     @classmethod
     def parse(cls, text: str | None) -> WebAccess:
         items = [h.strip().lower().rstrip("/") for h in (text or "").split(",") if h.strip()]
+        if not items:
+            return cls(by_role=True)
         if items == ["*"]:
             return cls(any_host=True)
+        if items == ["none"]:
+            return cls()
         for h in items:
-            if h == "*" or not _HOST.match(h) or _is_ip(h):
+            if h in ("*", "none") or not _HOST.match(h) or _is_ip(h):
                 raise ValueError(
                     f"{WEB_HOSTS_ENV}: {h!r} is not a hostname; list hostnames such as "
-                    "nvd.nist.gov, or * alone for any site"
+                    "nvd.nist.gov, or * alone for any site, or none for no site"
                 )
         return cls(hosts=tuple(dict.fromkeys(items)))
+
+    def for_role(self, definition: AgentDefinition) -> WebAccess:
+        """What one role may reach here."""
+        if not self.by_role:
+            return self
+        return WebAccess(any_host=True) if definition.web == "open" else WebAccess()
 
     @classmethod
     def from_env(cls, environ=os.environ) -> WebAccess:
@@ -92,10 +117,12 @@ class WebAccess:
 
     def tools(self, definition: AgentDefinition) -> tuple[str, ...]:
         """The web tools a role asks for that it may have here."""
-        return tuple(t for t in definition.builtin_tools if t in WEB_TOOLS) if self.open else ()
+        if not self.for_role(definition).open:
+            return ()
+        return tuple(t for t in definition.builtin_tools if t in WEB_TOOLS)
 
     def instructions(self, definition: AgentDefinition) -> str:
-        if definition.builtin_tools and not self.open:
+        if definition.builtin_tools and not self.for_role(definition).open:
             return f"{definition.instructions}\n\n{NO_WEB_NOTE}"
         return definition.instructions
 
@@ -145,13 +172,14 @@ class ClaudeCodeRunner:
 
     def command(self, job_id: str, definition: AgentDefinition, config_path: str) -> list[str]:
         allowed = [f"mcp__aletheia__{name}" for name in sorted(tools_for_role(definition.role))]
-        web = self.web.tools(definition)
+        access = self.web.for_role(definition)
+        web = access.tools(definition)
         # A fetch is allowed only to the sites named; anything else is denied,
         # since nobody is there to approve it.
         web_rules = []
         for tool in web:
-            if tool == "WebFetch" and not self.web.any_host:
-                web_rules += [f"WebFetch(domain:{h})" for h in self.web.hosts]
+            if tool == "WebFetch" and not access.any_host:
+                web_rules += [f"WebFetch(domain:{h})" for h in access.hosts]
             else:
                 web_rules.append(tool)
         argv = [
