@@ -909,3 +909,56 @@ def test_a_preview_of_observed_evidence_is_the_move_it_makes(company):
         source={"ref": "export"},
     )
     assert outage_eal(company) == int(row["after"]["eal"])
+
+
+def test_a_link_is_learned_over_the_time_its_risk_has_been_watched(company):
+    # Issue #50: a band's time and the events in it are counted over the same
+    # window. The condition was measured for years before the risk was
+    # registered; those years held no record of the risk's events, so they
+    # are not expected to have held any.
+    s = company.service
+    registered = s.store.read().risks[company.risks["outage"]].created_at
+    condition(company)
+    indicator(company)
+    link(company, {"stretched": 1.5, "critical": 2})
+    start = registered - timedelta(days=365)
+    company.store.clock.now = registered + timedelta(days=182)
+    for month in range(19):  # critical, read monthly, from a year before
+        read(company, 30, at=(start + timedelta(days=30 * month)).isoformat())
+    read(company, 30)
+    loss(company, registered - timedelta(days=100), "before")  # before it was watched
+    s.calibrate()
+    learned = s.get_condition(agent("pat"), "cond_staffing")["learning"]["risks"]
+    critical = learned["by_band"]["critical"]
+    assert critical["years"] == pytest.approx(1.5, abs=0.02)  # the condition's own time
+    assert critical["risk_years"] == pytest.approx(0.5, abs=0.02)  # the risk's
+    assert critical["events"] == 0
+    rate = s.get_risk(agent("pat"), company.risks["outage"])["estimate"]["frequency"]["mean"]
+    assert critical["expected"] == pytest.approx(rate * 2 * critical["risk_years"], rel=0.05)
+    assert s.verify()["consistent"]
+
+
+@pytest.mark.parametrize(
+    "bad, says",
+    [
+        ({"value": float("nan")}, "finite number"),
+        ({"value": float("inf")}, "finite number"),
+        ({"at": 5}, "date or a time"),
+        ({"at": ["2026-01-01"]}, "date or a time"),
+        ({"indicator": ["Ops vacancy rate"]}, "indicator is a name"),
+        ({"ref": {"q": 3}}, "ref is text"),
+    ],
+)
+def test_a_reading_that_is_not_one_is_refused_not_a_crash(company, bad, says):
+    # Issue #53: Python's JSON reads NaN and Infinity, and a NaN passes every
+    # threshold as the usual band.
+    condition(company)
+    indicator(company)
+    reading = {
+        "indicator": "Ops vacancy rate",
+        "value": 12,
+        "at": company.store.clock.now.isoformat(),
+    }
+    with pytest.raises(AletheiaError, match=says):
+        company.service.record_readings("hr", [reading | bad])
+    assert company.store.read().conditions["cond_staffing"].history == []

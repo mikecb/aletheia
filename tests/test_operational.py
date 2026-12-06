@@ -129,3 +129,12 @@ def test_findings_are_read_when_raised_and_when_their_status_changes(tmp_path, c
         "id,title,severity,status,tested,failed\nF,x,low,open,4,5\n",
         "failed needs tested",
     )
+
+
+@pytest.mark.parametrize("text", ["nan", "inf", "-Infinity", "twelve"])
+def test_an_amount_in_an_export_is_a_finite_number(tmp_path, text):
+    # Issue #53: float() reads "nan" and "inf", which no export means.
+    path = tmp_path / "losses.csv"
+    path.write_text(f"id,occurred_on,description,gross_loss\nL1,2026-01-02,outage,{text}\n")
+    with pytest.raises(AletheiaError, match="gross_loss is a number"):
+        connectors.read_losses(str(path))

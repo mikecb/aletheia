@@ -57,10 +57,17 @@ def spells(condition: Condition, until: datetime) -> list[tuple[datetime, dateti
     return out
 
 
-def _years_in_bands(condition: Condition, until: datetime) -> list[float]:
+def _years_in_bands(
+    condition: Condition, until: datetime, since: datetime | None = None
+) -> list[float]:
+    """Years spent in each band up to `until`, counting only from `since`
+    where given: a member's record covers only the time it has been watched."""
     years = [0.0] * len(condition.bands)
     for start, end, band in spells(condition, until):
-        years[band] += (end - start).total_seconds() / YEAR_SECONDS
+        if since is not None:
+            start = max(start, since)
+        if end > start:
+            years[band] += (end - start).total_seconds() / YEAR_SECONDS
     return years
 
 
@@ -83,10 +90,12 @@ def _corrections(observed: dict, expected: dict, bands: int) -> tuple[list, dict
     return shared, own
 
 
-def _risk_side(state, condition: Condition, years: list[float]) -> dict:
+def _risk_side(state, condition: Condition, now: datetime) -> dict:
     bands = len(condition.bands)
     observed, expected, gain = {}, {}, 0.0
     stated: dict[str, list[float]] = {}
+    member_years: list[list[float]] = []
+    condition_years = _years_in_bands(condition, now)
     for risk in sorted(state.active_risks(), key=lambda r: r.id):
         link = next((x for x in risk.spec.conditions if x.condition_id == condition.id), None)
         if link is None:
@@ -95,6 +104,12 @@ def _risk_side(state, condition: Condition, years: list[float]) -> dict:
         rate = f.shape / f.rate  # events a year in the usual band
         m = [1.0] + [link.multipliers.get(b, 1.0) for b in condition.bands[1:]]
         split = risk.priors.vulnerability is not None
+        # Events and time are both counted over the same window: from when the
+        # risk was registered, as its own estimate counts them. Time in a band
+        # before then, with no record of what happened in it, would be
+        # expected to hold events that nobody was there to count.
+        since = risk.created_at
+        years = _years_in_bands(condition, now, since)
         seen = [0] * bands
         for e in state.losses.values():
             if (
@@ -102,10 +117,12 @@ def _risk_side(state, condition: Condition, years: list[float]) -> dict:
                 and e.status == "confirmed"
                 and (e.kind == "loss" or split)
                 and condition.id in e.in_bands
+                and since <= e.occurred_at <= now
             ):
                 seen[condition.bands.index(e.in_bands[condition.id])] += 1
         due = [rate * m[b] * years[b] for b in range(bands)]
         observed[risk.id], expected[risk.id], stated[risk.id] = seen, due, m
+        member_years.append(years)
         # Scored against the same total spread evenly over the time: has the
         # link put the events in the bands they happened in?
         total_due, total_years = sum(due), sum(years)
@@ -124,7 +141,9 @@ def _risk_side(state, condition: Condition, years: list[float]) -> dict:
             "members": len(observed),
             "by_band": {
                 condition.bands[b]: {
-                    "years": round(years[b], 3),
+                    "years": round(condition_years[b], 3),
+                    # Each member's time in the band since it was registered, summed.
+                    "risk_years": round(sum(y[b] for y in member_years), 3),
                     "events": sum(o[b] for o in observed.values()),
                     "expected": round(sum(e[b] for e in expected.values()), 3),
                     "correction": round(shared[b], 3),
@@ -202,8 +221,7 @@ def learn(state, now: datetime) -> dict[str, LinkLearning]:
     """What every condition's links have learned from the record up to now."""
     out = {}
     for cid, condition in sorted(state.conditions.items()):
-        years = _years_in_bands(condition, now)
-        risks = _risk_side(state, condition, years)
+        risks = _risk_side(state, condition, now)
         controls = _control_side(state, condition)
         out[cid] = LinkLearning(
             at=now,

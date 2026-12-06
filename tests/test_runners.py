@@ -12,7 +12,7 @@ import anthropic
 import httpx2 as httpx
 import pytest
 
-from aletheia.agents import KICKOFF, load_definition, run_job
+from aletheia.agents import KICKOFF, NO_WEB_NOTE, WebAccess, load_definition, run_job
 from aletheia.agents.runners import (
     ClaudeApiRunner,
     ManagedAgentsRunner,
@@ -104,7 +104,8 @@ def test_the_api_runner_drives_a_job_to_completion(company):
             reply("end_turn", NS(type="text", text="Finished.")),
         ]
     )
-    out = run_job(s, ClaudeApiRunner(s, client=client), jid)
+    web = WebAccess(hosts=("nvd.nist.gov", "cisa.gov"))
+    out = run_job(s, ClaudeApiRunner(s, client=client, web=web), jid)
     assert out == {"job_id": jid, "status": "completed", "failure": None, "calls": 1}
 
     first = sent.requests[0]
@@ -117,10 +118,23 @@ def test_the_api_runner_drives_a_job_to_completion(company):
     assert first["messages"] == [{"role": "user", "content": KICKOFF}]
     names = [t["name"] for t in first["tools"]]
     assert set(names) == tools_for_role("update") | {"web_search", "web_fetch"}
+    # The hosted web tools reach only the sites the deployment names.
+    domains = ["nvd.nist.gov", "cisa.gov"]
     assert first["tools"][-2:] == [
-        {"type": "web_fetch_20260209", "name": "web_fetch", "max_uses": 10},
-        {"type": "web_search_20260209", "name": "web_search", "max_uses": 10},
+        {
+            "type": "web_fetch_20260209",
+            "name": "web_fetch",
+            "max_uses": 10,
+            "allowed_domains": domains,
+        },
+        {
+            "type": "web_search_20260209",
+            "name": "web_search",
+            "max_uses": 10,
+            "allowed_domains": domains,
+        },
     ]
+    assert NO_WEB_NOTE not in first["system"]
 
     # A paused turn is sent straight back; tool results all go in one message.
     assert [m["role"] for m in sent.requests[2]["messages"]] == [
@@ -143,6 +157,54 @@ def test_the_api_runner_drives_a_job_to_completion(company):
     risk = company.store.read().risks[company.risks["outage"]]
     assert risk.evidence[-1].job_id == jid
     assert s.verify()["consistent"]
+
+
+def test_the_web_an_agent_has_follows_its_role_unless_the_deployment_says(company, monkeypatch):
+    s, jid = company.service, job(company)
+    s.start_job(jid)
+
+    def web_tools(role):
+        client, sent = api_client([reply("end_turn")])
+        ClaudeApiRunner(s, client=client).run(jid, load_definition(role))
+        (request,) = sent.requests
+        return [t for t in request["tools"] if t["name"].startswith("web_")], request["system"]
+
+    monkeypatch.delenv("ALETHEIA_AGENT_WEB_HOSTS", raising=False)
+    tools, system = web_tools("update")  # follows signals to pages anywhere
+    assert len(tools) == 2 and not any("allowed_domains" in t for t in tools)
+    assert NO_WEB_NOTE not in system
+    tools, system = web_tools("calibration")  # works from the register
+    assert tools == [] and NO_WEB_NOTE in system  # told why it cannot read a page
+
+    monkeypatch.setenv("ALETHEIA_AGENT_WEB_HOSTS", "none")
+    tools, system = web_tools("update")
+    assert tools == [] and NO_WEB_NOTE in system
+
+    monkeypatch.setenv("ALETHEIA_AGENT_WEB_HOSTS", "*")
+    tools, _ = web_tools("calibration")
+    assert len(tools) == 2 and not any("allowed_domains" in t for t in tools)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "https://example.com",
+        "example.com:443",
+        "*.example.com",
+        "10.0.0.1",
+        "intranet",
+        "a.com,*",
+        "a.com,none",
+    ],
+)
+def test_web_hosts_are_plain_hostnames(text):
+    with pytest.raises(ValueError):
+        WebAccess.parse(text)
+    assert WebAccess.parse(" NVD.nist.gov/, cisa.gov,nvd.nist.gov ").hosts == (
+        "nvd.nist.gov",
+        "cisa.gov",
+    )
+    assert WebAccess.parse("").by_role and WebAccess.parse("none").open is False
 
 
 def test_the_api_runner_without_fallbacks_uses_the_plain_endpoint(company):
@@ -200,6 +262,7 @@ class FakePlatform:
 
     def __init__(self, events=()):
         self.created, self.updated, self.sessions, self.sent = [], [], [], []
+        self.environments = []
         self._events = list(events)
         outer = self
 
@@ -214,8 +277,9 @@ class FakePlatform:
 
         class Environments:
             def create(self, **config):
+                outer.environments.append(config)
                 outer.environment = config
-                return NS(id="env_1")
+                return NS(id=f"env_{len(outer.environments)}")
 
         class Events:
             def send(self, session_id, events):
@@ -238,33 +302,97 @@ class FakePlatform:
 def test_agents_are_created_once_and_updated_only_when_they_change(company, tmp_path):
     s, lock = company.service, str(tmp_path / "managed.json")
     platform = FakePlatform()
-    first = sync_managed_agents(s, platform, lock)
-    assert first["changed"] == ["environment", "discovery", "update", "calibration", "briefing"]
+    web = WebAccess(hosts=("nvd.nist.gov",))
+    first = sync_managed_agents(s, platform, lock, web=web)
+    assert first["changed"] == [
+        "environment:aletheia",
+        "discovery",
+        "update",
+        "calibration",
+        "briefing",
+    ]
+    # The sandbox's network is closed but for the sites named.
     assert platform.environment == {
         "name": "aletheia",
-        "config": {"type": "cloud", "networking": {"type": "unrestricted"}},
+        "config": {
+            "type": "cloud",
+            "networking": {
+                "type": "limited",
+                "allowed_hosts": ["nvd.nist.gov"],
+                "allow_package_managers": False,
+                "allow_mcp_servers": False,
+            },
+        },
     }
     update = next(c for c in platform.created if c["name"] == "aletheia-update")
-    assert update == agent_config(s, "update") and update["model"] == "claude-opus-5-5"
+    assert update == agent_config(s, "update", web=web) and update["model"] == "claude-opus-5-5"
     toolset, *custom = update["tools"]
     assert toolset["default_config"] == {"enabled": False, "permission_policy": {"type": "auto"}}
     assert toolset["configs"] == [
-        {"name": "web_fetch", "enabled": True},
-        {"name": "web_search", "enabled": True},
+        {"name": "web_fetch", "enabled": True, "allowed_domains": ["nvd.nist.gov"]},
+        {"name": "web_search", "enabled": True, "allowed_domains": ["nvd.nist.gov"]},
     ]
     assert {t["name"] for t in custom} == tools_for_role("update")
     assert all(t["type"] == "custom" and t["input_schema"]["type"] == "object" for t in custom)
     briefing = next(c for c in platform.created if c["name"] == "aletheia-briefing")
     assert briefing["tools"][0]["configs"] == []  # no web tools for the briefing agent
 
-    assert sync_managed_agents(s, platform, lock)["changed"] == []
+    assert sync_managed_agents(s, platform, lock, web=web)["changed"] == []
     assert len(platform.created) == 4 and platform.updated == []
-    again = sync_managed_agents(s, platform, lock, model="claude-sonnet-5-5")
+    again = sync_managed_agents(s, platform, lock, model="claude-sonnet-5-5", web=web)
     assert again["changed"] == ["discovery", "update", "calibration", "briefing"]
     assert len(platform.created) == 4 and len(platform.updated) == 4
     assert platform.updated[0][1]["model"] == "claude-sonnet-5-5"
     saved = json.loads((tmp_path / "managed.json").read_text())
-    assert saved["environment_id"] == "env_1" and saved["agents"]["update"]["version"] == 2
+    assert saved["agents"]["update"]["version"] == 2
+    assert {a["environment_id"] for a in saved["agents"].values()} == {"env_1"}
+
+    # Closing the web moves every role to an environment with no sites, and
+    # takes the web tools away from the agents.
+    closed = sync_managed_agents(s, platform, lock, model="claude-sonnet-5-5", web=WebAccess())
+    assert closed["changed"] == ["environment:aletheia", "discovery", "update", "calibration"]
+    assert platform.environment["config"]["networking"] == {
+        "type": "limited",
+        "allowed_hosts": [],
+        "allow_package_managers": False,
+        "allow_mcp_servers": False,
+    }
+    assert platform.updated[-1][1]["tools"][0]["configs"] == []
+
+
+def test_by_default_a_role_whose_work_crosses_the_web_has_it_and_others_do_not(company, tmp_path):
+    s, lock = company.service, str(tmp_path / "managed.json")
+    platform = FakePlatform()
+    by_role = WebAccess.parse(None)
+    assert by_role.by_role
+    sync_managed_agents(s, platform, lock, web=by_role)
+    # Discovery and update follow signals to pages anywhere; calibration works
+    # from the register, and briefing has no web tools at all.
+    configs = {c["name"]: c["tools"][0]["configs"] for c in platform.created}
+    for role in ("discovery", "update"):
+        assert configs[f"aletheia-{role}"] == [
+            {"name": "web_fetch", "enabled": True},
+            {"name": "web_search", "enabled": True},
+        ]
+    assert configs["aletheia-calibration"] == configs["aletheia-briefing"] == []
+    systems = {c["name"]: c["system"] for c in platform.created}
+    assert NO_WEB_NOTE in systems["aletheia-calibration"]
+    assert NO_WEB_NOTE not in systems["aletheia-update"]
+    # Each runs where its network is what it may reach.
+    assert [e["name"] for e in platform.environments] == ["aletheia-open-web", "aletheia"]
+    assert platform.environments[0]["config"]["networking"] == {"type": "unrestricted"}
+    assert platform.environments[1]["config"]["networking"]["allowed_hosts"] == []
+    held = json.loads((tmp_path / "managed.json").read_text())["agents"]
+    assert held["update"]["environment_id"] == held["discovery"]["environment_id"] == "env_1"
+    assert held["calibration"]["environment_id"] == held["briefing"]["environment_id"] == "env_2"
+
+    # Naming sites holds every role to them, the open ones included.
+    named = WebAccess.parse("nvd.nist.gov")
+    sync_managed_agents(s, platform, lock, web=named)
+    update = agent_config(s, "update", web=named)
+    assert update["tools"][0]["configs"][0]["allowed_domains"] == ["nvd.nist.gov"]
+    assert WebAccess.parse("none").for_role(load_definition("update")).open is False
+    assert WebAccess.parse("*").for_role(load_definition("calibration")).any_host
 
 
 def custom(name, id_, **input_):

@@ -1,6 +1,7 @@
 ---
 role: update
 builtin_tools: [WebFetch, WebSearch]
+web: open
 ---
 You keep the estimates in a company's risk register current. The register
 holds each risk as a belief about how often it happens and how much it costs,

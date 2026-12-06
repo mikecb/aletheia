@@ -1,6 +1,6 @@
 """Bayesian estimation: fitting priors from calibrated ranges and updating them
 with observed evidence. Every update is closed-form, so an estimate is a pure
-function of its prior and its ordered evidence (DESIGN 5.2, STACK 6)."""
+function of its prior and its evidence (DESIGN 5.2, STACK 6)."""
 
 from __future__ import annotations
 
@@ -159,12 +159,16 @@ def check_observations(beliefs: Beliefs, factor: str, obs: dict, whole: bool = T
         raise _bad(f"unknown factor {factor!r}")
 
 
+def _finite(x: object) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+
 def _nonneg(x: object) -> bool:
-    return isinstance(x, (int, float)) and not isinstance(x, bool) and x >= 0
+    return _finite(x) and x >= 0
 
 
 def _pos(x: object) -> bool:
-    return isinstance(x, (int, float)) and not isinstance(x, bool) and x > 0
+    return _finite(x) and x > 0
 
 
 def update(
@@ -203,54 +207,96 @@ def update_ratio(
     Bayes' rule gives the exact mean and variance of the posterior. The belief
     is then fitted back to the factor's own distribution with that mean and
     variance, so that later evidence can still update it in closed form."""
+    return judge(beliefs, factor, [(ratio, threshold, weight)])
+
+
+def _check_ratio(beliefs: Beliefs, factor: str, ratio, threshold, weight) -> None:
     if not (isinstance(ratio, (int, float)) and ratio > 0 and math.isfinite(ratio)):
         raise _bad("likelihood_ratio must be a positive number")
     if not (isinstance(threshold, (int, float)) and math.isfinite(threshold)):
         raise _bad("a likelihood ratio needs a threshold for the factor")
     if not 0 < weight <= 1:
         raise _bad("weight must be above 0 and at most 1")
-    extra = float(ratio) ** weight - 1  # added likelihood at or above the threshold
-
-    # For each family: the prior's first two moments (m1, m2), and the share
-    # of the prior's mass, mean, and second moment at or above the threshold.
     if factor == "frequency":
         if threshold <= 0:
             raise _bad("a frequency threshold is in events per year, above zero")
-        k, r = beliefs.frequency.shape, beliefs.frequency.rate
-        m1, m2 = k / r, k * (k + 1) / r**2
-        s0, s1, s2 = (float(stats.gamma.sf(threshold, k + n, scale=1 / r)) for n in (0, 1, 2))
     elif factor == "vulnerability":
-        v = beliefs.vulnerability
-        if v is None:
+        if beliefs.vulnerability is None:
             raise _bad("this risk has no vulnerability factor")
         if not 0 < threshold < 1:
             raise _bad("a vulnerability threshold is a probability between 0 and 1")
-        m1 = v.a / (v.a + v.b)
-        m2 = m1 * (v.a + 1) / (v.a + v.b + 1)
-        s0, s1, s2 = (float(stats.beta.sf(threshold, v.a + n, v.b)) for n in (0, 1, 2))
     elif factor == "magnitude":
-        m = beliefs.magnitude
-        if m is None:
+        if beliefs.magnitude is None:
             raise _bad("an intangible risk has no magnitude factor")
         if threshold <= 0:
             raise _bad("a magnitude threshold is a typical loss per event, above zero")
-        # The belief is about the centre of log loss; the threshold is a loss.
-        c, tau = math.log(threshold), math.sqrt(m.tau2)
-        alpha = (c - m.mu) / tau
-        density, s0 = float(stats.norm.pdf(alpha)), float(stats.norm.sf(alpha))
-        m1, m2 = m.mu, m.mu**2 + m.tau2
-        # Partial moments of a normal above c, as shares of the full moments.
-        p1 = m.mu * s0 + tau * density
-        p2 = m2 * s0 + tau * (m.mu + c) * density
     else:
         raise _bad(f"unknown factor {factor!r}")
 
-    if factor != "magnitude":
-        p1, p2 = m1 * s1, m2 * s2
-    z = 1 + extra * s0
-    mean = (m1 + extra * p1) / z
-    var = (m2 + extra * p2) / z - mean**2
-    if var <= 0:
+
+def _above(beliefs: Beliefs, factor: str, threshold: float | None) -> tuple[float, float, float]:
+    """The belief's probability, first and second moment at or above
+    `threshold` (the whole of them for None)."""
+    if factor == "frequency":
+        k, r = beliefs.frequency.shape, beliefs.frequency.rate
+        m = (1.0, k / r, k * (k + 1) / r**2)
+        if threshold is None:
+            return m
+        return tuple(m[n] * float(stats.gamma.sf(threshold, k + n, scale=1 / r)) for n in range(3))
+    if factor == "vulnerability":
+        v = beliefs.vulnerability
+        m1 = v.a / (v.a + v.b)
+        m = (1.0, m1, m1 * (v.a + 1) / (v.a + v.b + 1))
+        if threshold is None:
+            return m
+        return tuple(m[n] * float(stats.beta.sf(threshold, v.a + n, v.b)) for n in range(3))
+    # The belief is about the centre of log loss; the threshold is a loss.
+    mu, tau2 = beliefs.magnitude.mu, beliefs.magnitude.tau2
+    if threshold is None:
+        return 1.0, mu, mu**2 + tau2
+    c, tau = math.log(threshold), math.sqrt(tau2)
+    alpha = (c - mu) / tau
+    density, s0 = float(stats.norm.pdf(alpha)), float(stats.norm.sf(alpha))
+    # Partial moments of a normal above c.
+    return s0, mu * s0 + tau * density, (mu**2 + tau2) * s0 + tau * (mu + c) * density
+
+
+def judge(beliefs: Beliefs, factor: str, judgements: list[tuple[float, float, float]]) -> Beliefs:
+    """The posterior after every judgement on one factor, each (ratio,
+    threshold, weight), taken together and fitted back once.
+
+    Together, the judgements multiply the belief by a step function: by the
+    product of the ratios of every threshold at or below a value. Its exact
+    mean and variance are sums over the steps. Fitting back after each
+    judgement instead would lose a little each time, so that judgements which
+    cancel (three times as likely, then a third as likely) would leave the
+    belief narrower than they found it, and many of them would make it
+    certain of nothing it had learned."""
+    if not judgements:
+        return beliefs
+    for ratio, threshold, weight in judgements:
+        _check_ratio(beliefs, factor, ratio, threshold, weight)
+    steps: dict[float, float] = {}
+    for ratio, threshold, weight in judgements:
+        steps[float(threshold)] = steps.get(float(threshold), 1.0) * float(ratio) ** weight
+    # The weight is 1 + sum of (level after a threshold - level before) above it.
+    z, p1, p2 = _above(beliefs, factor, None)
+    level = 1.0
+    for threshold in sorted(steps):
+        after = level * steps[threshold]
+        if after != level:
+            s0, s1, s2 = _above(beliefs, factor, threshold)
+            z, p1, p2 = (
+                z + (after - level) * s0,
+                p1 + (after - level) * s1,
+                p2 + (after - level) * s2,
+            )
+        level = after
+    if not z > 0:
+        return beliefs
+    mean = p1 / z
+    var = p2 / z - mean**2
+    if not var > 0:
         return beliefs
     if factor == "frequency":
         new = GammaBelief(shape=mean * mean / var, rate=mean / var)
@@ -267,7 +313,7 @@ def update_ratio(
 
 def driver_belief(driver: Driver) -> BetaBelief | None:
     """A driver's current belief about its probability: its prior updated by
-    each piece of evidence in order. None for a driver with a fixed number.
+    every piece of evidence, judgements taken together as in `replay`. None for a driver with a fixed number.
 
     Evidence on a driver is either {years, occurred} (in how many of those
     years the condition was present) or a likelihood ratio at a threshold
@@ -276,11 +322,10 @@ def driver_belief(driver: Driver) -> BetaBelief | None:
     if driver.prior is None:
         return None
     holder = Beliefs(frequency=GammaBelief(shape=1, rate=1), vulnerability=driver.prior)
+    judgements = []
     for ev in driver.evidence:
         if ev.likelihood_ratio is not None:
-            holder = update_ratio(
-                holder, "vulnerability", ev.likelihood_ratio, ev.threshold, ev.weight
-            )
+            judgements.append((ev.likelihood_ratio, ev.threshold, ev.weight))
         else:
             holder = update(
                 holder,
@@ -289,7 +334,7 @@ def driver_belief(driver: Driver) -> BetaBelief | None:
                 ev.weight,
                 whole=ev.kind == "observed",
             )
-    return holder.vulnerability
+    return judge(holder, "vulnerability", judgements).vulnerability
 
 
 def check_driver_observations(obs: dict) -> None:
@@ -351,10 +396,18 @@ def check_control_tests(obs: dict) -> None:
 
 
 def replay(priors: Beliefs, evidence: list[Evidence]) -> Beliefs:
-    """Current beliefs: the priors updated by each piece of evidence in order."""
+    """Current beliefs: the priors updated by every piece of evidence. Counts
+    are applied in closed form, and then each factor's judgements together
+    (see `judge`), so the order evidence arrived in does not matter."""
     beliefs = priors
+    judged: dict[str, list[tuple[float, float, float]]] = {}
     for ev in evidence:
-        beliefs = apply_evidence(beliefs, ev)
+        if ev.likelihood_ratio is not None:
+            judged.setdefault(ev.factor, []).append((ev.likelihood_ratio, ev.threshold, ev.weight))
+        else:
+            beliefs = apply_evidence(beliefs, ev)
+    for factor, judgements in judged.items():
+        beliefs = judge(beliefs, factor, judgements)
     return beliefs
 
 

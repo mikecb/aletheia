@@ -12,7 +12,14 @@ from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.server.auth.settings import AuthSettings
 from starlette.testclient import TestClient
 
-from aletheia.auth import AuthError, McpTokenVerifier, OidcSettings, transport_security
+from aletheia import auth, http
+from aletheia.auth import (
+    AuthError,
+    McpTokenVerifier,
+    OidcSettings,
+    OidcVerifier,
+    transport_security,
+)
 from aletheia.tools import build_server
 from tests.idp import ISSUER, Idp, settings, verifier
 
@@ -97,12 +104,15 @@ def test_who_a_token_is_for(idp):
 
 
 def test_key_rotation_is_picked_up_and_a_wrong_issuer_document_is_refused(idp):
+    now = [1000.0]
     v = verifier(idp)
+    v._clock = lambda: now[0]
     v.verify(idp.token())
     new = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     rotated = Idp()
     rotated.key, rotated.kid = new, "key-2"
     v._fetch = rotated.fetch  # the provider now publishes a new key
+    now[0] += auth.KEY_REFRESH_INTERVAL
     assert v.verify(rotated.token())["email"] == "pat"
 
     class Imposter(Idp):
@@ -111,6 +121,79 @@ def test_key_rotation_is_picked_up_and_a_wrong_issuer_document_is_refused(idp):
 
     with pytest.raises(AuthError, match="different issuer"):
         verifier(Imposter()).verify(idp.token())
+
+
+def test_made_up_key_ids_do_not_each_cost_a_request_to_the_provider(idp):
+    now = [1000.0]
+    v = verifier(idp)
+    v._clock = lambda: now[0]
+    v.verify(idp.token())
+    stranger = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    keys_read = idp.fetched.count(f"{ISSUER}/keys")
+    for i in range(50):
+        assert "does not publish" in refused(v, idp.token(key=stranger, kid=f"made-up-{i}"))
+    assert idp.fetched.count(f"{ISSUER}/keys") == keys_read  # read lately: not read again
+    now[0] += auth.KEY_REFRESH_INTERVAL
+    for i in range(50):
+        refused(v, idp.token(key=stranger, kid=f"later-{i}"))
+    assert idp.fetched.count(f"{ISSUER}/keys") == keys_read + 1  # once per interval at most
+    assert v.verify(idp.token())["email"] == "pat"  # the real key still works
+
+
+def test_callers_waiting_on_the_keys_share_one_read(idp):
+    import threading
+
+    started, release = threading.Event(), threading.Event()
+
+    reads = []
+
+    def slow(url):
+        if url.endswith("/keys"):
+            reads.append(url)
+            started.set()
+            release.wait(5)
+        return idp.fetch(url)
+
+    v = OidcVerifier(settings(), fetch=slow)
+    v.config()
+    results = []
+    threads = [
+        threading.Thread(target=lambda: results.append(v.verify(idp.token()))) for _ in range(8)
+    ]
+    for t in threads:
+        t.start()
+    started.wait(5)
+    release.set()
+    for t in threads:
+        t.join(5)
+    assert len(results) == 8 and len(reads) == 1
+
+
+def test_an_unreachable_or_oversized_provider_is_a_refusal_not_a_crash(idp):
+    def down(url):
+        raise OSError("connection refused")
+
+    with pytest.raises(AuthError, match="could not be reached"):
+        OidcVerifier(settings(), fetch=down).verify(idp.token())
+
+    class Huge:
+        headers = {"Content-Length": str(10 * auth.MAX_DOCUMENT)}
+
+        def read(self, n=-1):
+            return b"{}"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    with pytest.raises(http.TooLarge):
+        http.request(
+            "https://id.example.test/keys",
+            max_bytes=auth.MAX_DOCUMENT,
+            opener=lambda r, timeout: Huge(),
+        )
 
 
 def test_settings_come_from_the_environment():
