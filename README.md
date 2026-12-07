@@ -226,6 +226,7 @@ uv run aletheia ingest losses losses.csv                     # the internal loss
 uv run aletheia ingest kris kris.csv                         # key risk indicators at amber or red
 uv run aletheia ingest findings findings.csv                 # audit and control-test findings
 uv run aletheia ingest file incidents.jsonl --source tickets  # one JSON object per line: id, title, body...
+uv run aletheia ingest feed --url URL --feed NAME --source SRC  # a publisher's feed, by cursor (below)
 
 uv run aletheia plan-jobs                    # queue update and discovery jobs
 uv run aletheia run-jobs --limit 2           # run them with Claude Code, under your Claude login
@@ -251,6 +252,35 @@ signed in to. That is for testing only: it spends that account's usage and is
 one person's identity, not a production one. An agent's small, sourced
 judgements are applied directly; anything material appears in the owner's
 `list_my_actions` to accept, amend, or reject.
+
+### Reading Nomos
+
+Nomos publishes its findings and control results as feeds. Aletheia reads
+them as a service client of the identity provider: register a client for it
+(in Pocket ID, an OIDC client with a secret), give its id and secret to
+Aletheia as `ALETHEIA_NOMOS_CLIENT_ID` and `ALETHEIA_NOMOS_CLIENT_SECRET`
+beside `ALETHEIA_OIDC_ISSUER`, and list the client in Nomos's
+`NOMOS_FEED_READERS` as `<client id>=findings,control-results`. Each run
+reads the snapshot the first time and the changes after the last cursor
+after that:
+
+```sh
+uv run aletheia ingest feed --url https://nomos.example.internal --source nomos \
+    --feed findings --kind findings --client-env ALETHEIA_NOMOS --scope <scope id>
+uv run aletheia ingest feed --url https://nomos.example.internal --source nomos \
+    --feed control-results --kind control-results --client-env ALETHEIA_NOMOS
+```
+
+A finding becomes a signal when it is raised and again at each change of
+state, like a findings export. A control result becomes tests of the
+controls that name it: give a control `outside_ref: "nomos:CC-ENC-01.2"`
+(that sub-control on every system) or `"nomos:sys_01JE6Z3K8Q/CC-ENC-01.2"`
+(on one system) with `record_control`, and each week after it ends counts
+one test per system, failed if it deviated at any point that week. Results
+no control names are counted in the output as `unmatched` and otherwise
+left alone. Without the client variables, `--token-env` (by default
+`ALETHEIA_FEED_TOKEN`) holds a static bearer token instead. Neither command
+is scheduled yet; run them from cron or by hand.
 
 ### The longer horizon
 

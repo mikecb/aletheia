@@ -18,6 +18,9 @@ x-aletheia: &aletheia
     ALETHEIA_OIDC_PRINCIPAL_CLAIM: ${ALETHEIA_OIDC_PRINCIPAL_CLAIM:-email}  # must match scope owners
     # Notifications are posted here (a Slack incoming-webhook URL works); held until set.
     ALETHEIA_WEBHOOK_URL: ${ALETHEIA_WEBHOOK_URL:-}
+    # Aletheia's own service client, for reading Nomos's feeds (--client-env ALETHEIA_NOMOS).
+    ALETHEIA_NOMOS_CLIENT_ID: ${ALETHEIA_NOMOS_CLIENT_ID:-}
+    ALETHEIA_NOMOS_CLIENT_SECRET: ${ALETHEIA_NOMOS_CLIENT_SECRET:-}
 
 services:
   db:

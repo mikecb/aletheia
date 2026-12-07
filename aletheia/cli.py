@@ -75,6 +75,62 @@ def _eval(args) -> dict:
     return evals.summarize(results) | {"results": str(out / "results.json")}
 
 
+# What a feed's records are, and so what reading them records.
+FEED_KINDS = ("readings", "findings", "control-results")
+
+
+def _feed_token(args) -> str | None:
+    """The reader's bearer token: one asked of the identity provider for a
+    service client, where `--client-env` names one that is set, and
+    otherwise the static token in `--token-env`, if any."""
+    if args.client_env:
+        client_id = os.environ.get(f"{args.client_env}_CLIENT_ID")
+        secret = os.environ.get(f"{args.client_env}_CLIENT_SECRET")
+        if client_id and secret:
+            from .auth import AuthError, client_token
+
+            issuer = os.environ.get("ALETHEIA_OIDC_ISSUER")
+            if not issuer:
+                raise AletheiaError(
+                    "invalid_input", "ALETHEIA_OIDC_ISSUER is not set; a service client needs it"
+                )
+            try:
+                return client_token(issuer, client_id, secret)
+            except AuthError as e:
+                raise AletheiaError("invalid_input", str(e)) from None
+    return os.environ.get(args.token_env) or None
+
+
+def _read_feed(args, service: Service, scope: str) -> dict:
+    """One read of a publisher's feed: its snapshot the first time, and after
+    that the changes after the last cursor read. What is read is recorded
+    with the cursor, in one transaction."""
+    from . import connectors
+
+    # Readings keep their cursor by source, as they always have; the other
+    # kinds by source and feed, since one publisher serves several feeds.
+    feed = None if args.kind == "readings" else args.feed
+    after = service.feed_cursor(args.source, feed)
+    lines = connectors.fetch_feed(args.url, args.feed, after, _feed_token(args))
+    if args.kind == "findings":
+        rows, cursor = connectors.nomos_findings(lines, args.feed)
+    elif args.kind == "control-results":
+        rows, cursor = connectors.nomos_control_results(lines, args.feed)
+    else:
+        rows, cursor = connectors.parse_readings(lines, args.feed)
+    if after is None and cursor is None:
+        raise AletheiaError(
+            "invalid_input", f"the {args.feed} snapshot names no cursor to follow changes from"
+        )
+    read = {"read": "snapshot" if after is None else "changes"}
+    if args.kind == "findings":
+        signals = connectors.parse_findings(rows, service.store.clock(), args.severity)
+        return service.ingest(args.source, scope, signals, cursor or after, args.feed) | read
+    if args.kind == "control-results":
+        return service.record_control_results(args.source, args.feed, rows, cursor or after) | read
+    return service.record_readings(args.source, rows, cursor or after) | read
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="aletheia")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -219,15 +275,39 @@ def main(argv: list[str] | None = None) -> None:
     k.add_argument("path")
     k.add_argument("--source", required=True, help="the publisher")
     k = kinds.add_parser(
-        "feed", help="indicator readings from a publisher's feed, after the last cursor read"
+        "feed",
+        help="a publisher's feed, after the last cursor read: readings, or Nomos's "
+        "findings or control results",
     )
     k.add_argument("--url", required=True, help="the publisher's base URL")
     k.add_argument("--feed", required=True, help="the feed's name, as the publisher gives it")
     k.add_argument("--source", required=True, help="the publisher; its cursor is kept by this")
     k.add_argument(
+        "--kind",
+        choices=list(FEED_KINDS),
+        default="readings",
+        help="what the feed's records are: indicator readings (the default), findings "
+        "(signals), or control results (tests of the controls that name them)",
+    )
+    k.add_argument(
+        "--scope", help="for findings: scope the signals belong to (default: the company)"
+    )
+    k.add_argument(
+        "--severity",
+        choices=["low", "medium", "high", "critical"],
+        help="for findings: only those of this severity or above",
+    )
+    k.add_argument(
         "--token-env",
         default="ALETHEIA_FEED_TOKEN",
         help="environment variable holding the reader's bearer token, if one is needed",
+    )
+    k.add_argument(
+        "--client-env",
+        metavar="PREFIX",
+        help="sign in as a service client of the identity provider instead, with "
+        "PREFIX_CLIENT_ID and PREFIX_CLIENT_SECRET (e.g. ALETHEIA_NOMOS); when they are "
+        "not set, the token in --token-env is used",
     )
     k = kinds.add_parser("findings", help="audit and control-test findings, as CSV")
     k.add_argument("path")
@@ -467,20 +547,7 @@ def _run(args, service: Service, store: PostgresStore):
             if args.connector == "readings":
                 return service.record_readings(args.source, connectors.read_readings(args.path))
             if args.connector == "feed":
-                import os
-
-                after = service.feed_cursor(args.source)
-                lines = connectors.fetch_feed(
-                    args.url, args.feed, after, os.environ.get(args.token_env)
-                )
-                readings, cursor = connectors.parse_readings(lines, args.feed)
-                if after is None and cursor is None:
-                    raise AletheiaError(
-                        "invalid_input",
-                        f"the {args.feed} snapshot names no cursor to follow changes from",
-                    )
-                out = service.record_readings(args.source, readings, cursor or after)
-                return out | {"read": "snapshot" if after is None else "changes"}
+                return _read_feed(args, service, scope)
             if args.connector == "findings":
                 rows = connectors.read_findings(args.path)
                 signals = connectors.parse_findings(rows, now, args.severity)

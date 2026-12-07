@@ -12,6 +12,7 @@ from typing import Any
 
 from pydantic import Field
 
+from . import control_results
 from .model import (
     BandSpell,
     Beliefs,
@@ -31,6 +32,7 @@ from .model import (
     LossEvent,
     Model,
     Notification,
+    OutsideResult,
     Proposal,
     Risk,
     RiskSpec,
@@ -60,8 +62,14 @@ class RegisterState(Model):
     # Pairs of risks someone with authority has said are not the same, each
     # as "a|b" with a < b, so that they are no longer offered as duplicates.
     distinct_risks: list[str] = []
-    # The last cursor read from each publisher's feed, by source.
+    # The last cursor read from each publisher's feed: by source for a feed
+    # of readings, and by "<source>/<feed>" for the others.
     feed_cursors: dict[str, str] = {}
+    # Outside control results still to be counted as tests, by publisher,
+    # system and control (control_results.py), and for each publisher the
+    # start of the first week not yet counted.
+    outside_results: dict[str, OutsideResult] = {}
+    results_counted_to: dict[str, datetime] = {}
     scopes: dict[str, Scope] = {}
     drivers: dict[str, Driver] = {}
     conditions: dict[str, Condition] = {}
@@ -246,6 +254,16 @@ def apply(state: RegisterState, entry: Entry) -> None:
                     state.conditions[cid].learned = LinkLearning(**raw)
         case "feed_read":
             state.feed_cursors[p["source"]] = p["cursor"]
+        case "control_results_read":
+            source = p["source"]
+            if source not in state.results_counted_to:
+                state.results_counted_to[source] = control_results.week_start(entry.recorded_at)
+            for line in p["results"]:
+                control_results.take(state.outside_results, source, line, entry.recorded_at)
+        case "control_results_counted":
+            through = datetime.fromisoformat(p["through"])
+            state.results_counted_to[p["source"]] = through
+            control_results.trim(state.outside_results, p["source"], through)
         case "risks_marked_distinct":
             pair = "|".join(sorted(p["risk_ids"]))
             if pair not in state.distinct_risks:
