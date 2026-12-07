@@ -511,12 +511,23 @@ Agents link to these pages rather than reproducing them.
 
 As built (`aletheia web`): people sign in through the identity provider with
 the authorization-code flow. The session is a signed cookie that lasts eight
-hours. A commit needs a sign-in no more than 15 minutes old; an older session
-is sent back to the provider and asked to sign in again. Each approval shows
+hours. A commit needs a sign-in no more than 15 minutes old; with an older
+one, the approvals page offers a link to sign in again. Each approval shows
 the effects recomputed at that moment, or says why it can no longer be
 committed. Reported losses are confirmed here too. Pages show text written by
 others as text, never as markup, and carry a restrictive content security
 policy.
+
+**Signing in again from a link** (2026-12-07). When the session's sign-in is
+more than 15 minutes old, each approval and reported loss shows "Sign in
+again to ..." in place of its buttons: a plain link to
+`/login?fresh=1&next=/approvals`. A stale submission sent anyway is refused
+with a page of ours (403, nothing changed) carrying the same link, not
+redirected. Why: the content security policy's `form-action 'self'` applies
+to every redirect of a form's submission, so the old answer, a 303 to
+`/login` and on to the provider, was stopped by the browser at the
+provider's door, and Commit did nothing at all. A link is a navigation, not
+a submission. The policy is unchanged.
 
 A scope's page draws three pictures beside its tables: how much of each limit
 is used; the chance of losing more than each amount in a year, with the

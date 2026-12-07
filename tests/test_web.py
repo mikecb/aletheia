@@ -73,6 +73,10 @@ def draft_budget(company, key="b"):
     )["draft_id"]
 
 
+# The link shown in place of the buttons when the sign-in is not fresh.
+AGAIN = 'href="/login?fresh=1&amp;next=/approvals"'
+
+
 # --- sign-in ----------------------------------------------------------------
 
 
@@ -252,17 +256,26 @@ def test_a_commit_needs_our_form_and_a_sign_in_from_just_now(browser, company):
     assert missing.status_code == 403
     assert s.get_scope(agent("ceo"), company.root)["budget"] is None
 
+    page = browser.client.get("/approvals").text
+    assert "Commit</button>" in page and "Sign in again" not in page
+
     token = browser.csrf()
     browser.now += web.FRESH_SECONDS + 1  # the sign-in is no longer fresh
+    # The page offers a link to sign in again, not the buttons: a form's submission
+    # redirected to the provider is stopped by form-action (STACK 9).
+    page = browser.client.get("/approvals").text
+    assert AGAIN in page and "Sign in again to commit" in page
+    assert "Commit</button>" not in page and "Decline</button>" not in page
+    # Sent anyway, from a page shown earlier, it is refused here, on this site.
     stale = browser.client.post(f"/approvals/{draft}", data={"csrf": token, "decision": "commit"})
-    assert (
-        stale.status_code == 303 and stale.headers["location"] == "/login?fresh=1&next=/approvals"
-    )
+    assert stale.status_code == 403 and "location" not in stale.headers
+    assert "Nothing was changed" in stale.text and AGAIN in stale.text
     assert s.get_scope(agent("ceo"), company.root)["budget"] is None
     # Signing in again asks the provider to make the person prove themselves now.
-    _, asked, back = browser.sign_in("ceo", stale.headers["location"])
+    _, asked, back = browser.sign_in("ceo", "/login?fresh=1&next=/approvals")
     assert asked["prompt"] == ["login"] and asked["max_age"] == ["0"]
     assert back.headers["location"] == "/approvals"
+    assert "Commit</button>" in browser.client.get("/approvals").text
     ok = browser.client.post(
         f"/approvals/{draft}", data={"csrf": browser.csrf(), "decision": "commit"}
     )
@@ -275,8 +288,9 @@ def test_a_provider_that_says_the_sign_in_is_old_is_believed(browser, company):
     r = browser.client.post(
         f"/approvals/{draft}", data={"csrf": browser.csrf(), "decision": "commit"}
     )
-    assert r.status_code == 303 and r.headers["location"].startswith("/login?fresh=1")
+    assert r.status_code == 403 and "location" not in r.headers
     assert company.service.get_scope(agent("ceo"), company.root)["budget"] is None
+    assert "Sign in again to commit" in browser.client.get("/approvals").text
 
 
 def test_only_the_approver_can_commit_and_declining_changes_nothing(browser, company):
@@ -344,6 +358,17 @@ def test_a_reported_loss_is_confirmed_in_person(browser, company):
     browser.sign_in("pat")
     page = browser.client.get("/approvals").text
     assert "Six hour outage" in page and "250,000" in page and "Regional outage" in page
+    assert "Confirm it happened</button>" in page
+    # Confirming needs a fresh sign-in too.
+    browser.now += web.FRESH_SECONDS + 1
+    page = browser.client.get("/approvals").text
+    assert "Confirm it happened</button>" not in page and "Sign in again to confirm" in page
+    stale = browser.client.post(
+        f"/losses/{out['event_id']}", data={"csrf": browser.csrf(), "decision": "confirm"}
+    )
+    assert stale.status_code == 403 and "location" not in stale.headers and AGAIN in stale.text
+    assert s.get_risk(agent("pat"), rid)["evidence_count"] == before
+    browser.sign_in("pat", "/login?fresh=1&next=/approvals")
     done = browser.client.post(
         f"/losses/{out['event_id']}", data={"csrf": browser.csrf(), "decision": "confirm"}
     )
