@@ -562,7 +562,12 @@ def build_server(
         odds it works in a year are multiplied by the condition's shared
         figure, or by `odds[band]` where its owner knows better),
         in_place_since?
-        (a past date, if it has been in place a while), description?}. With
+        (a past date, if it has been in place a while), outside_ref? (how an
+        outside system that checks the control names it, as
+        "<source>:<its control>" for every system or
+        "<source>:<system>/<its control>" for one, such as
+        "nomos:CC-ENC-01.2": that system's weekly results are then recorded
+        as tests of it), description?}. With
         `control_id` it changes that control. A new, changed or removed control goes to the
         risk's owner.
 

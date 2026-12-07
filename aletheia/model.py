@@ -255,8 +255,39 @@ class Control(Model):
     also_affects: list[SideEffect] = []
     # Conditions inside the company that make it work less reliably.
     conditions: list[ControlCondition] = []
+    # The control as an outside system that checks it knows it, as
+    # "<source>:<its control>" or "<source>:<system>/<its control>" (for
+    # Nomos, a sub-control on every system or on one). That system's results
+    # for it are recorded as tests of this control (control_results.py).
+    outside_ref: str | None = None
 
     _planned_utc = field_validator("planned_for", "in_place_since", "progress_at")(_in_utc)
+
+
+class ResultChange(Model):
+    """An outside result, from when it began."""
+
+    at: datetime
+    # conforms, deviates, unknown, partial, unbound; or retired, once the
+    # publisher no longer expects the control of the system.
+    result: str
+
+    _at_utc = field_validator("at")(_in_utc)
+
+
+class OutsideResult(Model):
+    """What an outside publisher says of one of its controls on one system,
+    as a run of results, each holding until the next. Kept from when the
+    reader first saw it, and trimmed as weeks are counted."""
+
+    source: str
+    system: str
+    control: str
+    # From when the run is known: never before the week it was first read.
+    known_from: datetime
+    changes: list[ResultChange] = []
+
+    _known_utc = field_validator("known_from")(_in_utc)
 
 
 class Milestone(Model):
@@ -920,6 +951,8 @@ EntryType = Literal[
     "condition_lapsed",
     "links_learned",
     "feed_read",
+    "control_results_read",
+    "control_results_counted",
     "evidence_applied",
     "draft_created",
     "draft_committed",

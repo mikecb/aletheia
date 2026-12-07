@@ -6,6 +6,8 @@ signals; it decides nothing about what they mean.
   screening its suppliers against OFAC's sanctions list.
 - Operational risk: the internal loss-event log, key risk indicators, and
   audit and control-test findings.
+- Feeds in the family's shape: readings, and Nomos's findings and control
+  results.
 - Anything else: a file of JSON lines."""
 
 from __future__ import annotations
@@ -681,16 +683,17 @@ def parse_findings(rows: list[dict], now: datetime, at_least: str | None = None)
         lines = [f"Severity: {item['severity']}", f"Status: {item['status']}"]
         for label, key in (
             ("Control", "control"),
+            ("System", "system"),
             ("Process", "process"),
             ("Raised on", "raised_on"),
             ("Due on", "due_on"),
         ):
             if item.get(key):
                 lines.append(f"{label}: {item[key]}")
-        if item["tested"] is not None:
+        if item.get("tested") is not None:
             failed = item["failed"] or 0
             lines.append(f"Tested: {item['tested']:g} items, {failed:g} failed")
-        if item["description"]:
+        if item.get("description"):
             lines.append(item["description"])
         out.append(
             {
@@ -703,3 +706,163 @@ def parse_findings(rows: list[dict], now: datetime, at_least: str | None = None)
             }
         )
     return out
+
+
+# --- Nomos's feeds -----------------------------------------------------------------
+
+FEED_SCHEMA = 1
+
+
+def _envelopes(lines, feed: str, where: str) -> tuple[list[tuple[int, dict]], str | None]:
+    """The change lines of a feed in the convention's envelope, {feed, v,
+    cursor, op, key, record, recorded_at, effective_at}, each with its line
+    number, and the last cursor the lines state. A snapshot's trailer gives
+    the position and is not a change."""
+    out, cursor = [], None
+    for number, line in enumerate(lines, 1):
+        if not line.strip():
+            continue
+        try:
+            item = json.loads(line)
+        except json.JSONDecodeError as e:
+            raise AletheiaError("invalid_input", f"{where} line {number}: {e.msg}") from None
+        if not isinstance(item, dict):
+            raise AletheiaError("invalid_input", f"{where} line {number}: not an object")
+        if item.get("feed", feed) != feed:
+            raise AletheiaError(
+                "invalid_input", f"{where} line {number}: a line of {item['feed']}, not {feed}"
+            )
+        if item.get("v") != FEED_SCHEMA:
+            raise AletheiaError(
+                "invalid_input",
+                f"{where} line {number}: schema version {FEED_SCHEMA} is the one read",
+            )
+        if item.get("cursor") is not None:
+            cursor = str(item["cursor"])
+        if item.get("trailer"):
+            continue
+        if not isinstance(item.get("key"), dict) or not isinstance(item.get("record"), dict):
+            raise AletheiaError("invalid_input", f"{where} line {number}: needs a key and a record")
+        if item.get("op") not in ("upsert", "retire"):
+            raise AletheiaError("invalid_input", f"{where} line {number}: op is upsert or retire")
+        out.append((number, item))
+    return out, cursor
+
+
+def _when(where: str, number: int, value, what: str) -> str:
+    """A time from a feed, as ISO 8601 in UTC."""
+    try:
+        if not isinstance(value, str):
+            raise ValueError
+        at = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise AletheiaError("invalid_input", f"{where} line {number}: {what} is a time") from None
+    return (at if at.tzinfo else at.replace(tzinfo=UTC)).astimezone(UTC).isoformat()
+
+
+def nomos_findings(lines, where: str = "findings") -> tuple[list[dict], str | None]:
+    """Findings from Nomos's `findings` feed (Nomos FEEDS 5), as the rows
+    `parse_findings` reads from a CSV export, and the last cursor. A line is
+    published at every change of a finding's state, and a resolved finding is
+    published as retired with its last record, so every line is a row: its
+    id and state make the signal, and a state already read is skipped."""
+    envelopes, cursor = _envelopes(lines, "findings", where)
+    rows = []
+    for number, item in envelopes:
+        record, finding = item["record"], item["key"].get("finding")
+        severity = record.get("severity") or {}
+        level = str(severity.get("effective") or severity.get("base") or "").lower()
+        if not finding or level not in SEVERITY or not record.get("state"):
+            raise AletheiaError(
+                "invalid_input",
+                f"{where} line {number}: needs a finding, a state and a severity of "
+                "low, medium, high or critical",
+            )
+        norm = record.get("norm") or {}
+        details = [f"Kind: {record.get('kind') or 'not given'}"]
+        if norm.get("origin"):
+            details.append(f"Norm: {norm.get('id')} v{norm.get('version')}, from {norm['origin']}")
+        if severity.get("raised_for"):
+            details.append(
+                f"Severity raised from {severity.get('base')} for: "
+                + ", ".join(severity["raised_for"])
+            )
+        items = record.get("items") or []
+        if items:
+            details.append(
+                "Items: "
+                + ", ".join(f"{i.get('item')} ({i.get('class')}, {i.get('type')})" for i in items)
+            )
+        cause = record.get("cause") or {}
+        if cause.get("kind"):
+            details.append(f"Cause: {cause['kind']}, at {cause.get('at')}")
+        if record.get("waiver"):
+            waiver = record["waiver"]
+            details.append(f"Waived from {waiver.get('approved_at')} until {waiver.get('until')}")
+        if record.get("remediation"):
+            details.append(f"Remediation: {json.dumps(record['remediation'], sort_keys=True)}")
+        if record.get("resolved_at"):
+            details.append(f"Resolved at {record['resolved_at']}: {record.get('resolved_by')}")
+        rows.append(
+            {
+                "id": str(finding),
+                "title": str(norm.get("title") or record.get("kind") or finding),
+                "severity": level,
+                "status": str(record["state"]).lower(),
+                "raised_on": (
+                    _when(where, number, record["opened_at"], "opened_at")[:10]
+                    if record.get("opened_at")
+                    else ""
+                ),
+                "due_on": "",
+                "tested": None,
+                "failed": None,
+                "control": ", ".join(record.get("sub_controls") or []),
+                "system": str(record.get("system") or ""),
+                "process": "",
+                "description": "\n".join(details),
+            }
+        )
+    return rows, cursor
+
+
+def nomos_control_results(lines, where: str = "control-results") -> tuple[list[dict], str | None]:
+    """Results from Nomos's `control-results` feed (Nomos FEEDS 4), one record
+    per system and sub-control, and the last cursor. Each is {system,
+    control, result, since}, or {system, control, retired_at} once Nomos no
+    longer expects the sub-control of the system. What a result counts for is
+    decided in control_results.py, not here."""
+    from .control_results import RESULTS
+
+    envelopes, cursor = _envelopes(lines, "control-results", where)
+    out = []
+    for number, item in envelopes:
+        key, record = item["key"], item["record"]
+        system, control = key.get("system"), key.get("sub_control")
+        if not isinstance(system, str) or not isinstance(control, str) or not system or not control:
+            raise AletheiaError(
+                "invalid_input", f"{where} line {number}: needs a system and a sub_control"
+            )
+        if item["op"] == "retire":
+            at = item.get("effective_at") or item.get("recorded_at")
+            out.append(
+                {
+                    "system": system,
+                    "control": control,
+                    "retired_at": _when(where, number, at, "effective_at"),
+                }
+            )
+            continue
+        if record.get("result") not in RESULTS:
+            raise AletheiaError(
+                "invalid_input", f"{where} line {number}: result is one of {', '.join(RESULTS)}"
+            )
+        out.append(
+            {
+                "system": system,
+                "control": control,
+                "result": record["result"],
+                "since": _when(where, number, record.get("since"), "since"),
+            }
+        )
+    return out, cursor

@@ -154,6 +154,14 @@ each simulated year the control either works or does not.
   soon outweigh a confident claim.
 - Recording, changing, or removing a control goes to the risk's owner. Test
   results are observations and apply at once.
+- A control can be **checked outside the register**. Where a system such as
+  Nomos evaluates a control continuously, the control names it there
+  (`outside_ref`), and that system's results are counted as its tests. A
+  result is a state that holds until it changes, not a test, so one test is
+  counted per system and week: passed if the control conformed throughout,
+  failed if it deviated at any point, and none if it could not be evaluated
+  for any part of the week. Naming it is a change to the control, and goes
+  to the risk's owner like any other.
 - A control can **affect another risk** while it is in place: a defence
   against one thing can make another more likely. It names the risks it
   affects and by how much; the effect applies as far as the control is in
@@ -1152,8 +1160,17 @@ The rest of phase 6:
   cursor is recorded in the ledger with the readings it covers, so a failed
   run reads them again and a finished one never does. Lines may be the
   convention's envelope or the flat reading line a file uses.
+- **Nomos's feeds.** The same reader follows Nomos's `findings` and
+  `control-results` (`--kind`). A finding becomes the signal a findings
+  export makes, once for each state it reaches. Control results are counted
+  each week as tests of the controls that name them (section 5.1), each week
+  once, so a reread or a rerun adds nothing; a result no control names is
+  counted in the reader's answer and recorded as nothing. Aletheia reads as
+  a service client of the identity provider, with a token it asks for
+  itself, or with a static token.
 - Not built: a publisher of readings. Horae, once it publishes in the
-  convention, would be the first.
+  convention, would be the first. Nomos's `inventory-changes`, and the
+  scheduled step that runs the readers, are not read or wired yet.
 
 ## 11. Phasing
 
@@ -1177,7 +1194,8 @@ The rest of phase 6:
    record conditions, and links that are learned and scored (10.7).
    *Built: conditions, indicators and red lines; links to controls;
    decisions that set conditions; losses that record them; learned and
-   scored links; and a reader that follows a feed of readings by cursor.*
+   scored links; and a reader that follows a feed by cursor: readings, and
+   Nomos's findings and control results.*
 
 ## 12. Decisions taken
 

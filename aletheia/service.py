@@ -82,6 +82,10 @@ CONNECTOR = "aletheia:connector"
 SCHEDULER = "aletheia:scheduler"
 
 
+def _cursor_key(source: str, feed: str | None) -> str:
+    return source if feed is None else f"{source}/{feed}"
+
+
 def _new(prefix: str) -> str:
     return f"{prefix}_{uuid.uuid4().hex[:10]}"
 
@@ -2328,9 +2332,11 @@ class Service:
             for i, band in enumerate(condition.bands)
         ]
 
-    def feed_cursor(self, source: str) -> str | None:
-        """The last cursor read from a publisher's feed; None before the first."""
-        return self.store.read().feed_cursors.get(source)
+    def feed_cursor(self, source: str, feed: str | None = None) -> str | None:
+        """The last cursor read from a publisher's feed; None before the first.
+        A feed of readings is kept by its source alone, as it always was;
+        the other feeds by source and feed, since one publisher has several."""
+        return self.store.read().feed_cursors.get(_cursor_key(source, feed))
 
     def record_readings(self, source: str, readings: list[dict], cursor: str | None = None) -> dict:
         """Record readings from a publisher: each {indicator, value, at, ref?},
@@ -4306,8 +4312,17 @@ class Service:
             )
         )
 
-    def ingest(self, source: str, scope_id: str, signals: list[dict]) -> dict:
-        """Record what a connector saw. A signal already recorded is skipped."""
+    def ingest(
+        self,
+        source: str,
+        scope_id: str,
+        signals: list[dict],
+        cursor: str | None = None,
+        feed: str | None = None,
+    ) -> dict:
+        """Record what a connector saw. A signal already recorded is skipped.
+        `cursor`, for signals from a publisher's `feed`, is the position they
+        were read up to, recorded with them as for readings."""
         with self.store.transaction() as tx:
             if scope_id not in tx.state.scopes:
                 raise AletheiaError("invalid_input", f"unknown scope {scope_id!r}")
@@ -4333,7 +4348,170 @@ class Service:
                     {"signal": signal.model_dump(mode="json")},
                 )
                 added += 1
-            return {"source": source, "received": len(signals), "new": added}
+            out = {"source": source, "received": len(signals), "new": added}
+            if feed is not None:
+                self._feed_read(tx, source, feed, cursor)
+                out["cursor"] = cursor
+            return out
+
+    def _feed_read(self, tx: Transaction, source: str, feed: str, cursor: str | None) -> None:
+        key = _cursor_key(source, feed)
+        if cursor is not None and cursor != tx.state.feed_cursors.get(key):
+            self._system(
+                tx, f"{CONNECTOR}:{source}", "feed_read", {"source": key, "cursor": cursor}
+            )
+
+    def record_control_results(
+        self, source: str, feed: str, results: list[dict], cursor: str | None = None
+    ) -> dict:
+        """Record a publisher's control results (connectors.nomos_control_results)
+        and count every week that has ended as tests of the controls that name
+        the publisher's control by `outside_ref` (control_results.py). Tests
+        are observations and apply at once. A week is counted once for a
+        publisher, and its tests are keyed by the week, so a rerun, or a
+        result read again from a snapshot, counts nothing twice. A result that
+        no active control names is counted in the answer and recorded as
+        nothing."""
+        from . import control_results as cr
+
+        who = f"{CONNECTOR}:{source}"
+        if not isinstance(results, list):
+            raise AletheiaError("invalid_input", "results is a list")
+        clean: list[dict] = []
+        with self.store.transaction() as tx:
+            for n, line in enumerate(results, 1):
+                if not isinstance(line, dict) or not (
+                    {"system", "control", "result", "since"} == set(line)
+                    or {"system", "control", "retired_at"} == set(line)
+                ):
+                    raise AletheiaError(
+                        "invalid_input",
+                        f"result {n}: give system, control and result since, or retired_at",
+                    )
+                if "result" in line and line["result"] not in cr.RESULTS:
+                    raise AletheiaError(
+                        "invalid_input", f"result {n}: result is one of {', '.join(cr.RESULTS)}"
+                    )
+                field = "since" if "since" in line else "retired_at"
+                try:
+                    at = _parse_date(line[field]) if isinstance(line[field], str) else None
+                except ValueError:
+                    at = None
+                if at is None or not all(
+                    isinstance(line[k], str) and line[k] for k in ("system", "control")
+                ):
+                    raise AletheiaError(
+                        "invalid_input", f"result {n}: system and control are names, {field} a time"
+                    )
+                clean.append(line | {field: at.isoformat()})
+            results = clean
+            if results:
+                self._system(
+                    tx,
+                    who,
+                    "control_results_read",
+                    {"source": source, "feed": feed, "results": results},
+                )
+            self._feed_read(tx, source, feed, cursor)
+            state = tx.state
+            tracks = [t for t in state.outside_results.values() if t.source == source]
+            named: dict[str, list[Control]] = {}
+            for c in state.controls.values():
+                risk = state.risks.get(c.risk_id)
+                if (
+                    c.outside_ref
+                    and c.status == "active"
+                    and c.planned_for is None
+                    and risk is not None
+                    and risk.status == "active"
+                ):
+                    named.setdefault(c.outside_ref, []).append(c)
+
+            def controls_for(system: str, control: str) -> list[Control]:
+                return [c for ref in cr.refs(source, system, control) for c in named.get(ref, [])]
+
+            unmatched = {
+                (x["system"], x["control"])
+                for x in results
+                if not controls_for(x["system"], x["control"])
+            }
+            start = state.results_counted_to.get(source)
+            through = cr.counted_through(self.store.clock())
+            weeks, recorded = [], []
+            while start is not None and start + cr.WEEK <= through:
+                counts: dict[str, list[int]] = {}
+                for track in tracks:
+                    result = cr.outcome(track, start)
+                    if result is None:
+                        continue
+                    matched = [
+                        c
+                        for c in controls_for(track.system, track.control)
+                        # Not a test of a control that was not yet in place.
+                        if c.in_place_since is None or c.in_place_since < start + cr.WEEK
+                    ]
+                    if not matched:
+                        unmatched.add((track.system, track.control))
+                    for c in matched:
+                        tally = counts.setdefault(c.id, [0, 0])
+                        tally[0] += 1
+                        tally[1] += result == "failed"
+                for control_id, (tests, failures) in sorted(counts.items()):
+                    control = tx.state.controls[control_id]
+                    ref = f"{source}:{feed}:{start.date().isoformat()}"
+                    if any(ev.source_ref == ref for ev in control.evidence):
+                        continue
+                    ev = Evidence(
+                        id=_new("ev"),
+                        factor="probability",
+                        observations={"tests": tests, "failures": failures},
+                        scale=exp.odds_now(tx.state, control),
+                        in_bands=exp.bands_now(tx.state, control),
+                        summary=(
+                            f"{source} {feed}, week of {start.date().isoformat()}: "
+                            f"{tests} checked as {control.outside_ref}, {failures} deviating"
+                        ),
+                        source_ref=ref,
+                        submitted_by=who,
+                        recorded_at=self.store.clock(),
+                    )
+                    self._system(
+                        tx,
+                        who,
+                        "control_tested",
+                        {
+                            "control_id": control.id,
+                            "risk_id": control.risk_id,
+                            "evidence": [ev.model_dump(mode="json")],
+                        },
+                    )
+                    recorded.append(
+                        {
+                            "control_id": control.id,
+                            "week": start.date().isoformat(),
+                            "tests": tests,
+                            "failures": failures,
+                        }
+                    )
+                weeks.append(start.date().isoformat())
+                start += cr.WEEK
+            if weeks:
+                self._system(
+                    tx,
+                    who,
+                    "control_results_counted",
+                    {"source": source, "through": start.isoformat(), "weeks": weeks},
+                )
+            return {
+                "source": source,
+                "received": len(results),
+                "cursor": cursor,
+                "weeks_counted": weeks,
+                "tests_recorded": recorded,
+                # Results that name no active control in place: read, and
+                # recorded as nothing.
+                "unmatched": len(unmatched),
+            }
 
     def _create_job(self, tx: Transaction, **fields) -> Job:
         job = Job(id=_new("job"), created_at=self.store.clock(), **fields)
@@ -6042,6 +6220,7 @@ class Service:
             "milestones",
             "also_affects",
             "conditions",
+            "outside_ref",
         }
         if set(raw) - allowed:
             raise AletheiaError(
@@ -6061,6 +6240,7 @@ class Service:
                 "milestones": [{"on": m.on, "share": m.share} for m in existing.milestones],
                 "also_affects": [x.model_dump() for x in existing.also_affects],
                 "conditions": [x.model_dump() for x in existing.conditions],
+                "outside_ref": existing.outside_ref,
             }
             if existing
             else {"reliability": self.DEFAULT_RELIABILITY, "included_in_estimate": False}
@@ -6164,6 +6344,15 @@ class Service:
         if planned_for is None and "milestones" in given and raw.get("milestones"):
             raise AletheiaError("invalid_input", f"{what}: milestones are for a planned control")
         milestones = self._milestones(raw.get("milestones"), planned_for, what)
+        outside_ref = raw.get("outside_ref")
+        if outside_ref is not None:
+            if not isinstance(outside_ref, str) or ":" not in outside_ref.strip(":"):
+                raise AletheiaError(
+                    "invalid_input",
+                    f"{what}: outside_ref is how an outside system names the control, as "
+                    "<source>:<its control> or <source>:<system>/<its control>",
+                )
+            outside_ref = outside_ref.strip()
         unchanged = existing is not None and existing.progress == progress
         control = Control(
             id=control_id,
@@ -6171,6 +6360,7 @@ class Service:
             planned_for=planned_for,
             also_affects=also,
             conditions=linked,
+            outside_ref=outside_ref,
             progress=progress,
             milestones=milestones,
             progress_at=(existing.progress_at if unchanged else now) if progress else None,
@@ -6357,6 +6547,9 @@ class Service:
             **(Service._plan_view(c, now) if c.planned_for else {}),
             # Other risks it makes more (or less) frequent while it is in place.
             "also_affects": [x.model_dump() for x in c.also_affects],
+            # How an outside system that checks it names it; its results there
+            # are recorded as tests.
+            "outside_ref": c.outside_ref,
         }
 
     def record_control(

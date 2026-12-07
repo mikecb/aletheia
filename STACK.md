@@ -1,6 +1,6 @@
 # Aletheia — Stack
 
-Status: draft v0.6 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.7 · 2026-12-07 · companion to [DESIGN.md](DESIGN.md) and
 [TOOLS.md](TOOLS.md)
 
 ## 1. Decisions
@@ -323,6 +323,59 @@ status changes); see [docs/operational-risk.md](docs/operational-risk.md).
 For anything else: a file of JSON lines for
 incidents, change records, and whatever has no connector of its own.
 
+**Feeds** (2026-12-07). `aletheia ingest feed` follows a publisher's feed in
+the family's convention: the snapshot first, then the changes after the last
+cursor, recorded in the ledger with what it covers. `--kind` says what the
+records are: `readings` (the default, as before), `findings` or
+`control-results`. The kind is given, not guessed: dispatching on the feed's
+name would tie Aletheia to one publisher's names, and on the record's shape
+would fail on an empty snapshot. Findings and control results are Nomos's
+record shapes (Nomos FEEDS 4 and 5); another publisher of the same kinds
+would get its own parser.
+
+- **Cursors.** A feed of readings keeps its cursor by `--source`, as it
+  always has. The other kinds keep theirs by source and feed, since one
+  publisher serves several feeds and Nomos's cursors run through all of
+  them: a cursor from `findings` handed to `control-results` would skip
+  results.
+- **Findings** become the signals a findings export makes, through the same
+  parser: one per finding and state (`<id>:<state>`), so a finding is read
+  when raised and again at each change of state, and a line republished
+  with the same state is skipped. Severity is Nomos's effective severity
+  (after its raising rule; the reasons are in the body), the control is the
+  sub-controls it bears on, and the system, norm, items, cause, waiver,
+  remediation and resolution are in the body. A resolved finding is
+  published retired, and is read as its last state. Signals belong to
+  `--scope`, the company by default, as for the export.
+- **Control results** are states, not tests: Nomos publishes a line when a
+  result changes, and none while it holds. A reader that counted lines would
+  count changes, and one that counted days would count the same evidence
+  seven times a week. So each week (Monday to Monday, UTC) is one test per
+  system and sub-control, as Nomos suggests: passed if `conforms`
+  throughout, failed if `deviates` at any point, and no test if `unknown`,
+  `partial` or `unbound` for any part or not seen whole. A week is counted
+  once it is a day past its end, so a change published a little late still
+  falls in it, and is counted once for the publisher, in one transaction
+  with the tests it gives. The runs of results are kept in the register
+  until their weeks are counted (`control_results_read`,
+  `control_results_counted`). Tracking begins in the week a pair is first
+  read: a result that has held since long before is not taken as a year of
+  passes the reader never saw.
+- **Which control.** A control names the outside one by `outside_ref`:
+  `nomos:<sub-control>` takes every system's result as one test each, and
+  `nomos:<system>/<sub-control>` one system's. All tests a control gets for a
+  week are one piece of evidence, keyed `<source>:<feed>:<week>`; a key
+  already on the control is skipped, so a reread snapshot or a rerun counts
+  nothing twice. Only active controls in place on active risks are tested,
+  and only for weeks they were in place. A result that names no such
+  control is counted in the answer (`unmatched`) and recorded as nothing:
+  Aletheia never guesses which control a result belongs to. An exception
+  Pallas granted does not excuse a deviation: the control still did not
+  hold there.
+- **Who writes.** Like every connector, the reader writes as
+  `aletheia:connector:<source>`, the evidence records the same, and its
+  summary says which feed and week it came from.
+
 Notes for the production paths:
 
 - **Model.** `claude-opus-5-5` by default for both. Reading-heavy sub-tasks can
@@ -429,6 +482,20 @@ As built:
   action.
 - Platform agents do not use this path: their jobs run in the worker under an
   identity tied to the job.
+- **Aletheia as a client** (2026-12-07). To read a sibling's feeds Aletheia
+  is a service client of the same provider. `ingest feed --client-env
+  PREFIX` reads `PREFIX_CLIENT_ID` and `PREFIX_CLIENT_SECRET` (for Nomos,
+  `ALETHEIA_NOMOS`) and asks the token endpoint named in the provider's
+  configuration (from `ALETHEIA_OIDC_ISSUER`, through the same discovery as
+  sign-in) for a client-credentials token, sending the secret in the form.
+  The token is kept in the process until a minute before it expires. A
+  prefix rather than fixed names, because each publisher grants feeds to a
+  client of its own choosing and Horae and Pallas will want the same; when
+  the two variables are not set, the static token in `--token-env` is used,
+  as before. Neither the secret nor a token is written to any message. Pocket
+  ID makes such a token out to the client itself (its `aud` and `client_id`
+  are the client's id, its `sub` `client-<id>`, for an hour); Nomos accepts
+  that on its feeds for a client it lists in `NOMOS_FEED_READERS`.
 
 ## 9. Web view
 

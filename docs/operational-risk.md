@@ -138,6 +138,33 @@ uv run aletheia ingest findings findings.csv --severity medium
 
 A finding is a signal when it is raised and again whenever its status changes.
 
+Nomos publishes its findings as a feed, and the same reader follows it:
+
+```sh
+uv run aletheia ingest feed --url https://nomos.example.internal --source nomos \
+    --feed findings --kind findings --client-env ALETHEIA_NOMOS --severity medium
+```
+
+A Nomos finding's state (`open`, `acknowledged`, `remediating`, `waived`,
+`resolved`) is its status and its effective severity its severity; the
+sub-controls it bears on are its control, and its system, items, cause,
+waiver and resolution are in the signal's body.
+
+Nomos's control results become tests of controls rather than signals. A
+control that names a Nomos sub-control in `outside_ref` is tested once a
+week for each system Nomos checks it on: passed if it conformed all week,
+failed if it deviated at any point, and not counted if Nomos could not
+evaluate it for part of the week:
+
+```sh
+uv run aletheia ingest feed --url https://nomos.example.internal --source nomos \
+    --feed control-results --kind control-results --client-env ALETHEIA_NOMOS
+```
+
+`--client-env ALETHEIA_NOMOS` signs in as the service client whose id and
+secret are in `ALETHEIA_NOMOS_CLIENT_ID` and `ALETHEIA_NOMOS_CLIENT_SECRET`;
+without them, the static token in `ALETHEIA_FEED_TOKEN` is used.
+
 ## Evaluation
 
 Four scenarios cover the domain:

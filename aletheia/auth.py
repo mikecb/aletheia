@@ -252,3 +252,107 @@ class McpTokenVerifier:
             subject=subject,
             claims=claims,
         )
+
+
+# --- Aletheia as a client of other services ------------------------------------------
+
+# A service token is used until this long before it expires.
+TOKEN_MARGIN = 60.0
+
+
+def post_form(url: str, fields: dict) -> dict:
+    """A form posted to the provider's token endpoint, and its JSON answer."""
+    import urllib.parse
+
+    body = http.request(
+        url,
+        data=urllib.parse.urlencode(fields).encode(),
+        headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
+        timeout=10,
+        max_bytes=MAX_DOCUMENT,
+        # Asking for a token twice is harmless, unlike trading a sign-in code.
+        retries=1,
+        backoff=0.5,
+    )
+    doc = json.loads(body)
+    if not isinstance(doc, dict):
+        raise ValueError("the token endpoint did not return a JSON object")
+    return doc
+
+
+class ClientToken:
+    """A token for one of Aletheia's own service clients at the identity
+    provider, for reading another service (a sibling's feeds). It is asked
+    for with the client-credentials grant, the secret sent in the form
+    (client_secret_post), at the token endpoint the provider's configuration
+    names, and kept until TOKEN_MARGIN before it expires. Neither the secret
+    nor the token is ever put in a message."""
+
+    def __init__(
+        self,
+        issuer: str,
+        client_id: str,
+        client_secret: str,
+        fetch: Callable[[str], dict] = fetch_json,
+        post: Callable[[str, dict], dict] = post_form,
+        clock: Callable[[], float] = time.time,
+    ):
+        self._discovery = OidcVerifier(
+            OidcSettings(issuer=issuer.rstrip("/"), audience=client_id), fetch=fetch
+        )
+        self.client_id, self._secret = client_id, client_secret
+        self._post, self._clock = post, clock
+        self._token: str | None = None
+        self._until = 0.0
+        self._lock = threading.Lock()
+
+    def token(self) -> str:
+        with self._lock:
+            if self._token is None or self._clock() >= self._until:
+                self._token, self._until = self._ask()
+            return self._token
+
+    def _ask(self) -> tuple[str, float]:
+        endpoint = self._discovery.config().get("token_endpoint")
+        if not isinstance(endpoint, str) or not endpoint:
+            raise AuthError("the identity provider's configuration names no token endpoint")
+        try:
+            answer = self._post(
+                endpoint,
+                {
+                    "grant_type": "client_credentials",
+                    "client_id": self.client_id,
+                    "client_secret": self._secret,
+                },
+            )
+        except (OSError, ValueError) as e:
+            # The helper's messages name the address and status, never the form.
+            raise AuthError(
+                f"the identity provider gave no token for client {self.client_id}: {e}"
+            ) from None
+        token = answer.get("access_token")
+        if not isinstance(token, str) or not token:
+            raise AuthError(f"the identity provider gave no token for client {self.client_id}")
+        now = self._clock()
+        try:
+            expires = float(jwt.decode(token, options={"verify_signature": False})["exp"])
+        except (jwt.PyJWTError, KeyError, TypeError, ValueError):
+            lasts = answer.get("expires_in")
+            ok = isinstance(lasts, (int, float)) and not isinstance(lasts, bool)
+            expires = now + float(lasts) if ok else now
+        # A token with no stated end is used once and asked for again.
+        return token, expires - TOKEN_MARGIN
+
+
+_clients: dict[tuple[str, str], ClientToken] = {}
+_clients_lock = threading.Lock()
+
+
+def client_token(issuer: str, client_id: str, client_secret: str) -> str:
+    """A token for this client, reused within the process until it is due
+    to be renewed."""
+    with _clients_lock:
+        client = _clients.get((issuer, client_id))
+        if client is None or client._secret != client_secret:
+            client = _clients[(issuer, client_id)] = ClientToken(issuer, client_id, client_secret)
+    return client.token()
