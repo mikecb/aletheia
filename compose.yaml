@@ -1,4 +1,5 @@
-# Aletheia: the web view and the worker on one Postgres (STACK 10).
+# Aletheia: the web view, the worker and the agents loop on one Postgres
+# (STACK 10).
 # `docker compose up -d`, then bootstrap the company once (see README).
 # The tool interface over HTTP is opt-in: `docker compose --profile mcp up -d`.
 
@@ -65,6 +66,38 @@ services:
       <<: *env
       # Only for running agent jobs here with `run-jobs --backend claude-api`.
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # Unset: each role's own web (STACK 7). Or sites, comma-separated; none; or *.
+      ALETHEIA_AGENT_WEB_HOSTS: ${ALETHEIA_AGENT_WEB_HOSTS:-}
+
+  # The platform agents: queue the routine jobs, run a few with Claude Code,
+  # wait, repeat. A failed round is logged and the next one runs anyway.
+  agents:
+    <<: *aletheia
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while :; do
+          echo "$$(date -u +%FT%TZ) plan-jobs"
+          aletheia plan-jobs < /dev/null || echo "$$(date -u +%FT%TZ) failed: plan-jobs"
+          if [ -z "$$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            echo "$$(date -u +%FT%TZ) no CLAUDE_CODE_OAUTH_TOKEN: jobs stay queued"
+          else
+            echo "$$(date -u +%FT%TZ) run-jobs --limit $$ALETHEIA_AGENT_JOBS"
+            aletheia run-jobs --backend claude-code --limit "$$ALETHEIA_AGENT_JOBS" \
+              $${ALETHEIA_AGENT_MODEL:+--model "$$ALETHEIA_AGENT_MODEL"} < /dev/null \
+              || echo "$$(date -u +%FT%TZ) failed: run-jobs"
+          fi
+          sleep "$$ALETHEIA_AGENT_INTERVAL"
+        done
+    environment:
+      <<: *env
+      # A Claude login for Claude Code (`claude setup-token`); unset, no job
+      # runs. Testing only: it is one person's login and spends that account's
+      # usage (STACK 7).
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      ALETHEIA_AGENT_JOBS: ${ALETHEIA_AGENT_JOBS:-3}          # jobs run per round
+      ALETHEIA_AGENT_INTERVAL: ${ALETHEIA_AGENT_INTERVAL:-900}  # seconds between rounds
+      ALETHEIA_AGENT_MODEL: ${ALETHEIA_AGENT_MODEL:-}         # unset: Claude Code's default
       # Unset: each role's own web (STACK 7). Or sites, comma-separated; none; or *.
       ALETHEIA_AGENT_WEB_HOSTS: ${ALETHEIA_AGENT_WEB_HOSTS:-}
 
