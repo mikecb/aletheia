@@ -1,6 +1,6 @@
 # Aletheia — Stack
 
-Status: draft v0.6 · 2026-11-30 · companion to [DESIGN.md](DESIGN.md) and
+Status: draft v0.7 · 2026-12-07 · companion to [DESIGN.md](DESIGN.md) and
 [TOOLS.md](TOOLS.md)
 
 ## 1. Decisions
@@ -468,7 +468,17 @@ its evidence.
 
 ## 10. Deployment and operations
 
-- One container image, run as `server` and `worker`, plus a managed Postgres.
+- One container image, run as `server`, `worker` and `agents`, plus a
+  managed Postgres.
+- **Claude Code in the container** (2026-12-07). The image carries the
+  `claude` binary (leave it out with `--build-arg CLAUDE_CODE=0`), and the
+  compose `agents` service loops `plan-jobs` then `run-jobs --backend
+  claude-code`, signed in with `CLAUDE_CODE_OAUTH_TOKEN`. This is the testing
+  backend of section 7 run unattended: one person's login, spending that
+  account's usage, not a production identity. Nothing caps a job's turns or
+  cost; the only bound is the runner's 30-minute timeout, and the number of
+  jobs a round runs. The web each role may reach is as in section 7, set with
+  `ALETHEIA_AGENT_WEB_HOSTS`.
 - Every read from another service goes through one helper (`aletheia.http`):
   a timeout, a cap on what it may return (64 MB for a connector's download,
   256 KB for the identity provider's documents), and a few tries with growing

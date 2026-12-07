@@ -186,6 +186,15 @@ interface over HTTP is opt-in: set `ALETHEIA_MCP_URL` and run
 `docker compose --profile mcp up -d` (port 8000). `docker compose build`
 builds the image from this checkout instead.
 
+The `agents` service runs the platform agents: every
+`ALETHEIA_AGENT_INTERVAL` seconds (900) it runs `plan-jobs`, then
+`run-jobs --backend claude-code --limit $ALETHEIA_AGENT_JOBS` (3). It needs a
+Claude login, `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`; without one
+jobs stay queued. `ALETHEIA_AGENT_MODEL` picks the model (Claude Code's default
+otherwise), and `ALETHEIA_AGENT_WEB_HOSTS` the sites agents may reach (see
+[Platform agents](#platform-agents); `*` for any site). As below, this backend
+is for testing: it is one person's login and spends that account's usage.
+
 ## Losses and calibration
 
 ```sh
