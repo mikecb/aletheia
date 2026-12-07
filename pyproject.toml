@@ -9,8 +9,8 @@ dependencies = [
     "pydantic>=2.7",
     "psycopg[binary]>=3.3.9",
     "mcp>=2.3,<3",
-    "anthropic>=0.80",
-    "pyjwt[crypto]>=2.8",
+    "anthropic>=2.17.0",
+    "pyjwt[crypto]>=2.15.1",
     "starlette>=0.40",
     "uvicorn>=0.30",
     "jinja2>=3.1",
@@ -23,7 +23,7 @@ aletheia = "aletheia.cli:main"
 [dependency-groups]
 dev = [
     "pytest>=8",
-    "hypothesis>=6",
+    "hypothesis>=6.170.28",
     "ruff>=0.17.6",
 ]
 
