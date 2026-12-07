@@ -58,6 +58,8 @@ td.n, th.n { text-align:right; font-variant-numeric:tabular-nums; }
 form.inline { display:inline; } button { font:inherit; padding:.45rem .9rem; border-radius:.4rem;
   border:1px solid var(--line); background:var(--card); color:var(--fg); cursor:pointer; }
 button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
+a.button { display:inline-block; padding:.45rem .9rem; border-radius:.4rem; background:var(--accent);
+  color:#fff; text-decoration:none; }
 .card > :first-child { margin-top:0; } .card > :last-child { margin-bottom:0; }
 td.same { color:var(--muted); } td.new { font-weight:600; }
 details { margin:.75rem 0; } summary { cursor:pointer; color:var(--muted); }
@@ -89,8 +91,15 @@ TEMPLATES = {
 {% if who %}<span class="who">{{ who }} · <a href="/logout">Sign out</a></span>{% endif %}</header>
 <main>{% if flash %}<p class="note">{{ flash }}</p>{% endif %}{% block main %}{% endblock %}</main>
 </body></html>""",
-    "message.html": """{% extends "base.html" %}{% block main %}<h1>{{ title }}</h1>
-<p>{{ message }}</p>{% endblock %}""",
+    "message.html": """{% extends "base.html" %}{% from "macros.html" import again %}
+{% block main %}<h1>{{ title }}</h1>
+<p>{{ message }}</p>{% if sign_in_again %}<p>{{ again(none) }}</p>{% endif %}{% endblock %}""",
+    # In place of a button that needs a fresh sign-in, when the session's is
+    # older. A link, not a form: the content security policy's form-action
+    # stops a form's submission being redirected to the provider (STACK 9).
+    "macros.html": """{% macro again(verb) -%}
+<a class="button" href="/login?fresh=1&amp;next=/approvals">Sign in again{% if verb %} to {{ verb }}{% endif %}</a>
+{%- endmacro %}""",
     "home.html": """{% extends "base.html" %}{% block main %}<h1>{{ company }}</h1>
 {% if not scopes %}<p class="muted">You do not own a scope. Sign-in worked, but there is nothing
 of yours to show.</p>{% endif %}
@@ -333,9 +342,10 @@ and <a href="/risk/{{ d.risk_ids[1] }}">{{ d.titles[1] }}</a> ({{ d.scopes[1] }}
  {{ t.losses_on_its_risks.total|money }}.{% if t.realised_gain is not none %} It gained {{ t.realised_gain|money }},
  {{ "within" if t.gain_was_within_the_expected_range else "outside" }} the range expected.{% endif %}</p>{% endif %}
 {% endblock %}""",
-    "approvals.html": """{% extends "base.html" %}{% block main %}<h1>Approvals</h1>
-<p class="muted">These take effect only when you commit them here, yourself. Committing needs a
-sign-in from the last {{ fresh_minutes }} minutes; you will be asked to sign in again if yours is older.</p>
+    "approvals.html": """{% extends "base.html" %}{% from "macros.html" import again %}{% block main %}<h1>Approvals</h1>
+<p class="muted">These take effect only when you commit them here, yourself. Deciding needs a
+sign-in from the last {{ fresh_minutes }} minutes{% if not fresh %}: yours is older, so sign in again to
+decide{% endif %}.</p>
 {% if not drafts and not losses %}<p>Nothing is waiting for you.</p>{% endif %}
 {% for d in drafts %}<div class="card"><h2>{{ d.kind|replace("_", " ")|capitalize }}</h2>
 <p class="muted">Prepared by {{ d.drafted_by }} on {{ d.created_at[:10] }}. Their reason: “{{ d.untrusted_rationale }}”</p>
@@ -350,23 +360,24 @@ sign-in from the last {{ fresh_minutes }} minutes; you will be asked to sign in 
 <td class="n {{ "new" if r.changed else "same" }}">{{ r.new }}{% if not r.changed %} (no change){% endif %}</td></tr>
 {% endfor %}</table></div>{% endif %}
 <details><summary>The exact record</summary><div class="wrap"><pre>{{ d.would_do|pretty }}</pre></div></details>{% endif %}
-<p>{% if not d.cannot_be_committed %}<form class="inline" method="post" action="/approvals/{{ d.draft_id }}">
+<p>{% if not fresh %}{{ again("decline" if d.cannot_be_committed else "commit") }}
+{% else %}{% if not d.cannot_be_committed %}<form class="inline" method="post" action="/approvals/{{ d.draft_id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="commit">
 <button class="primary">Commit</button></form> {% endif %}
 <form class="inline" method="post" action="/approvals/{{ d.draft_id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="decline">
-<button>Decline</button></form></p></div>{% endfor %}
+<button>Decline</button></form>{% endif %}</p></div>{% endfor %}
 {% if losses %}<h2>Reported losses to confirm</h2>{% endif %}
 {% for e in losses %}<div class="card"><p><strong>{{ e.kind|replace("_", " ")|capitalize }}</strong>
  on {{ e.occurred_at[:10] }}{% if e.cost %}, cost {{ e.cost|money }}{% endif %}
  {% if e.risk %}· {{ e.risk }}{% else %}· matches no risk{% endif %}{% if e.scope %} · {{ e.scope }}{% endif %}</p>
 <p class="muted">Reported by {{ e.reported_by }}: “{{ e.untrusted_summary }}”</p>
-<p><form class="inline" method="post" action="/losses/{{ e.event_id }}">
+<p>{% if fresh %}<form class="inline" method="post" action="/losses/{{ e.event_id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="confirm">
 <button class="primary">Confirm it happened</button></form>
 <form class="inline" method="post" action="/losses/{{ e.event_id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="reject">
-<button>Reject</button></form></p></div>{% endfor %}{% endblock %}""",
+<button>Reject</button></form>{% else %}{{ again("confirm or reject") }}{% endif %}</p></div>{% endfor %}{% endblock %}""",
 }
 
 
@@ -680,12 +691,21 @@ def create_app(
             flash=request.query_params.get("done"),
             csrf=session["csrf"] if session else "",
             fresh_minutes=FRESH_SECONDS // 60,
+            fresh=bool(session) and is_fresh(session),
             **context,
         )
         return HTMLResponse(html, status_code=status, headers=HEADERS)
 
-    def message(request: Request, title: str, text: str, status: int) -> HTMLResponse:
-        return page(request, "message.html", status, title=title, message=text)
+    def message(
+        request: Request, title: str, text: str, status: int, sign_in_again: bool = False
+    ) -> HTMLResponse:
+        return page(
+            request, "message.html", status, title=title, message=text, sign_in_again=sign_in_again
+        )
+
+    def is_fresh(session: dict) -> bool:
+        """Signed in at the provider within the last few minutes."""
+        return clock() - session["auth_time"] <= FRESH_SECONDS
 
     def local(path: str | None) -> str:
         """Only ever send someone back to a page of ours."""
@@ -931,7 +951,13 @@ def create_app(
         return page(request, "approvals.html", title="Approvals", drafts=drafts, losses=losses)
 
     def in_person(handler):
-        """A commit: a form of ours, from a person who signed in just now."""
+        """A commit: a form of ours, from a person who signed in just now.
+
+        A stale session is refused here, with a link to sign in again: never
+        redirected to the provider. The content security policy's form-action
+        covers every redirect of a form's submission, so the browser would
+        stop at the provider's door and show nothing (STACK 9). The approvals
+        page shows that link in place of the buttons anyway."""
 
         @signed_in
         async def wrapped(request: Request):
@@ -944,8 +970,15 @@ def create_app(
                     "The form was not sent from this site. Nothing was changed.",
                     403,
                 )
-            if clock() - session["auth_time"] > FRESH_SECONDS:
-                return RedirectResponse("/login?fresh=1&next=/approvals", status_code=303)
+            if not is_fresh(session):
+                return message(
+                    request,
+                    "Sign in again",
+                    f"This needs a sign-in from the last {FRESH_SECONDS // 60} minutes, and yours "
+                    "is older. Nothing was changed.",
+                    403,
+                    sign_in_again=True,
+                )
             done = await handler(request, str(form.get("decision", "")))
             return RedirectResponse(f"/approvals?done={urllib.parse.quote(done)}", status_code=303)
 
