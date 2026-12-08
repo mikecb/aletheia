@@ -73,6 +73,8 @@ ALL_TOOLS = {
     "draft_scope_change",
     "draft_acceptance",
     "draft_catalogue_change",
+    "draft_role_grant",
+    "draft_diversification",
     "record_signals",
     "get_approval",
     "what_if",
@@ -981,6 +983,33 @@ def build_server(
         names the member; by default you, if you are one, or the only one."""
         return call(
             service.draft_catalogue_change, what, spec, rationale, idempotency_key, approver
+        )
+
+    @server.tool()
+    def draft_role_grant(to: str, role: str, rationale: str, idempotency_key: str) -> dict:
+        """Prepare giving `to` (the subject their sign-in names) a role,
+        `risk_function` or `audit`, for the company owner to commit in
+        person. For the owner's agent or the risk function's. Shows their
+        roles before and after; checked now and again when committed."""
+        return call(service.draft_role_grant, to, role, rationale, idempotency_key)
+
+    @server.tool()
+    def draft_diversification(
+        scope_id: str,
+        share: float | None,
+        rationale: str,
+        idempotency_key: str,
+        approver: str | None = None,
+    ) -> dict:
+        """Prepare setting how much of its children's measured
+        diversification benefit a scope may allocate on: 0 allows none, 1
+        all of it, null clears it so the scope uses the one above. For a
+        member of the risk function to commit in person. Shows the benefit,
+        the credit allowed and the credit in use at the scope and every one
+        below. `approver` names the member; by default you, if you are one,
+        or the only one."""
+        return call(
+            service.draft_diversification, scope_id, share, rationale, idempotency_key, approver
         )
 
     @server.tool()

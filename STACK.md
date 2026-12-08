@@ -564,6 +564,18 @@ As built:
   server, so the code proves what the shell did. A code is compared in
   constant time. `ALETHEIA_PUBLIC_URL` is now in the shared compose settings
   so drafts made through the tools link to the web view.
+- **Role grants and the diversification credit can be drafted** (2026-12-08,
+  as Pallas STACK 24). `grant-role` and `set-diversification` were the last
+  human-only commands with no draft. `draft_role_grant` (kind `role_grant`,
+  committed by the company owner) and `draft_diversification` (kind
+  `diversification`, committed by a member of the risk function, chosen as
+  for a catalogue change) prepare them. As with the catalogue, each
+  command's checks are one function (`_role_grant_change`,
+  `_diversification_change`) that the command, the draft, its preview and
+  its commit call, so the draft is checked as the approver would make it,
+  now and again when committed, and the commit records the command's own
+  entry after the draft committed. Both stay in person (DESIGN 8.3): an
+  agent's token cannot commit them.
 - **Aletheia as a client** (2026-12-07). To read a sibling's feeds Aletheia
   is a service client of the same provider. `ingest feed --client-env
   PREFIX` reads `PREFIX_CLIENT_ID` and `PREFIX_CLIENT_SECRET` (for Nomos,
