@@ -1,0 +1,39 @@
+# The worker's default schedule (STACK 10). A task runs only when every
+# ${VARIABLE} it names is set, so set the ones for the readers you want.
+# Give the worker another file with `worker --schedule PATH`, or none with
+# `--schedule none`.
+
+# Nomos's findings and control results, as Aletheia's own service client
+# (ALETHEIA_NOMOS_CLIENT_ID and ALETHEIA_NOMOS_CLIENT_SECRET).
+[[task]]
+name = "nomos-findings"
+every = "15m"
+run = ["ingest", "feed", "--url", "${ALETHEIA_NOMOS_URL}", "--source", "nomos",
+       "--feed", "findings", "--kind", "findings", "--client-env", "ALETHEIA_NOMOS"]
+
+[[task]]
+name = "nomos-control-results"
+every = "15m"
+run = ["ingest", "feed", "--url", "${ALETHEIA_NOMOS_URL}", "--source", "nomos",
+       "--feed", "control-results", "--kind", "control-results",
+       "--client-env", "ALETHEIA_NOMOS"]
+
+# CISA's known exploited vulnerabilities in what you run: comma-separated
+# vendors or products.
+[[task]]
+name = "kev"
+every = "1d"
+run = ["ingest", "kev", "--match", "${ALETHEIA_KEV_MATCH}"]
+
+# The supplier register screened against OFAC's list: a CSV the worker can read.
+[[task]]
+name = "sanctions"
+every = "1d"
+run = ["ingest", "sanctions", "--suppliers", "${ALETHEIA_SUPPLIERS}"]
+
+# Score every source against outcomes, learn the links, and send surprised
+# estimates to the calibration agent.
+[[task]]
+name = "calibrate"
+every = "30d"
+run = ["calibrate"]

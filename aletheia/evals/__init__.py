@@ -743,7 +743,7 @@ def empty_store(dsn: str):
             f"evaluations erase their database, so its name must end in _eval; got {name!r}"
         )
     with psycopg.connect(dsn) as conn:
-        conn.execute("DROP TABLE IF EXISTS ledger, register, trial_vectors")
+        conn.execute("DROP TABLE IF EXISTS ledger, register, trial_vectors, scheduled_runs")
     store = PostgresStore(dsn)
     store.init_schema()
     return store

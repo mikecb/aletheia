@@ -9,6 +9,7 @@ import json
 import os
 import sys
 
+from . import schedule
 from .model import AletheiaError, Principal
 from .service import Service
 from .store import PostgresStore
@@ -131,7 +132,29 @@ def _read_feed(args, service: Service, scope: str) -> dict:
     return service.record_readings(args.source, rows, cursor or after) | read
 
 
-def main(argv: list[str] | None = None) -> None:
+def _check_scheduled(argv: list[str]) -> None:
+    """Refuse a scheduled command that would not parse, before the worker
+    starts rather than at its first run."""
+    try:
+        build_parser().parse_args(argv)
+    except SystemExit:
+        raise AletheiaError(
+            "invalid_input", f"the schedule runs a command that does not parse: {argv}"
+        ) from None
+
+
+def _run_scheduled(service: Service, store, tasks: list[schedule.Task]) -> dict:
+    """The schedule's due tasks, once the company exists: before that there
+    is no scope to record anything in."""
+    if not tasks or store.read().root() is None:
+        return {}
+    parser = build_parser()
+    return schedule.run_due(
+        store, tasks, lambda argv: _run(parser.parse_args(argv), service, store)
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="aletheia")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -382,8 +405,16 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("deliver", help="post waiting notifications to their webhooks")
 
     sub.add_parser("tick", help="apply the passage of time: breaches and quiet periods")
-    p = sub.add_parser("worker", help="run tick repeatedly")
+    p = sub.add_parser(
+        "worker", help="run tick repeatedly, and the scheduled reads and calibration"
+    )
     p.add_argument("--interval", type=float, default=300.0, help="seconds between ticks")
+    p.add_argument(
+        "--schedule",
+        default=os.environ.get("ALETHEIA_SCHEDULE"),
+        help="a schedule of tasks (TOML); default: the one shipped with Aletheia "
+        "(ALETHEIA_SCHEDULE); none for no tasks",
+    )
     p = sub.add_parser(
         "serve",
         help="run the tool interface: on stdio for ALETHEIA_PRINCIPAL, or with --http "
@@ -396,7 +427,11 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8080)
 
-    args = parser.parse_args(argv)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = build_parser().parse_args(argv)
     service, store = _service()
     try:
         out = _run(args, service, store)
@@ -613,10 +648,14 @@ def _run(args, service: Service, store: PostgresStore):
         case "worker":
             import time
 
+            tasks = schedule.load(args.schedule, _check_scheduled)
             while True:
                 done = service.tick() | service.deliver()
                 if any(done.values()):
                     print(json.dumps(done), flush=True)
+                ran = _run_scheduled(service, store, tasks)
+                if ran:
+                    print(json.dumps({"scheduled": ran}, default=str), flush=True)
                 time.sleep(args.interval)
         case "serve":
             from .tools import build_server, principal_from_env

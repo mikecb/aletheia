@@ -1168,6 +1168,9 @@ The rest of phase 6:
   counted in the reader's answer and recorded as nothing. Aletheia reads as
   a service client of the identity provider, with a token it asks for
   itself, or with a static token.
+- **The schedule.** The worker reads Nomos's feeds every 15 minutes, KEV and
+  sanctions daily, and calibrates every 30 days, each once its settings are
+  there. Only commands that need no person can be scheduled (STACK 10).
 - Not built: a publisher of readings. Horae, once it publishes in the
   convention, would be the first. Nomos's `inventory-changes`, and the
   scheduled step that runs the readers, are not read or wired yet.

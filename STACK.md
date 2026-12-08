@@ -548,15 +548,37 @@ its evidence.
 
 - One container image, run as `server`, `worker` and `agents`, plus a
   managed Postgres.
-- **Claude Code in the container** (2026-12-07). The image carries the
-  `claude` binary (leave it out with `--build-arg CLAUDE_CODE=0`), and the
-  compose `agents` service loops `plan-jobs` then `run-jobs --backend
-  claude-code`, signed in with `CLAUDE_CODE_OAUTH_TOKEN`. This is the testing
-  backend of section 7 run unattended: one person's login, spending that
-  account's usage, not a production identity. Nothing caps a job's turns or
-  cost; the only bound is the runner's 30-minute timeout, and the number of
-  jobs a round runs. The web each role may reach is as in section 7, set with
-  `ALETHEIA_AGENT_WEB_HOSTS`.
+- **The worker's schedule** (2026-12-08). Besides `tick` and `deliver`,
+  the worker runs the tasks of a schedule (`aletheia/schedule.toml` by
+  default, `--schedule PATH` or `ALETHEIA_SCHEDULE` otherwise, `none` for
+  none): Nomos's findings and control results every 15 minutes, KEV and
+  sanctions daily, calibration every 30 days. A task is a command line;
+  `${NAME}` in it comes from the environment when it runs, and a task that
+  names an unset or empty variable is not configured and is skipped, so one
+  file serves every deployment. Only `ingest`, `calibrate` and `plan-jobs`
+  may be scheduled and `--as` is refused: the worker is no one, so nothing
+  that needs a person can be put on a timer. Every command is parsed when
+  the worker starts, so a bad schedule stops it then rather than at 3 a.m.
+  When each task last ran, and how it went, is kept in `scheduled_runs`
+  beside the ledger rather than in it, since running a task is not a fact
+  about risk; a restart does not rerun them. A task that failed is tried
+  again after an hour or its own period, whichever is shorter, and does not
+  stop the others. Nothing runs before the company is bootstrapped. What a
+  task reads is idempotent as before: feeds by cursor, signals by id.
+- **The agents loop** (2026-12-08). The compose `agents` service loops
+  `plan-jobs` then `run-jobs` on `ALETHEIA_AGENT_BACKEND`, by default
+  `managed-agents` with the deployment's own `ANTHROPIC_API_KEY`: each job a
+  session capped at 5 USD, its tool calls answered in this process, so a
+  private deployment needs no inbound access. Each round runs `agents sync`
+  first, which changes nothing unless a definition or the web it may reach
+  has changed; the agents' ids are kept in a volume at `/app/.aletheia`, so
+  a new container keeps the same agents. `claude-api` uses the same key.
+  `claude-code` is still there, signed in with `CLAUDE_CODE_OAUTH_TOKEN`, as
+  the testing backend of section 7: one person's login, spending that
+  account's usage, with no cap on a job's turns or cost beyond the runner's
+  30-minute timeout. The image still carries the `claude` binary for it
+  (leave it out with `--build-arg CLAUDE_CODE=0`). The web each role may
+  reach is as in section 7, set with `ALETHEIA_AGENT_WEB_HOSTS`.
 - Every read from another service goes through one helper (`aletheia.http`):
   a timeout, a cap on what it may return (64 MB for a connector's download,
   256 KB for the identity provider's documents), and a few tries with growing
