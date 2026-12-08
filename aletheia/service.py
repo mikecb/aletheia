@@ -646,6 +646,21 @@ class Service:
         from each year on), or for a persistent driver `arrives_within` (the
         chance it has arrived within n years, as a survey would publish it)."""
         self._require_human(principal, "change drivers")
+
+        def run(tx, record):
+            if "risk_function" not in self._roles(tx.state, principal):
+                raise AletheiaError(
+                    "not_permitted_for_tier", "only the risk function can change drivers"
+                )
+            payload, result = self._driver_change(tx.state, principal.id, driver)
+            record("driver_set", payload, result)
+            return result
+
+        return self._write(principal, key, rationale, run)
+
+    def _driver_change(self, state: RegisterState, by: str, driver: dict) -> tuple[dict, dict]:
+        """What setting a driver records, checked against the register, as
+        `by` would set it: the ledger payload and the answer."""
         if isinstance(driver, dict) and ("prior" in driver or "evidence" in driver):
             raise AletheiaError(
                 "invalid_input", "a driver's belief and evidence are not set directly"
@@ -654,46 +669,36 @@ class Service:
             driver = self._from_arrival_curve(driver)
         d = _parse(Driver, driver, "driver")
 
-        def run(tx, record):
-            state = tx.state
-            if "risk_function" not in self._roles(state, principal):
+        for influence in d.influenced_by:
+            if influence.driver_id not in state.drivers or influence.driver_id == d.id:
                 raise AletheiaError(
-                    "not_permitted_for_tier", "only the risk function can change drivers"
+                    "invalid_input", f"unknown driver {influence.driver_id!r} in influenced_by"
                 )
-            for influence in d.influenced_by:
-                if influence.driver_id not in state.drivers or influence.driver_id == d.id:
+            # No circles: a driver cannot, through others, influence itself.
+            seen, frontier = set(), [influence.driver_id]
+            while frontier:
+                current = frontier.pop()
+                if current == d.id:
                     raise AletheiaError(
-                        "invalid_input", f"unknown driver {influence.driver_id!r} in influenced_by"
+                        "invalid_input",
+                        f"{d.name} would influence itself through {influence.driver_id}",
                     )
-                # No circles: a driver cannot, through others, influence itself.
-                seen, frontier = set(), [influence.driver_id]
-                while frontier:
-                    current = frontier.pop()
-                    if current == d.id:
-                        raise AletheiaError(
-                            "invalid_input",
-                            f"{d.name} would influence itself through {influence.driver_id}",
-                        )
-                    if current not in seen:
-                        seen.add(current)
-                        frontier.extend(x.driver_id for x in state.drivers[current].influenced_by)
-            existing = state.drivers.get(d.id)
-            restated = existing is None or existing.range != d.range
-            new = d.model_copy(
-                update={
-                    "estimated_by": principal.id if restated else existing.estimated_by,
-                    "estimated_at": self.store.clock() if restated else existing.estimated_at,
-                    "prior": inference.fit_beta(d.range) if d.range is not None else None,
-                    # Restating the range starts the belief over; what has been
-                    # observed since still counts on top of it.
-                    "evidence": existing.evidence if existing and d.range is not None else [],
-                }
-            )
-            result = {"driver_id": new.id}
-            record("driver_set", {"driver": new.model_dump(mode="json")}, result)
-            return result
-
-        return self._write(principal, key, rationale, run)
+                if current not in seen:
+                    seen.add(current)
+                    frontier.extend(x.driver_id for x in state.drivers[current].influenced_by)
+        existing = state.drivers.get(d.id)
+        restated = existing is None or existing.range != d.range
+        new = d.model_copy(
+            update={
+                "estimated_by": by if restated else existing.estimated_by,
+                "estimated_at": self.store.clock() if restated else existing.estimated_at,
+                "prior": inference.fit_beta(d.range) if d.range is not None else None,
+                # Restating the range starts the belief over; what has been
+                # observed since still counts on top of it.
+                "evidence": existing.evidence if existing and d.range is not None else [],
+            }
+        )
+        return {"driver": new.model_dump(mode="json")}, {"driver_id": new.id}
 
     @staticmethod
     def _require_human(principal: Principal, action: str) -> None:
@@ -2179,6 +2184,23 @@ class Service:
         (`control_odds`). For the risk function, in person. Its band is set by
         its indicator's readings, never here."""
         self._require_human(principal, "change conditions")
+
+        def run(tx, record):
+            if "risk_function" not in self._roles(tx.state, principal):
+                raise AletheiaError(
+                    "not_permitted_for_tier", "only the risk function can change conditions"
+                )
+            payload, result = self._condition_change(tx.state, principal.id, condition)
+            record("condition_set", payload, result)
+            return result
+
+        return self._write(principal, key, rationale, run, "set_condition")
+
+    def _condition_change(
+        self, state: RegisterState, by: str, condition: dict
+    ) -> tuple[dict, dict]:
+        """What setting a condition records, checked against the register, as
+        `by` would set it: the ledger payload and the answer."""
         if not isinstance(condition, dict):
             raise AletheiaError("invalid_input", "a condition is an object")
         allowed = {
@@ -2198,61 +2220,48 @@ class Service:
                 "is set by its indicator",
             )
 
-        def run(tx, record):
-            state = tx.state
-            if "risk_function" not in self._roles(state, principal):
-                raise AletheiaError(
-                    "not_permitted_for_tier", "only the risk function can change conditions"
-                )
-            existing = state.conditions.get(str(condition.get("id", "")))
-            kept = {}
-            if existing is not None:
-                kept = {"created_by": existing.created_by, "created_at": existing.created_at}
-                if len(condition.get("bands", existing.bands)) == len(existing.bands):
-                    kept |= {
-                        "state": existing.state,
-                        "state_at": existing.state_at,
-                        "state_from": existing.state_from,
-                    }
-                elif any(i.condition_id == existing.id for i in state.indicators.values()):
-                    raise AletheiaError(
-                        "conflict",
-                        "its indicator maps readings onto the bands it has; change the "
-                        "indicator's thresholds with the bands",
-                    )
-                else:
-                    # New bands: what was measured, or decided, no longer names
-                    # one of them.
-                    kept |= {
-                        "state": None,
-                        "state_at": None,
-                        "state_from": None,
-                        "decided": [],
-                        "history": [],
-                        "learned": None,
-                    }
-            if existing is not None and "control_odds" not in condition:
-                # Keep the figures for bands that are still there.
-                after = condition.get("bands", existing.bands)
-                kept["control_odds"] = {
-                    b: x for b, x in existing.control_odds.items() if b in after[1:]
+        existing = state.conditions.get(str(condition.get("id", "")))
+        kept = {}
+        if existing is not None:
+            kept = {"created_by": existing.created_by, "created_at": existing.created_at}
+            if len(condition.get("bands", existing.bands)) == len(existing.bands):
+                kept |= {
+                    "state": existing.state,
+                    "state_at": existing.state_at,
+                    "state_from": existing.state_from,
                 }
-            base = existing.model_dump() if existing else {}
-            c = _parse(
-                Condition,
-                base
-                | {"created_by": principal.id, "created_at": self.store.clock()}
-                | kept
-                | condition,
-                "condition",
-            )
-            if c.scope_id not in state.scopes:
-                raise AletheiaError("invalid_input", f"unknown scope {c.scope_id!r}")
-            result = {"condition_id": c.id, "bands": c.bands}
-            record("condition_set", {"condition": c.model_dump(mode="json")}, result)
-            return result
-
-        return self._write(principal, key, rationale, run, "set_condition")
+            elif any(i.condition_id == existing.id for i in state.indicators.values()):
+                raise AletheiaError(
+                    "conflict",
+                    "its indicator maps readings onto the bands it has; change the "
+                    "indicator's thresholds with the bands",
+                )
+            else:
+                # New bands: what was measured, or decided, no longer names
+                # one of them.
+                kept |= {
+                    "state": None,
+                    "state_at": None,
+                    "state_from": None,
+                    "decided": [],
+                    "history": [],
+                    "learned": None,
+                }
+        if existing is not None and "control_odds" not in condition:
+            # Keep the figures for bands that are still there.
+            after = condition.get("bands", existing.bands)
+            kept["control_odds"] = {
+                b: x for b, x in existing.control_odds.items() if b in after[1:]
+            }
+        base = existing.model_dump() if existing else {}
+        c = _parse(
+            Condition,
+            base | {"created_by": by, "created_at": self.store.clock()} | kept | condition,
+            "condition",
+        )
+        if c.scope_id not in state.scopes:
+            raise AletheiaError("invalid_input", f"unknown scope {c.scope_id!r}")
+        return {"condition": c.model_dump(mode="json")}, {"condition_id": c.id, "bands": c.bands}
 
     def set_indicator(
         self, principal: Principal, indicator: dict, rationale: str, key: str
@@ -2264,6 +2273,23 @@ class Service:
         band and are no longer signals for an agent to weigh. For the risk
         function, in person."""
         self._require_human(principal, "register indicators")
+
+        def run(tx, record):
+            if "risk_function" not in self._roles(tx.state, principal):
+                raise AletheiaError(
+                    "not_permitted_for_tier", "only the risk function can register indicators"
+                )
+            payload, result = self._indicator_change(tx.state, principal.id, indicator)
+            record("indicator_set", payload, result)
+            return result
+
+        return self._write(principal, key, rationale, run, "set_indicator")
+
+    def _indicator_change(
+        self, state: RegisterState, by: str, indicator: dict
+    ) -> tuple[dict, dict]:
+        """What registering an indicator records, checked against the
+        register, as `by` would register it: the ledger payload and the answer."""
         if not isinstance(indicator, dict):
             raise AletheiaError("invalid_input", "an indicator is an object")
         allowed = {
@@ -2281,49 +2307,40 @@ class Service:
                 "invalid_input", f"unknown field {sorted(set(indicator) - allowed)[0]!r}"
             )
 
-        def run(tx, record):
-            state = tx.state
-            if "risk_function" not in self._roles(state, principal):
-                raise AletheiaError(
-                    "not_permitted_for_tier", "only the risk function can register indicators"
-                )
-            existing = state.indicators.get(str(indicator.get("id", "")))
-            base = existing.model_dump() if existing else {}
-            ind = _parse(
-                Indicator,
-                base | {"created_by": principal.id, "created_at": self.store.clock()} | indicator,
-                "indicator",
+        existing = state.indicators.get(str(indicator.get("id", "")))
+        base = existing.model_dump() if existing else {}
+        ind = _parse(
+            Indicator,
+            base | {"created_by": by, "created_at": self.store.clock()} | indicator,
+            "indicator",
+        )
+        condition = state.conditions.get(ind.condition_id)
+        if condition is None:
+            raise AletheiaError("invalid_input", f"unknown condition {ind.condition_id!r}")
+        if len(ind.thresholds) != len(condition.bands) - 1:
+            raise AletheiaError(
+                "invalid_input",
+                f"{condition.name} has {len(condition.bands)} bands, so give "
+                f"{len(condition.bands) - 1} thresholds: where each band after "
+                f"{condition.bands[0]!r} begins",
             )
-            condition = state.conditions.get(ind.condition_id)
-            if condition is None:
-                raise AletheiaError("invalid_input", f"unknown condition {ind.condition_id!r}")
-            if len(ind.thresholds) != len(condition.bands) - 1:
+        for other in state.indicators.values():
+            if other.id == ind.id:
+                continue
+            if other.source_ref == ind.source_ref:
                 raise AletheiaError(
-                    "invalid_input",
-                    f"{condition.name} has {len(condition.bands)} bands, so give "
-                    f"{len(condition.bands) - 1} thresholds: where each band after "
-                    f"{condition.bands[0]!r} begins",
+                    "conflict", f"{ind.source_ref!r} is already registered as {other.id}"
                 )
-            for other in state.indicators.values():
-                if other.id == ind.id:
-                    continue
-                if other.source_ref == ind.source_ref:
-                    raise AletheiaError(
-                        "conflict", f"{ind.source_ref!r} is already registered as {other.id}"
-                    )
-                if other.condition_id == ind.condition_id:
-                    raise AletheiaError(
-                        "conflict", f"{condition.name} is already measured by {other.id}"
-                    )
-            result = {
-                "indicator_id": ind.id,
-                "condition_id": condition.id,
-                "bands": self._band_edges(condition, ind),
-            }
-            record("indicator_set", {"indicator": ind.model_dump(mode="json")}, result)
-            return result
-
-        return self._write(principal, key, rationale, run, "set_indicator")
+            if other.condition_id == ind.condition_id:
+                raise AletheiaError(
+                    "conflict", f"{condition.name} is already measured by {other.id}"
+                )
+        result = {
+            "indicator_id": ind.id,
+            "condition_id": condition.id,
+            "bands": self._band_edges(condition, ind),
+        }
+        return {"indicator": ind.model_dump(mode="json")}, result
 
     @staticmethod
     def _band_edges(condition: Condition, indicator: Indicator) -> list[dict]:
@@ -3421,6 +3438,124 @@ class Service:
         record("draft_created", {"draft": draft.model_dump(mode="json")}, result)
         return result
 
+    # What a catalogue change sets, the entry it records, and its checker.
+    _CATALOGUE = {
+        "driver": ("driver_set", "_driver_change"),
+        "condition": ("condition_set", "_condition_change"),
+        "indicator": ("indicator_set", "_indicator_change"),
+    }
+
+    def _catalogue_change(
+        self, state: RegisterState, by: str, payload: dict
+    ) -> tuple[str, dict, dict]:
+        """The entry type, ledger payload and answer of a catalogue change,
+        as `by` would make it now."""
+        entry_type, check = self._CATALOGUE[payload["what"]]
+        recorded, result = getattr(self, check)(state, by, payload["spec"])
+        return entry_type, recorded, result
+
+    def draft_catalogue_change(
+        self,
+        principal: Principal,
+        what: str,
+        spec: dict,
+        rationale: str,
+        idempotency_key: str,
+        approver: str | None = None,
+    ) -> dict:
+        """Prepare a change to the risk function's catalogue: a shared driver,
+        a condition, or an indicator that measures one, in the same shape as
+        `set-driver`, `set-condition` and `set-indicator` take. A member of
+        the risk function commits it in person; it is checked now and again
+        then. `approver` names which member; it defaults to the caller when
+        they are one, or to the only one there is."""
+        if what not in self._CATALOGUE:
+            raise AletheiaError("invalid_input", "what is driver, condition or indicator")
+        if not isinstance(spec, dict):
+            raise AletheiaError("invalid_input", "spec is an object")
+
+        def run(tx, record):
+            state = tx.state
+            members = sorted(p for p, roles in state.roles.items() if "risk_function" in roles)
+            if approver is not None:
+                if approver not in members:
+                    raise AletheiaError("invalid_input", f"{approver} is not in the risk function")
+                chosen = approver
+            elif principal.id in members:
+                chosen = principal.id
+            elif len(members) == 1:
+                chosen = members[0]
+            else:
+                raise AletheiaError(
+                    "invalid_input",
+                    "name the approver: one of the risk function, "
+                    + (", ".join(members) if members else "which has no members yet"),
+                )
+            payload = {"what": what, "spec": spec}
+            _, recorded, result = self._catalogue_change(state, chosen, payload)
+            return self._record_draft(
+                tx,
+                record,
+                principal,
+                "catalogue_change",
+                payload,
+                chosen,
+                rationale,
+                {"would_set": {what: recorded[what]} | {"result": result}},
+            )
+
+        return self._write(principal, idempotency_key, rationale, run, "draft_catalogue_change")
+
+    # At most this many signals in one call of record_signals.
+    MAX_SIGNALS = 50
+
+    def record_signals(
+        self,
+        principal: Principal,
+        scope_id: str,
+        source: str,
+        signals: list[dict],
+        rationale: str,
+        idempotency_key: str,
+    ) -> dict:
+        """Record what an agent read as signals on a scope it can see, as a
+        connector would: each {id, title, kind?, body?, url?, observed_at?}.
+        They are kept under the source `reported:<source>`, so they are never
+        taken for a connector's own, and one already recorded is skipped.
+        Planning turns them into jobs like any other signal."""
+        if not isinstance(source, str) or not source.strip() or len(source) > 60:
+            raise AletheiaError("invalid_input", "source is a short name for where they came from")
+        if not isinstance(signals, list) or not signals:
+            raise AletheiaError("invalid_input", "signals is a list of at least one")
+        if len(signals) > self.MAX_SIGNALS:
+            raise AletheiaError("invalid_input", f"at most {self.MAX_SIGNALS} signals in one call")
+        name = f"reported:{source.strip()}"
+
+        def run(tx, record):
+            self._scope(tx.state, principal, scope_id)
+            added = 0
+            for n, raw in enumerate(signals, 1):
+                if not isinstance(raw, dict) or not raw.get("id") or not raw.get("title"):
+                    raise AletheiaError("invalid_input", f"signal {n}: needs an id and a title")
+                signal = _parse(
+                    Signal,
+                    {
+                        **raw,
+                        "id": f"{name}:{raw.get('id')}",
+                        "source": name,
+                        "scope_id": scope_id,
+                        "recorded_at": self.store.clock(),
+                    },
+                    f"signal {n}",
+                )
+                if signal.id in tx.state.signals:
+                    continue
+                record("signal_recorded", {"signal": signal.model_dump(mode="json")}, {})
+                added += 1
+            return {"source": name, "received": len(signals), "new": added}
+
+        return self._write(principal, idempotency_key, rationale, run, "record_signals")
+
     def get_approval(self, principal: Principal, draft_id: str) -> dict:
         state = self.store.read()
         draft = state.drafts.get(draft_id) if isinstance(draft_id, str) else None
@@ -3468,6 +3603,19 @@ class Service:
                     "up_to": self._fmt(breach.limit, accepted["level"]),
                     "until": accepted["expires_at"],
                     "conditions": accepted["conditions"],
+                }
+            elif draft.kind == "catalogue_change":
+                what = draft.payload["what"]
+                _, recorded, _ = self._catalogue_change(state, principal.id, draft.payload)
+                # What the person is setting, without what the register keeps
+                # of its own about it.
+                kept = {"prior", "evidence", "history", "decided", "learned", "state"}
+                kept |= {"state_at", "state_from", "created_at", "created_by"}
+                kept |= {"estimated_at", "estimated_by"}
+                out["would_do"] = {"set": what} | {
+                    k: v
+                    for k, v in recorded[what].items()
+                    if k not in kept and v not in (None, [], {})
                 }
             elif draft.kind == "budget_allocation":
                 out["would_do"] = {
@@ -3527,6 +3675,24 @@ class Service:
             if decision == "decline":
                 result = {"draft_id": draft.id, "status": "declined"}
                 record("draft_declined", {"draft_id": draft.id}, result)
+                return result
+            if draft.kind == "catalogue_change":
+                if "risk_function" not in self._roles(state, principal):
+                    raise AletheiaError(
+                        "not_permitted_for_tier", "only the risk function can commit this"
+                    )
+                try:
+                    entry_type, recorded, effect = self._catalogue_change(
+                        state, principal.id, draft.payload
+                    )
+                except AletheiaError as e:
+                    raise AletheiaError(
+                        "stale_draft",
+                        f"the register has changed since this was drafted: {e.message}",
+                    ) from None
+                result = {"draft_id": draft.id, "status": "committed", **effect}
+                record("draft_committed", {"draft_id": draft.id}, result)
+                record(entry_type, recorded, {})
                 return result
             try:
                 if draft.kind == "acceptance":
