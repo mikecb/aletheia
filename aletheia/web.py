@@ -11,7 +11,9 @@ import base64
 import hashlib
 import hmac
 import json
+import os
 import secrets
+import sys
 import time
 import urllib.parse
 from collections.abc import Callable
@@ -91,6 +93,16 @@ TEMPLATES = {
 {% if who %}<span class="who">{{ who }} · <a href="/logout">Sign out</a></span>{% endif %}</header>
 <main>{% if flash %}<p class="note">{{ flash }}</p>{% endif %}{% block main %}{% endblock %}</main>
 </body></html>""",
+    "claim.html": """{% extends "base.html" %}{% block main %}<h1>Set up Aletheia</h1>
+{% if open %}<p>Aletheia has not been set up. Enter the setup code from the server's log (or its
+<code>ALETHEIA_SETUP_CODE</code>) to create the company and own it, as {{ who }}. Everything
+else is granted from there.</p>
+<form method="post" action="/claim"><input type="hidden" name="csrf" value="{{ csrf }}">
+<p><label>Setup code <input type="text" name="code" size="30" autocomplete="off" required></label></p>
+<p><label>Company <input type="text" name="company" size="40" required></label></p>
+<p><label>Reporting currency <input type="text" name="currency" size="4" value="USD" required></label></p>
+<p>{% if fresh %}<button class="primary">Set up</button>{% else %}<a class="button" href="/login?fresh=1&amp;next=/claim">Sign in again to set up</a>{% endif %}</p></form>
+{% else %}<p>Aletheia has been set up. Ask the risk function for a role.</p>{% endif %}{% endblock %}""",
     "message.html": """{% extends "base.html" %}{% from "macros.html" import again %}
 {% block main %}<h1>{{ title }}</h1>
 <p>{{ message }}</p>{% if sign_in_again %}<p>{{ again(none) }}</p>{% endif %}{% endblock %}""",
@@ -629,18 +641,43 @@ def exchange_code(token_endpoint: str, fields: dict) -> dict:
     return json.loads(body)
 
 
+def first_run_code(
+    service: Service, settings: OidcSettings, given: str | None = None
+) -> str | None:
+    """The code that lets the first person to sign in set Aletheia up (STACK 8),
+    or None once it has been. ALETHEIA_SETUP_CODE where it is set (at least
+    16 characters); otherwise a new one each start, printed to the server's
+    log, which only whoever runs the server can read."""
+    if service.store.read().scopes:
+        return None
+    code = given or os.environ.get("ALETHEIA_SETUP_CODE", "").strip()
+    if code and len(code) < 16:
+        raise SystemExit("ALETHEIA_SETUP_CODE must be at least 16 characters")
+    where = f"{settings.public_url}/claim"
+    if code:
+        print(
+            f"Aletheia is not set up: sign in at {where} with ALETHEIA_SETUP_CODE.", file=sys.stderr
+        )
+        return code
+    code = secrets.token_urlsafe(18)
+    print(f"Aletheia is not set up: sign in at {where} with the setup code {code}", file=sys.stderr)
+    return code
+
+
 def create_app(
     service: Service,
     settings: OidcSettings,
     verifier: OidcVerifier | None = None,
     exchange: Callable[[str, dict], dict] = exchange_code,
     clock: Callable[[], float] = time.time,
+    setup_code: str | None = None,
 ) -> Starlette:
     if len(settings.session_secret) < 32:
         raise SystemExit("ALETHEIA_SESSION_SECRET must be set to at least 32 random characters")
     if not settings.client_id:
         raise SystemExit("ALETHEIA_OIDC_CLIENT_ID is not set; the web view needs it")
     verifier = verifier or OidcVerifier(settings)
+    claim_code = first_run_code(service, settings, setup_code)
     secure = settings.public_url.startswith("https://")
     env = Environment(loader=DictLoader(TEMPLATES), autoescape=select_autoescape(default=True))
     env.filters["money"] = _money
@@ -994,6 +1031,42 @@ def create_app(
         out = service.decide_loss(request.state.who, request.path_params["event_id"], decision)
         return f"The loss event was {out['status']}."
 
+    # --- the first-run claim (STACK 8) ---
+
+    @signed_in
+    async def claim_page(request: Request):
+        open_ = not service.store.read().scopes
+        return page(request, "claim.html", title="Set up Aletheia", open=open_)
+
+    @signed_in
+    async def claim(request: Request):
+        session = request.state.session
+        form = await request.form()
+        if not hmac.compare_digest(str(form.get("csrf", "")), session["csrf"]):
+            return message(
+                request,
+                "That could not be done",
+                "The form was not sent from this site. Nothing was changed.",
+                403,
+            )
+        if not is_fresh(session):
+            return message(
+                request,
+                "Sign in again",
+                f"This needs a sign-in from the last {FRESH_SECONDS // 60} minutes, and yours "
+                "is older. Nothing was changed.",
+                403,
+            )
+        code = str(form.get("code", "")).strip()
+        if claim_code is None or not hmac.compare_digest(code.encode(), claim_code.encode()):
+            raise AletheiaError("not_permitted_for_tier", "That is not the setup code.")
+        who = request.state.who
+        company = " ".join(str(form.get("company", "")).split())
+        currency = str(form.get("currency", "")).strip().upper() or "USD"
+        service.bootstrap(who, company, who.id, {"currency": currency})
+        done = urllib.parse.quote(f"{company} is set up, and owned by {who.id}")
+        return RedirectResponse(f"/?done={done}", status_code=303)
+
     async def stylesheet(request: Request):
         return Response(CSS, media_type="text/css", headers={"Cache-Control": "max-age=3600"})
 
@@ -1004,6 +1077,8 @@ def create_app(
             Route("/risk/{risk_id}", risk),
             Route("/decision/{decision_id}", decision),
             Route("/condition/{condition_id}", condition),
+            Route("/claim", claim_page),
+            Route("/claim", claim, methods=["POST"]),
             Route("/approvals", approvals),
             Route("/approvals/{draft_id}", decide_draft, methods=["POST"]),
             Route("/losses/{event_id}", decide_loss, methods=["POST"]),

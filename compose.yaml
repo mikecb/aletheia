@@ -1,6 +1,7 @@
 # Aletheia: the web view, the worker and the agents loop on one Postgres
 # (STACK 10).
-# `docker compose up -d`, then bootstrap the company once (see README).
+# `docker compose up -d`, then sign in at <ALETHEIA_PUBLIC_URL>/claim with the setup
+# code from `docker compose logs server` to create the company (see README).
 # The tool interface over HTTP is opt-in: `docker compose --profile mcp up -d`.
 
 x-aletheia: &aletheia
@@ -16,6 +17,8 @@ x-aletheia: &aletheia
     ALETHEIA_OIDC_ISSUER: ${ALETHEIA_OIDC_ISSUER:?set the identity provider's issuer URL}
     ALETHEIA_OIDC_AUDIENCE: ${ALETHEIA_OIDC_AUDIENCE:?set what agents' tokens are issued for}
     ALETHEIA_OIDC_PRINCIPAL_CLAIM: ${ALETHEIA_OIDC_PRINCIPAL_CLAIM:-email}  # must match scope owners
+    # Where the web view is: drafts link to it.
+    ALETHEIA_PUBLIC_URL: ${ALETHEIA_PUBLIC_URL:-http://localhost:8080}
     # Clients registered for agents on people's own machines (aletheia agent-login).
     ALETHEIA_OIDC_AGENT_CLIENTS: ${ALETHEIA_OIDC_AGENT_CLIENTS:-}
     # `token` to make every --as on the command line need a sign-in (STACK 8):
@@ -67,6 +70,8 @@ services:
       ALETHEIA_OIDC_CLIENT_SECRET: ${ALETHEIA_OIDC_CLIENT_SECRET:?set the web view's OIDC client secret}
       ALETHEIA_PUBLIC_URL: ${ALETHEIA_PUBLIC_URL:?set where people reach the web view, e.g. https://risk.example.com}
       ALETHEIA_SESSION_SECRET: ${ALETHEIA_SESSION_SECRET:?set at least 32 random characters (openssl rand -hex 32)}
+      # Until set up, /claim takes this code, or one printed in the log (STACK 8).
+      ALETHEIA_SETUP_CODE: ${ALETHEIA_SETUP_CODE:-}
 
   # Time passing: breaches confirmed, escalated and reopened; notifications
   # sent. Also the schedule (aletheia/schedule.toml): Nomos's feeds every 15
