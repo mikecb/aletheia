@@ -87,6 +87,9 @@ class OidcSettings:
     # to one of them, for a person, is that client acting for that person:
     # never the person's own sign-in.
     agent_clients: tuple[str, ...] = ()
+    # Clients registered for a person's own sign-in on the command line
+    # (`aletheia login`, STACK 8). A token issued to one is that person's.
+    cli_clients: tuple[str, ...] = ()
 
     @classmethod
     def from_env(cls, environ=os.environ) -> OidcSettings:
@@ -108,6 +111,11 @@ class OidcSettings:
             agent_clients=tuple(
                 c.strip()
                 for c in environ.get("ALETHEIA_OIDC_AGENT_CLIENTS", "").split(",")
+                if c.strip()
+            ),
+            cli_clients=tuple(
+                c.strip()
+                for c in environ.get("ALETHEIA_OIDC_CLI_CLIENTS", "").split(",")
                 if c.strip()
             ),
         )
@@ -261,6 +269,33 @@ class OidcVerifier:
         actor = act.get("sub") if isinstance(act, dict) else None
         agent = actor.strip() if isinstance(actor, str) and actor.strip() else client
         return claims, who, agent
+
+    def cli_token(self, token: str) -> tuple[dict, str, str | None]:
+        """The claims of a token given to the command line, the person it is
+        for, and the agent carrying it, if one is (STACK 8).
+
+        A token issued to an agent client, or carrying `act`, is read as on
+        the tool interface: an agent acting for its person. Any other must
+        be the person's own: issued for ALETHEIA_OIDC_AUDIENCE, or for one of
+        ALETHEIA_OIDC_CLI_CLIENTS and to that same client, as `aletheia login`
+        gets one. A client's own token is refused either way."""
+        agents, clis = list(self.settings.agent_clients), list(self.settings.cli_clients)
+        claims = self.verify(token, audience=[self.settings.audience, *agents, *clis])
+        client = claims.get("azp") or claims.get("client_id")
+        client = client.strip() if isinstance(client, str) and client.strip() else None
+        if claims.get("act") or client in agents:
+            return self.agent_token(token)
+        aud = claims.get("aud")
+        audiences = [aud] if isinstance(aud, str) else aud if isinstance(aud, list) else []
+        if self.settings.audience not in audiences:
+            if client is None or client not in clis or client not in audiences:
+                raise AuthError("the token was not issued to the sign-in client it is for")
+        if client is not None and claims.get("sub") in (client, f"client-{client}"):
+            raise AuthError("a client's own token does not act for a person")
+        who = self._person(token, claims)
+        if who.startswith("client:"):
+            raise AuthError("a person's token cannot name a service client")
+        return claims, who, None
 
     def _person(self, token: str, claims: dict) -> str:
         """Who a verified access token is for: by its own principal claim

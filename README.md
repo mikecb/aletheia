@@ -197,6 +197,20 @@ and you still commit in the web view. The ledger records the agent beside
 you on each entry it writes. A confidential agent client's secret goes in
 `ALETHEIA_AGENT_CLIENT_SECRET`.
 
+Locally, `--as` names who is acting on the command line, and whoever holds
+the database's address is trusted to say so. A deployment can ask for more
+(STACK 8): register a second device-code client for people's own sign-in,
+and set `ALETHEIA_CLI_SIGN_IN=token`, `ALETHEIA_OIDC_CLI_CLIENTS` (the
+sign-in clients) and `ALETHEIA_CLI_CLIENT` (the one `aletheia login` uses).
+Then every command that takes `--as` or `--owner` needs a token naming that
+person: `aletheia login` keeps one in `~/.config/aletheia/cli-token.json`,
+or set `ALETHEIA_TOKEN`. A token from `aletheia agent-token` acts as that
+agent and can never commit what only a person may. Setting up, granting,
+the catalogue and allowances, approving, declining, and confirming or
+rejecting a loss need your own token from a sign-in in the last 15 minutes
+(the token's `auth_time`), as in the web view. The database's address stays
+an administrator's secret: this closes the command line, not the database.
+
 ![A scope in breach: limits used, the loss curve, and where the loss comes from](docs/screenshots/03-scope-platform-breached.png)
 
 More screenshots are in [`docs/screenshots`](docs/screenshots).

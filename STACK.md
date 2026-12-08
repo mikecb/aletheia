@@ -525,6 +525,20 @@ As built:
   kept, by a SHA-256 hash of the token and never the token, until the token
   expires, for at most 1024 tokens; a refusal is not kept, and a failed call
   refuses naming only its status or kind of failure.
+- **A sign-in on the command line, where a deployment asks** (2026-12-08,
+  as Pallas STACK 20; Mike chose it opt-in). `ALETHEIA_CLI_SIGN_IN=token`
+  (default `as`, unchanged) makes every command that names a person by
+  `--as` or `--owner` need a token naming that person, in `ALETHEIA_TOKEN`
+  or kept by `aletheia login` (device code, a client in
+  `ALETHEIA_OIDC_CLI_CLIENTS`). `OidcVerifier.cli_token` reads an agent
+  client's token as the tool interface does, so the agent is recorded and
+  is never a person in person; any other must be made out to Aletheia or to
+  a listed sign-in client and issued to it. The commands DESIGN 8.3 keeps
+  for a person (`clisignin.IN_PERSON`: bootstrap, grant-role, set-driver,
+  set-condition, set-indicator, set-unmodelled, set-diversification,
+  approve, decline, confirm-loss, reject-loss) need the person's own token
+  with an `auth_time` in the last 15 minutes. It closes the command line,
+  not the database: whoever holds its address can still write to it.
 - **Aletheia as a client** (2026-12-07). To read a sibling's feeds Aletheia
   is a service client of the same provider. `ingest feed --client-env
   PREFIX` reads `PREFIX_CLIENT_ID` and `PREFIX_CLIENT_SECRET` (for Nomos,
