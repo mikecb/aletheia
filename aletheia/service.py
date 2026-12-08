@@ -278,6 +278,7 @@ class Service:
                         rationale=rationale.strip(),
                         idempotency_key=key,
                         job_id=principal.job_id,
+                        agent=principal.agent,
                         recorded_at=self.store.clock(),
                     )
                 )

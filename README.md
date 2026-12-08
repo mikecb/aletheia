@@ -169,6 +169,32 @@ used as scope owners. Put both behind TLS. The web view is where budgets, scope
 changes, acceptances and reported losses are committed in person; the
 `approve` and `confirm-loss` commands remain for local use.
 
+### Connect an agent
+
+A Claude on your own machine reaches the tool interface with a token that
+acts for you, without the database or a shell on the server. Register a
+client for agents at the provider with the device code grant (in Pocket ID,
+a public OIDC client with device code allowed), list it in
+`ALETHEIA_OIDC_AGENT_CLIENTS` on the server, and sign in once:
+
+```sh
+uv run aletheia agent-login --issuer https://your-idp.example.com --client claude-laptop
+```
+
+It prints a link and a code; open the link, sign in, and approve. The token
+is kept in `~/.config/aletheia/agent-token.json`, readable only by you, and
+renewed when it nears its end. Point Claude Code at the server with it:
+
+```json
+{"mcpServers": {"aletheia": {"type": "http", "url": "https://risk.example.com/mcp",
+  "headersHelper": "aletheia agent-token --headers"}}}
+```
+
+The agent acts as you, never as your own sign-in: it can propose and draft,
+and you still commit in the web view. The ledger records the agent beside
+you on each entry it writes. A confidential agent client's secret goes in
+`ALETHEIA_AGENT_CLIENT_SECRET`.
+
 ![A scope in breach: limits used, the loss curve, and where the loss comes from](docs/screenshots/03-scope-platform-breached.png)
 
 More screenshots are in [`docs/screenshots`](docs/screenshots).

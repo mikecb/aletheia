@@ -929,6 +929,10 @@ class Principal(Model):
     # Set for a platform agent: the job it is running and its role.
     job_id: str | None = None
     role: str | None = None
+    # The agent acting for a person over HTTP, where one is: the client its
+    # token was issued to, or the token's `act` subject (STACK 8). Recorded
+    # on each ledger entry it writes.
+    agent: str | None = None
 
 
 # --- ledger ------------------------------------------------------------------
@@ -995,4 +999,5 @@ class Entry(Model):
     rationale: str = ""
     idempotency_key: str | None = None
     job_id: str | None = None
+    agent: str | None = None
     recorded_at: datetime
