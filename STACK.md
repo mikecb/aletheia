@@ -539,6 +539,11 @@ As built:
   approve, decline, confirm-loss, reject-loss) need the person's own token
   with an `auth_time` in the last 15 minutes. It closes the command line,
   not the database: whoever holds its address can still write to it.
+- **Every draft links to its card** (2026-12-08, as Pallas STACK 21). A
+  draft's result and its `commit_draft` item in `list_my_actions` carry
+  `link`, `ALETHEIA_PUBLIC_URL/approvals#draft-<id>`, and the Approvals
+  page's card has that id. The link comes from configuration, never the
+  request. `how_to_commit` stays, for local use.
 - **Aletheia as a client** (2026-12-07). To read a sibling's feeds Aletheia
   is a service client of the same provider. `ingest feed --client-env
   PREFIX` reads `PREFIX_CLIENT_ID` and `PREFIX_CLIENT_SECRET` (for Nomos,

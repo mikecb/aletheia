@@ -25,7 +25,9 @@ confirms a reported loss with `aletheia confirm-loss <event_id>`. Two of these
 were added to the catalogue in phase 3: `withdraw_evidence` (2.4) and
 `list_jobs` (2.7). The rest arrive with
 the phases they belong to. A person commits a draft in the web view, or
-locally with `aletheia approve <draft_id>`.
+locally with `aletheia approve <draft_id>`. Every draft, and each one waiting
+in `list_my_actions`, carries `link`: `ALETHEIA_PUBLIC_URL/approvals#draft-<id>`,
+the Approvals page at that draft. Hand the approver the link.
 
 ## 1. Conventions
 

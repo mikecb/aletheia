@@ -822,3 +822,17 @@ def test_a_catalogue_change_an_agent_drafted_is_committed_in_the_web_view(browse
     )
     assert done.status_code in (302, 303)
     assert s.store.read().drivers["drv_war"].estimated_by == "rita"
+
+
+def test_a_draft_links_to_its_card_on_the_approvals_page(browser, company, monkeypatch):
+    monkeypatch.setenv("ALETHEIA_PUBLIC_URL", "https://risk.example.test/")
+    draft = draft_budget(company)
+    link = f"https://risk.example.test/approvals#draft-{draft}"
+    [item] = [
+        i
+        for i in company.service.list_my_actions(agent("ceo"))["actions"]
+        if i.get("draft_id") == draft
+    ]
+    assert item["link"] == link
+    browser.sign_in("ceo")
+    assert f'id="draft-{draft}"' in browser.client.get("/approvals").text

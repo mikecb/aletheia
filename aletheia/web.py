@@ -347,7 +347,7 @@ and <a href="/risk/{{ d.risk_ids[1] }}">{{ d.titles[1] }}</a> ({{ d.scopes[1] }}
 sign-in from the last {{ fresh_minutes }} minutes{% if not fresh %}: yours is older, so sign in again to
 decide{% endif %}.</p>
 {% if not drafts and not losses %}<p>Nothing is waiting for you.</p>{% endif %}
-{% for d in drafts %}<div class="card"><h2>{{ d.kind|replace("_", " ")|capitalize }}</h2>
+{% for d in drafts %}<div class="card" id="draft-{{ d.draft_id }}"><h2>{{ d.kind|replace("_", " ")|capitalize }}</h2>
 <p class="muted">Prepared by {{ d.drafted_by }} on {{ d.created_at[:10] }}. Their reason: “{{ d.untrusted_rationale }}”</p>
 {% if d.cannot_be_committed %}<p class="note">This can no longer be committed: {{ d.cannot_be_committed }}</p>
 {% else %}<p><strong>Committing this will do exactly the following.</strong></p>
