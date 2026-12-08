@@ -512,6 +512,19 @@ As built:
   and prints the header, for Claude Code's `headersHelper`. Neither opens
   the database: an agent on a laptop never has it, unlike the `--as`
   commands, which trust whoever holds the database's address.
+- **Who an agent's token is for, from userinfo** (2026-12-08, as in Pallas).
+  Pocket ID never puts `email` in an access token, so a token an agent
+  client gets by the device grant names the person by `sub` alone and was
+  refused. Where a verified token on the tool interface lacks the principal
+  claim, Aletheia asks the provider's userinfo endpoint (OpenID Connect Core
+  5.3, `userinfo_endpoint` in its published configuration, https only) with
+  that token. The answer is taken only if its `sub` is the token's own, and
+  its principal claim and `email_verified` are held to the same rules as a
+  token's. A client's own token is refused before anything is asked; a
+  token that carries the claim is read with no call. A verified answer is
+  kept, by a SHA-256 hash of the token and never the token, until the token
+  expires, for at most 1024 tokens; a refusal is not kept, and a failed call
+  refuses naming only its status or kind of failure.
 - **Aletheia as a client** (2026-12-07). To read a sibling's feeds Aletheia
   is a service client of the same provider. `ingest feed --client-env
   PREFIX` reads `PREFIX_CLIENT_ID` and `PREFIX_CLIENT_SECRET` (for Nomos,

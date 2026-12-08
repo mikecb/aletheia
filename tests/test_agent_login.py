@@ -285,3 +285,87 @@ def test_agent_token_prints_headers_for_claude_code(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out) == {"Authorization": "Bearer at-9"}
     main(["agent-token", "--file", str(path)])
     assert capsys.readouterr().out.strip() == "at-9"
+
+
+# --- who an agent's token is for, from the provider's userinfo (STACK 8) --------------
+
+USERINFO = f"{ISSUER}/api/oidc/userinfo"
+
+
+def asking(idp, answers: dict, asked: list, endpoint=USERINFO):
+    """A verifier for `idp` whose configuration names `endpoint`, answering
+    userinfo from `answers` by the token's subject."""
+    from aletheia.auth import OidcVerifier
+    from tests.idp import settings
+
+    def fetch(url):
+        doc = idp.fetch(url)
+        if url.endswith("/.well-known/openid-configuration") and endpoint:
+            doc = doc | {"userinfo_endpoint": endpoint}
+        return doc
+
+    def userinfo(url, token):
+        assert url == endpoint
+        import jwt
+
+        sub = jwt.decode(token, options={"verify_signature": False})["sub"]
+        asked.append(sub)
+        if isinstance(answers.get(sub), Exception):
+            raise answers[sub]
+        return answers.get(sub, {"sub": sub})
+
+    return OidcVerifier(
+        settings(agent_clients=("claude-laptop",)),
+        fetch=idp.fetch if not endpoint else fetch,
+        userinfo=userinfo,
+    )
+
+
+def test_a_token_without_email_is_asked_of_userinfo_once(idp):
+    asked: list = []
+    v = asking(idp, {"u-dana": {"sub": "u-dana", "email": "dana", "email_verified": True}}, asked)
+    token = laptop(idp, email=None, email_verified=None)
+    for _ in range(2):
+        _, who, agent = v.agent_token(token)
+        assert (who, agent) == ("dana", "claude-laptop")
+    assert asked == ["u-dana"]  # kept until the token expires
+    v.agent_token(laptop(idp))  # carries the email: no call
+    assert asked == ["u-dana"]
+
+
+def test_userinfo_must_be_for_the_tokens_own_subject_and_verified(idp):
+    from aletheia import http
+
+    asked: list = []
+    answers = {
+        "u-eve": {"sub": "u-dana", "email": "dana", "email_verified": True},
+        "u-unv": {"sub": "u-unv", "email": "dana", "email_verified": False},
+        "u-none": {"sub": "u-none"},
+        "u-401": http.FetchError("https://id.example.test/api/oidc/userinfo answered 401"),
+        "u-bad": ValueError("not json"),
+    }
+    v = asking(idp, answers, asked)
+    cases = {
+        "u-eve": "for someone else",
+        "u-unv": "not verified",
+        "u-none": "no email claim",
+        "u-401": "answered 401",
+        "u-bad": r"could not be asked \(ValueError\)",
+    }
+    for sub, why in cases.items():
+        with pytest.raises(AuthError, match=why):
+            v.agent_token(laptop(idp, email=None, email_verified=None, sub=sub))
+    with pytest.raises(AuthError):
+        v.agent_token(laptop(idp, email=None, email_verified=None, sub="u-unv"))
+    assert asked.count("u-unv") == 2  # a refusal is not kept
+    asked.clear()
+    with pytest.raises(AuthError, match="does not act for a person"):
+        v.agent_token(laptop(idp, email=None, email_verified=None, sub="claude-laptop"))
+    assert asked == []
+
+
+def test_userinfo_endpoint_must_be_published_and_https(idp):
+    token = laptop(idp, email=None, email_verified=None)
+    for endpoint, why in ((None, "no email claim"), ("http://id.example.test/ui", "not https")):
+        with pytest.raises(AuthError, match=why):
+            asking(idp, {}, [], endpoint=endpoint).agent_token(token)

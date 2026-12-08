@@ -175,7 +175,9 @@ A Claude on your own machine reaches the tool interface with a token that
 acts for you, without the database or a shell on the server. Register a
 client for agents at the provider with the device code grant (in Pocket ID,
 a public OIDC client with device code allowed), list it in
-`ALETHEIA_OIDC_AGENT_CLIENTS` on the server, and sign in once:
+`ALETHEIA_OIDC_AGENT_CLIENTS` on the server, and sign in once. Pocket ID
+leaves the email out of such tokens; Aletheia then asks the provider's
+userinfo endpoint who the token is for (STACK 8):
 
 ```sh
 uv run aletheia agent-login --issuer https://your-idp.example.com --client claude-laptop
