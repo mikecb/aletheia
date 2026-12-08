@@ -7,6 +7,7 @@ they sign in themselves."""
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import threading
@@ -33,6 +34,9 @@ MAX_DOCUMENT = 256 * 1024
 # provider rotates its keys rarely and publishes a new one before signing
 # with it; anyone can make up a key id.
 KEY_REFRESH_INTERVAL = 60.0
+# The most answers from the provider's userinfo endpoint kept at once, each
+# until its token expires (STACK 8).
+USERINFO_CACHE = 1024
 
 
 def fetch_json(url: str, timeout: float = 10) -> dict:
@@ -47,6 +51,22 @@ def fetch_json(url: str, timeout: float = 10) -> dict:
     doc = json.loads(body)
     if not isinstance(doc, dict):
         raise ValueError(f"{url} did not return a JSON object")
+    return doc
+
+
+def fetch_userinfo(url: str, token: str, timeout: float = 10) -> dict:
+    """GET the provider's userinfo endpoint (OpenID Connect Core 5.3) with an
+    access token as the bearer, and read the JSON object answered."""
+    body = http.request(
+        url,
+        headers={"Accept": "application/json", "Authorization": f"Bearer {token}"},
+        timeout=timeout,
+        max_bytes=MAX_DOCUMENT,
+        retries=0,
+    )
+    doc = json.loads(body)
+    if not isinstance(doc, dict):
+        raise AuthError("the identity provider's answer is not a JSON object")
     return doc
 
 
@@ -67,6 +87,9 @@ class OidcSettings:
     # to one of them, for a person, is that client acting for that person:
     # never the person's own sign-in.
     agent_clients: tuple[str, ...] = ()
+    # Clients registered for a person's own sign-in on the command line
+    # (`aletheia login`, STACK 8). A token issued to one is that person's.
+    cli_clients: tuple[str, ...] = ()
 
     @classmethod
     def from_env(cls, environ=os.environ) -> OidcSettings:
@@ -90,6 +113,11 @@ class OidcSettings:
                 for c in environ.get("ALETHEIA_OIDC_AGENT_CLIENTS", "").split(",")
                 if c.strip()
             ),
+            cli_clients=tuple(
+                c.strip()
+                for c in environ.get("ALETHEIA_OIDC_CLI_CLIENTS", "").split(",")
+                if c.strip()
+            ),
         )
 
 
@@ -101,9 +129,17 @@ class OidcVerifier:
         leeway: float = 30,
         refresh_interval: float = KEY_REFRESH_INTERVAL,
         clock: Callable[[], float] = time.monotonic,
+        userinfo: Callable[[str, str], dict] = fetch_userinfo,
+        wall: Callable[[], float] = time.time,
     ):
         self.settings, self._fetch, self._leeway = settings, fetch, leeway
         self._refresh_interval, self._clock = refresh_interval, clock
+        self._userinfo, self._wall = userinfo, wall
+        # Who an access token without the principal claim is for, as the
+        # userinfo endpoint said: by a hash of the token (never the token),
+        # with the token's expiry.
+        self._who: dict[str, tuple[float, str]] = {}
+        self._who_lock = threading.Lock()
         self._config: dict | None = None
         self._keys: dict[str, jwt.PyJWK] = {}
         self._keys_read_at: float | None = None
@@ -212,8 +248,10 @@ class OidcVerifier:
         way the token must name a person; a client's own token, got with no
         person signed in, is refused. The agent is the `act` claim's subject
         where the provider sends one (RFC 8693), and otherwise the client the
-        token was issued to. Only standard claims are read, so any OpenID
-        Connect provider will do."""
+        token was issued to. A provider that leaves the principal claim out
+        of its access tokens, as Pocket ID does, is asked by its userinfo
+        endpoint (STACK 8). Only standard claims and endpoints are used, so
+        any OpenID Connect provider will do."""
         agents = list(self.settings.agent_clients)
         claims = self.verify(token, audience=[self.settings.audience, *agents])
         client = claims.get("azp") or claims.get("client_id")
@@ -226,11 +264,80 @@ class OidcVerifier:
                 raise AuthError("the token was not issued to the agent client it is for")
         if client is not None and claims.get("sub") in (client, f"client-{client}"):
             raise AuthError("a client's own token does not act for a person")
-        who = self.principal(claims)
+        who = self._person(token, claims)
         act = claims.get("act")
         actor = act.get("sub") if isinstance(act, dict) else None
         agent = actor.strip() if isinstance(actor, str) and actor.strip() else client
         return claims, who, agent
+
+    def cli_token(self, token: str) -> tuple[dict, str, str | None]:
+        """The claims of a token given to the command line, the person it is
+        for, and the agent carrying it, if one is (STACK 8).
+
+        A token issued to an agent client, or carrying `act`, is read as on
+        the tool interface: an agent acting for its person. Any other must
+        be the person's own: issued for ALETHEIA_OIDC_AUDIENCE, or for one of
+        ALETHEIA_OIDC_CLI_CLIENTS and to that same client, as `aletheia login`
+        gets one. A client's own token is refused either way."""
+        agents, clis = list(self.settings.agent_clients), list(self.settings.cli_clients)
+        claims = self.verify(token, audience=[self.settings.audience, *agents, *clis])
+        client = claims.get("azp") or claims.get("client_id")
+        client = client.strip() if isinstance(client, str) and client.strip() else None
+        if claims.get("act") or client in agents:
+            return self.agent_token(token)
+        aud = claims.get("aud")
+        audiences = [aud] if isinstance(aud, str) else aud if isinstance(aud, list) else []
+        if self.settings.audience not in audiences:
+            if client is None or client not in clis or client not in audiences:
+                raise AuthError("the token was not issued to the sign-in client it is for")
+        if client is not None and claims.get("sub") in (client, f"client-{client}"):
+            raise AuthError("a client's own token does not act for a person")
+        who = self._person(token, claims)
+        if who.startswith("client:"):
+            raise AuthError("a person's token cannot name a service client")
+        return claims, who, None
+
+    def _person(self, token: str, claims: dict) -> str:
+        """Who a verified access token is for: by its own principal claim
+        where it carries one, else by the provider's userinfo endpoint,
+        asked with the token, whose `sub` must be the token's."""
+        claim = self.settings.principal_claim
+        own = claims.get(claim)
+        if isinstance(own, str) and own.strip():
+            return self.principal(claims)
+        key = hashlib.sha256(token.encode()).hexdigest()
+        now = self._wall()
+        with self._who_lock:
+            held = self._who.get(key)
+        if held is not None and held[0] > now:
+            return held[1]
+        sub = claims.get("sub")
+        endpoint = str(self.config().get("userinfo_endpoint") or "")
+        if not isinstance(sub, str) or not sub or not endpoint:
+            raise AuthError(f"the token has no {claim} claim to say who it is for")
+        if not endpoint.startswith("https://") and not endpoint.startswith("http://localhost"):
+            raise AuthError("the identity provider's userinfo endpoint is not https")
+        try:
+            info = self._userinfo(endpoint, token)
+        except AuthError:
+            raise
+        except Exception as e:  # noqa: BLE001 - any failure refuses, naming only its kind
+            detail = str(e) if isinstance(e, http.FetchError) else type(e).__name__
+            raise AuthError(
+                f"the identity provider's userinfo endpoint could not be asked ({detail})"
+            ) from None
+        if info.get("sub") != sub:
+            raise AuthError("the identity provider's userinfo is for someone else")
+        who = self.principal({claim: info.get(claim), "email_verified": info.get("email_verified")})
+        exp = claims.get("exp")
+        until = float(exp) if isinstance(exp, int | float) else now
+        with self._who_lock:
+            for k in [k for k, (t, _) in self._who.items() if t <= now]:
+                del self._who[k]
+            while len(self._who) >= USERINFO_CACHE:
+                del self._who[next(iter(self._who))]
+            self._who[key] = (until, who)
+        return who
 
     def principal(self, claims: dict) -> str:
         """Who the token is for, by the configured claim."""

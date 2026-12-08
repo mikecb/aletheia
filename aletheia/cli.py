@@ -154,26 +154,45 @@ def _run_scheduled(service: Service, store, tasks: list[schedule.Task]) -> dict:
     )
 
 
-def _agent_login(args) -> None:
-    """Neither opens the database: an agent on a laptop never has it."""
-    from pathlib import Path
-
-    from . import agentlogin
+def _sign_in(args) -> None:
+    """Where the deployment asks (ALETHEIA_CLI_SIGN_IN=token), a command that
+    names a person by `--as` or `--owner` needs a token for that person."""
+    from . import clisignin
     from .auth import AuthError
 
-    path = Path(args.file) if args.file else agentlogin.default_file()
-    secret = os.environ.get("ALETHEIA_AGENT_CLIENT_SECRET") or None
+    named = [v for v in (getattr(args, "who", None), getattr(args, "owner", None)) if v]
+    if not named or not clisignin.required():
+        return
+    try:
+        signed = clisignin.check(
+            args.command, named, clisignin.token(), clisignin.verifier_from_env()
+        )
+    except AuthError as e:
+        sys.exit(str(e))
+    args.agent = signed.agent
+
+
+def _agent_login(args) -> None:
+    """None opens the database: an agent on a laptop never has it."""
+    from pathlib import Path
+
+    from . import agentlogin, clisignin
+    from .auth import AuthError
+
+    person = args.command == "login"
+    default = clisignin.default_file() if person else agentlogin.default_file()
+    path = Path(args.file) if args.file else default
+    prefix = "ALETHEIA_CLI_CLIENT" if person else "ALETHEIA_AGENT_CLIENT"
+    secret = os.environ.get(f"{prefix}_SECRET") or None
     try:
         if args.command == "agent-token":
             token = agentlogin.current(path, secret)
             print(json.dumps({"Authorization": f"Bearer {token}"}) if args.headers else token)
             return
         issuer = args.issuer or os.environ.get("ALETHEIA_OIDC_ISSUER")
-        client = args.client or os.environ.get("ALETHEIA_AGENT_CLIENT")
+        client = args.client or os.environ.get(prefix)
         if not issuer or not client:
-            sys.exit(
-                "Give --issuer and --client, or set ALETHEIA_OIDC_ISSUER and ALETHEIA_AGENT_CLIENT."
-            )
+            sys.exit(f"Give --issuer and --client, or set ALETHEIA_OIDC_ISSUER and {prefix}.")
         login = agentlogin.DeviceLogin(issuer, client, secret)
         started = login.start(args.scope or agentlogin.DEFAULT_SCOPE)
         link = started.get("verification_uri_complete") or started.get("verification_uri")
@@ -461,6 +480,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--client", help="the agent client's id; default ALETHEIA_AGENT_CLIENT")
     p.add_argument("--scope", help="what to ask for; default 'openid email profile offline_access'")
     p.add_argument("--file", help="where to keep the token")
+    p = sub.add_parser("login", help="sign in on this machine as yourself, by device code")
+    p.add_argument("--issuer", help="the identity provider; default ALETHEIA_OIDC_ISSUER")
+    p.add_argument("--client", help="the sign-in client's id; default ALETHEIA_CLI_CLIENT")
+    p.add_argument("--scope", help="what to ask for; default 'openid email profile offline_access'")
+    p.add_argument("--file", help="where to keep the token")
     p = sub.add_parser("agent-token", help="the agent's token, renewed if near its end")
     p.add_argument("--file", help="where the token is kept")
     p.add_argument("--headers", action="store_true", help="as JSON headers, for headersHelper")
@@ -473,8 +497,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
-    if args.command in ("agent-login", "agent-token"):
+    if args.command in ("agent-login", "agent-token", "login"):
         return _agent_login(args)
+    _sign_in(args)
     service, store = _service()
     try:
         out = _run(args, service, store)
@@ -486,8 +511,12 @@ def main(argv: list[str] | None = None) -> None:
 
 
 def _run(args, service: Service, store: PostgresStore):
+    agent = getattr(args, "agent", None)
+
     def person() -> Principal:
-        return Principal(id=args.who, human=True)
+        # Where the deployment asks for a token (STACK 8), an agent's token
+        # makes them its agent, never a person in person.
+        return Principal(id=args.who, human=agent is None, agent=agent)
 
     match args.command:
         case "init-db":
@@ -495,7 +524,7 @@ def _run(args, service: Service, store: PostgresStore):
             return {"ok": True}
         case "bootstrap":
             return service.bootstrap(
-                Principal(id=args.owner, human=True),
+                Principal(id=args.owner, human=agent is None, agent=agent),
                 args.company,
                 args.owner,
                 {"currency": args.currency},

@@ -512,6 +512,46 @@ As built:
   and prints the header, for Claude Code's `headersHelper`. Neither opens
   the database: an agent on a laptop never has it, unlike the `--as`
   commands, which trust whoever holds the database's address.
+- **Who an agent's token is for, from userinfo** (2026-12-08, as in Pallas).
+  Pocket ID never puts `email` in an access token, so a token an agent
+  client gets by the device grant names the person by `sub` alone and was
+  refused. Where a verified token on the tool interface lacks the principal
+  claim, Aletheia asks the provider's userinfo endpoint (OpenID Connect Core
+  5.3, `userinfo_endpoint` in its published configuration, https only) with
+  that token. The answer is taken only if its `sub` is the token's own, and
+  its principal claim and `email_verified` are held to the same rules as a
+  token's. A client's own token is refused before anything is asked; a
+  token that carries the claim is read with no call. A verified answer is
+  kept, by a SHA-256 hash of the token and never the token, until the token
+  expires, for at most 1024 tokens; a refusal is not kept, and a failed call
+  refuses naming only its status or kind of failure.
+- **A sign-in on the command line, where a deployment asks** (2026-12-08,
+  as Pallas STACK 20; Mike chose it opt-in). `ALETHEIA_CLI_SIGN_IN=token`
+  (default `as`, unchanged) makes every command that names a person by
+  `--as` or `--owner` need a token naming that person, in `ALETHEIA_TOKEN`
+  or kept by `aletheia login` (device code, a client in
+  `ALETHEIA_OIDC_CLI_CLIENTS`). `OidcVerifier.cli_token` reads an agent
+  client's token as the tool interface does, so the agent is recorded and
+  is never a person in person; any other must be made out to Aletheia or to
+  a listed sign-in client and issued to it. The commands DESIGN 8.3 keeps
+  for a person (`clisignin.IN_PERSON`: bootstrap, grant-role, set-driver,
+  set-condition, set-indicator, set-unmodelled, set-diversification,
+  approve, decline, confirm-loss, reject-loss) need the person's own token
+  with an `auth_time` in the last 15 minutes. It closes the command line,
+  not the database: whoever holds its address can still write to it.
+- **Every draft links to its card** (2026-12-08, as Pallas STACK 21). A
+  draft's result and its `commit_draft` item in `list_my_actions` carry
+  `link`, `ALETHEIA_PUBLIC_URL/approvals#draft-<id>`, and the Approvals
+  page's card has that id. The link comes from configuration, never the
+  request. `how_to_commit` stays, for local use.
+- **Every write can be tried first** (2026-12-08, as Pallas STACK 22). Each
+  tool that takes an idempotency key also takes `dry_run`: it runs as for
+  real inside `store.dry_run()`, under which a transaction is worked out and
+  then dropped (rolled back in Postgres, never applied in memory), and the
+  answer gains `"dry_run": true, "written": false`. One mechanism for every
+  tool, so it cannot drift from the real call. Nothing outside the stores is
+  touched on a write's path (notifications are delivered later), so nothing
+  escapes; the trials cache may keep a simulation, which is only a cache.
 - **Aletheia as a client** (2026-12-07). To read a sibling's feeds Aletheia
   is a service client of the same provider. `ingest feed --client-env
   PREFIX` reads `PREFIX_CLIENT_ID` and `PREFIX_CLIENT_SECRET` (for Nomos,

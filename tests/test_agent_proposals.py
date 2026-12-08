@@ -20,6 +20,7 @@ def test_an_agent_drafts_a_driver_and_the_risk_function_commits_it(company):
     out = s.draft_catalogue_change(by_agent("pat"), "driver", DRIVER, "seen in three reports", "d1")
     # Rita is the only member of the risk function, so it waits for her.
     assert out["approver"] == "rita" and out["status"] == "waiting"
+    assert out["link"] == f"http://localhost:8080/approvals#draft-{out['draft_id']}"
     assert out["would_set"]["driver"]["name"] == "War in the region"
     assert "drv_war" not in s.store.read().drivers
     draft = out["draft_id"]

@@ -25,7 +25,9 @@ confirms a reported loss with `aletheia confirm-loss <event_id>`. Two of these
 were added to the catalogue in phase 3: `withdraw_evidence` (2.4) and
 `list_jobs` (2.7). The rest arrive with
 the phases they belong to. A person commits a draft in the web view, or
-locally with `aletheia approve <draft_id>`.
+locally with `aletheia approve <draft_id>`. Every draft, and each one waiting
+in `list_my_actions`, carries `link`: `ALETHEIA_PUBLIC_URL/approvals#draft-<id>`,
+the Approvals page at that draft. Hand the approver the link.
 
 ## 1. Conventions
 
@@ -55,6 +57,11 @@ does not reveal what exists elsewhere.
   call with the same key returns the original result and records nothing new.
 - `rationale` (write, decide, and draft tools, required): a short reason, kept
   in the ledger.
+- `dry_run` (every tool that takes an `idempotency_key`, default false): the
+  call is checked and worked out exactly as for real, refused for the same
+  reasons, and answers as it would, with `"dry_run": true, "written": false`;
+  nothing is kept, ids in the answer are not held, and the key is not used
+  up. Use it to show a person the plan before acting.
 
 **Common outputs.**
 

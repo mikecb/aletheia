@@ -212,3 +212,26 @@ def test_an_agent_can_work_a_breach_end_to_end(servers, company):
     company.service.commit_draft(person("ceo"), accept["draft_id"])
     listed = {b["limit"]: b["status"] for b in tool(pat, "list_breaches")["breaches"]}
     assert listed == {due[0]["limit"]: "accepted", due[1]["limit"]: "open"}
+
+
+def test_every_write_can_be_tried_first_and_a_dry_run_keeps_nothing(servers, company):
+    ceo = servers["ceo"]
+    for t in asyncio.run(ceo.list_tools()):
+        props = t.input_schema["properties"]
+        assert ("dry_run" in props) == ("idempotency_key" in props), t.name
+        assert "dry_run" not in t.input_schema.get("required", []), t.name
+    args = dict(
+        scope_id=company.root,
+        rationale="plan",
+        idempotency_key="b-dry",
+        limits={"eal": 9_000_000, "tail": 30_000_000},
+    )
+    before = len(company.store.entries())
+    tried = tool(ceo, "draft_budget_allocation", dry_run=True, **args)
+    assert tried["status"] == "waiting" and tried["dry_run"] and not tried["written"]
+    assert len(company.store.entries()) == before
+    assert tried["draft_id"] not in company.store.read().drafts
+    # The same key afterwards is a first call, not a replay of the dry run.
+    done = tool(ceo, "draft_budget_allocation", **args)
+    assert "dry_run" not in done and done["draft_id"] in company.store.read().drafts
+    assert len(company.store.entries()) > before

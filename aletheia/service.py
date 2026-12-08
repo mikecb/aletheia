@@ -147,6 +147,10 @@ def _parse(model, data, what: str):
         ) from None
 
 
+def _public_url() -> str:
+    return os.environ.get("ALETHEIA_PUBLIC_URL", "http://localhost:8080").rstrip("/")
+
+
 class _ReadThrough:
     """Reads cached trial vectors but never stores hypothetical ones."""
 
@@ -777,6 +781,7 @@ class Service:
                         **self._draft_scope(state, draft),
                         "drafted_by": draft.drafted_by,
                         "how": "A person must commit this on the approval surface.",
+                        "link": f"{_public_url()}/approvals#draft-{draft.id}",
                         "since": draft.created_at.isoformat(),
                     }
                 )
@@ -3433,6 +3438,8 @@ class Service:
             "status": "waiting",
             "approver": approver,
             "how_to_commit": f"{approver} commits it in person: aletheia approve {draft.id}",
+            # Where the approver commits it: the web view, at its card (STACK 8).
+            "link": f"{_public_url()}/approvals#draft-{draft.id}",
             **preview,
         }
         record("draft_created", {"draft": draft.model_dump(mode="json")}, result)

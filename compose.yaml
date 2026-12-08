@@ -16,6 +16,13 @@ x-aletheia: &aletheia
     ALETHEIA_OIDC_ISSUER: ${ALETHEIA_OIDC_ISSUER:?set the identity provider's issuer URL}
     ALETHEIA_OIDC_AUDIENCE: ${ALETHEIA_OIDC_AUDIENCE:?set what agents' tokens are issued for}
     ALETHEIA_OIDC_PRINCIPAL_CLAIM: ${ALETHEIA_OIDC_PRINCIPAL_CLAIM:-email}  # must match scope owners
+    # Clients registered for agents on people's own machines (aletheia agent-login).
+    ALETHEIA_OIDC_AGENT_CLIENTS: ${ALETHEIA_OIDC_AGENT_CLIENTS:-}
+    # `token` to make every --as on the command line need a sign-in (STACK 8):
+    # run `aletheia login` in the container first, with a client listed here.
+    ALETHEIA_CLI_SIGN_IN: ${ALETHEIA_CLI_SIGN_IN:-as}
+    ALETHEIA_OIDC_CLI_CLIENTS: ${ALETHEIA_OIDC_CLI_CLIENTS:-}
+    ALETHEIA_CLI_CLIENT: ${ALETHEIA_CLI_CLIENT:-}
     # Notifications are posted here (a Slack incoming-webhook URL works); held until set.
     ALETHEIA_WEBHOOK_URL: ${ALETHEIA_WEBHOOK_URL:-}
     # Aletheia's own service client, for reading Nomos's feeds (--client-env ALETHEIA_NOMOS).
@@ -144,8 +151,6 @@ services:
     environment:
       <<: *env
       ALETHEIA_MCP_URL: ${ALETHEIA_MCP_URL:-http://localhost:8000/mcp}  # where it is published
-      # Clients registered for agents on people's own machines (aletheia agent-login).
-      ALETHEIA_OIDC_AGENT_CLIENTS: ${ALETHEIA_OIDC_AGENT_CLIENTS:-}
 
 volumes:
   db:

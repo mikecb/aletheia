@@ -8,6 +8,7 @@ import json
 import zlib
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import UTC, datetime
 from typing import NamedTuple, Protocol
 
@@ -86,6 +87,20 @@ class _MemoryTx:
         return entry
 
 
+# Set for the length of a dry run (STACK 8): every transaction begun under it
+# is worked out in full and then dropped, never kept.
+DRY_RUN: ContextVar[bool] = ContextVar("aletheia_dry_run", default=False)
+
+
+@contextmanager
+def dry_run() -> Iterator[None]:
+    token = DRY_RUN.set(True)
+    try:
+        yield
+    finally:
+        DRY_RUN.reset(token)
+
+
 class MemoryStore:
     def __init__(self, clock: Clock = utcnow):
         self.clock = clock
@@ -98,6 +113,8 @@ class MemoryStore:
     def transaction(self) -> Iterator[_MemoryTx]:
         tx = _MemoryTx(self)
         yield tx
+        if DRY_RUN.get():
+            return
         self._entries.extend(tx.pending)
         self._state = tx.state
 
@@ -235,6 +252,9 @@ class PostgresStore:
             cur.execute("SELECT pg_advisory_xact_lock(%s)", (_LOCK,))
             tx = _PostgresTx(cur, self._load(cur))
             yield tx
+            if DRY_RUN.get():
+                conn.rollback()
+                return
             if tx.dirty:
                 cur.execute(
                     "INSERT INTO register (id, seq, state) VALUES (true, %s, %s::jsonb)"
