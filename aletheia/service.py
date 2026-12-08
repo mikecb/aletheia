@@ -487,43 +487,58 @@ class Service:
         clears it, so the scope uses the one above. For the risk function, in
         person."""
         self._require_human(principal, "set the diversification credit")
-        if share is not None and (
-            isinstance(share, bool) or not isinstance(share, (int, float)) or not 0 <= share <= 1
-        ):
-            raise AletheiaError("invalid_input", "share is between 0 and 1, or none to clear it")
+        self._check_share(share)
 
         def run(tx, record):
-            state = tx.state
-            if "risk_function" not in self._roles(state, principal):
+            if "risk_function" not in self._roles(tx.state, principal):
                 raise AletheiaError(
                     "not_permitted_for_tier",
                     "only the risk function sets the diversification credit",
                 )
-            if scope_id not in state.scopes:
-                raise _not_found("scope")
-            after = state.model_copy(deep=True)
-            if share is None:
-                after.diversification.pop(scope_id, None)
-            else:
-                after.diversification[scope_id] = float(share)
-            # Lowering it never undoes an allocation already made; where one
-            # now rests on more credit than is allowed, the scope says so.
-            trials = exp.Trials(after, self.store)
-            result = {
-                "scope_id": scope_id,
-                "share": share,
-                "here_and_below": {
-                    sid: view
-                    for sid in sorted(after.subtree(scope_id))
-                    if (view := self._diversification_view(after, trials, sid)) is not None
-                },
-            }
-            record("diversification_set", {"scope_id": scope_id, "share": share}, result)
+            entry_type, recorded, result = self._diversification_change(
+                tx.state, principal.id, {"scope_id": scope_id, "share": share}
+            )
+            record(entry_type, recorded, result)
             return result
 
         return self._write(
             principal, f"diversification:{scope_id}:{share}:{rationale}", rationale, run
         )
+
+    @staticmethod
+    def _check_share(share) -> None:
+        if share is not None and (
+            isinstance(share, bool) or not isinstance(share, (int, float)) or not 0 <= share <= 1
+        ):
+            raise AletheiaError("invalid_input", "share is between 0 and 1, or none to clear it")
+
+    def _diversification_change(
+        self, state: RegisterState, by: str, payload: dict
+    ) -> tuple[str, dict, dict]:
+        """The entry, ledger payload and answer of setting a scope's
+        diversification credit, as it would be made now."""
+        scope_id, share = payload["scope_id"], payload["share"]
+        self._check_share(share)
+        if scope_id not in state.scopes:
+            raise _not_found("scope")
+        after = state.model_copy(deep=True)
+        if share is None:
+            after.diversification.pop(scope_id, None)
+        else:
+            after.diversification[scope_id] = float(share)
+        # Lowering it never undoes an allocation already made; where one
+        # now rests on more credit than is allowed, the scope says so.
+        trials = exp.Trials(after, self.store)
+        result = {
+            "scope_id": scope_id,
+            "share": share,
+            "here_and_below": {
+                sid: view
+                for sid in sorted(after.subtree(scope_id))
+                if (view := self._diversification_view(after, trials, sid)) is not None
+            },
+        }
+        return "diversification_set", {"scope_id": scope_id, "share": share}, result
 
     def _diversification_view(
         self, state: RegisterState, trials: exp.Trials, scope_id: str
@@ -595,20 +610,30 @@ class Service:
 
     def grant_role(self, principal: Principal, to: str, role: str) -> dict:
         self._require_human(principal, "grant roles")
-        if role not in ROLES:
-            raise AletheiaError("invalid_input", f"role must be one of {', '.join(ROLES)}")
 
         def run(tx, record):
-            root = tx.state.root()
-            if root is None or root.owner != principal.id:
-                raise AletheiaError(
-                    "not_permitted_for_tier", "only the company owner can grant roles"
-                )
-            result = {"principal": to, "role": role}
-            record("role_granted", {"principal": to, "role": role}, result)
+            entry_type, recorded, result = self._role_grant_change(
+                tx.state, principal.id, {"principal": to, "role": role}
+            )
+            record(entry_type, recorded, result)
             return result
 
         return self._write(principal, f"grant:{to}:{role}", f"Grant {role} to {to}.", run)
+
+    @staticmethod
+    def _role_grant_change(state: RegisterState, by: str, payload: dict) -> tuple[str, dict, dict]:
+        """The entry, ledger payload and answer of giving a role, as `by`
+        would give it now. Only the company owner gives roles."""
+        to, role = payload["principal"], payload["role"]
+        if role not in ROLES:
+            raise AletheiaError("invalid_input", f"role must be one of {', '.join(ROLES)}")
+        if not isinstance(to, str) or not to.strip() or len(to) > 200:
+            raise AletheiaError("invalid_input", "to is the subject their sign-in names")
+        root = state.root()
+        if root is None or root.owner != by:
+            raise AletheiaError("not_permitted_for_tier", "only the company owner can grant roles")
+        result = {"principal": to, "role": role}
+        return "role_granted", {"principal": to, "role": role}, result
 
     @staticmethod
     def _from_arrival_curve(driver: dict) -> dict:
@@ -3483,21 +3508,7 @@ class Service:
 
         def run(tx, record):
             state = tx.state
-            members = sorted(p for p, roles in state.roles.items() if "risk_function" in roles)
-            if approver is not None:
-                if approver not in members:
-                    raise AletheiaError("invalid_input", f"{approver} is not in the risk function")
-                chosen = approver
-            elif principal.id in members:
-                chosen = principal.id
-            elif len(members) == 1:
-                chosen = members[0]
-            else:
-                raise AletheiaError(
-                    "invalid_input",
-                    "name the approver: one of the risk function, "
-                    + (", ".join(members) if members else "which has no members yet"),
-                )
+            chosen = self._risk_function_approver(state, principal, approver)
             payload = {"what": what, "spec": spec}
             _, recorded, result = self._catalogue_change(state, chosen, payload)
             return self._record_draft(
@@ -3512,6 +3523,110 @@ class Service:
             )
 
         return self._write(principal, idempotency_key, rationale, run, "draft_catalogue_change")
+
+    def _risk_function_approver(
+        self, state: RegisterState, principal: Principal, approver: str | None
+    ) -> str:
+        """Which member of the risk function commits a draft: the one named,
+        else the caller when they are one, else the only one there is."""
+        members = sorted(p for p, roles in state.roles.items() if "risk_function" in roles)
+        if approver is not None:
+            if approver not in members:
+                raise AletheiaError("invalid_input", f"{approver} is not in the risk function")
+            return approver
+        if principal.id in members:
+            return principal.id
+        if len(members) == 1:
+            return members[0]
+        raise AletheiaError(
+            "invalid_input",
+            "name the approver: one of the risk function, "
+            + (", ".join(members) if members else "which has no members yet"),
+        )
+
+    def draft_role_grant(
+        self,
+        principal: Principal,
+        to: str,
+        role: str,
+        rationale: str,
+        idempotency_key: str,
+    ) -> dict:
+        """Prepare giving `to` a role, for the company owner to commit in
+        person. Prepared by the owner's agent or a member of the risk
+        function; it is checked now and again when committed."""
+
+        def run(tx, record):
+            state = tx.state
+            root = state.root()
+            if root is None:
+                raise AletheiaError("conflict", "Aletheia has not been set up")
+            mine = self._roles(state, principal)
+            if principal.id != root.owner and "risk_function" not in mine:
+                raise AletheiaError(
+                    "not_permitted_for_tier",
+                    "only the company owner or the risk function prepares a role grant",
+                )
+            payload = {"principal": to, "role": role}
+            _, recorded, result = self._role_grant_change(state, root.owner, payload)
+            held = sorted(state.roles.get(to, []))
+            if role in held:
+                raise AletheiaError("conflict", f"{to} already holds {role}")
+            return self._record_draft(
+                tx,
+                record,
+                principal,
+                "role_grant",
+                payload,
+                root.owner,
+                rationale,
+                {"would_give": result, "roles_before": held, "roles_after": sorted({*held, role})},
+            )
+
+        return self._write(principal, idempotency_key, rationale, run, "draft_role_grant")
+
+    def draft_diversification(
+        self,
+        principal: Principal,
+        scope_id: str,
+        share: float | None,
+        rationale: str,
+        idempotency_key: str,
+        approver: str | None = None,
+    ) -> dict:
+        """Prepare setting how much of its children's diversification benefit
+        a scope may allocate on (0 to 1; None clears it), for a member of the
+        risk function to commit in person. Shows the benefit, the credit
+        allowed and the credit in use at the scope and every one below."""
+        self._check_share(share)
+
+        def run(tx, record):
+            state = tx.state
+            self._scope(state, principal, scope_id)
+            chosen = self._risk_function_approver(state, principal, approver)
+            payload = {"scope_id": scope_id, "share": share}
+            _, _, result = self._diversification_change(state, chosen, payload)
+            before = state.diversification.get(scope_id)
+            return self._record_draft(
+                tx,
+                record,
+                principal,
+                "diversification",
+                payload,
+                chosen,
+                rationale,
+                {"share_before": before, "would_set": result},
+            )
+
+        return self._write(principal, idempotency_key, rationale, run, "draft_diversification")
+
+    # Drafts that, committed, record one entry of their own: the checker
+    # that works it out as the committer would make it now, and who commits.
+    _SIMPLE_DRAFTS = {
+        "catalogue_change": ("_catalogue_change", "risk_function"),
+        "role_grant": ("_role_grant_change", "owner"),
+        "diversification": ("_diversification_change", "risk_function"),
+    }
 
     # At most this many signals in one call of record_signals.
     MAX_SIGNALS = 50
@@ -3624,6 +3739,31 @@ class Service:
                     for k, v in recorded[what].items()
                     if k not in kept and v not in (None, [], {})
                 }
+            elif draft.kind == "role_grant":
+                _, _, result = self._role_grant_change(state, principal.id, draft.payload)
+                out["would_do"] = {
+                    "give": result["principal"],
+                    "the_role": result["role"],
+                    "roles_now": sorted(state.roles.get(result["principal"], [])),
+                }
+            elif draft.kind == "diversification":
+                _, _, result = self._diversification_change(state, principal.id, draft.payload)
+                share = result["share"]
+                out["would_do"] = {
+                    "scope": names[result["scope_id"]],
+                    "credit_share_now": state.diversification.get(result["scope_id"]),
+                    "credit_share_after": "inherited from above" if share is None else share,
+                    "here_and_below": [
+                        {"scope": names[sid]}
+                        | {
+                            k: view[k]
+                            for k in ("benefit", "credit_allowed", "credit_in_use")
+                            if k in view
+                        }
+                        | ({"note": view["note"]} if "note" in view else {})
+                        for sid, view in result["here_and_below"].items()
+                    ],
+                }
             elif draft.kind == "budget_allocation":
                 out["would_do"] = {
                     "budgets": [
@@ -3683,13 +3823,21 @@ class Service:
                 result = {"draft_id": draft.id, "status": "declined"}
                 record("draft_declined", {"draft_id": draft.id}, result)
                 return result
-            if draft.kind == "catalogue_change":
-                if "risk_function" not in self._roles(state, principal):
+            if draft.kind in self._SIMPLE_DRAFTS:
+                check, needs = self._SIMPLE_DRAFTS[draft.kind]
+                if needs == "risk_function" and "risk_function" not in self._roles(
+                    state, principal
+                ):
                     raise AletheiaError(
                         "not_permitted_for_tier", "only the risk function can commit this"
                     )
+                root = state.root()
+                if needs == "owner" and (root is None or root.owner != principal.id):
+                    raise AletheiaError(
+                        "not_permitted_for_tier", "only the company owner can commit this"
+                    )
                 try:
-                    entry_type, recorded, effect = self._catalogue_change(
+                    entry_type, recorded, effect = getattr(self, check)(
                         state, principal.id, draft.payload
                     )
                 except AletheiaError as e:

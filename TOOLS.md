@@ -13,6 +13,7 @@ each named for a task someone actually has.
 `decide_proposal`, `draft_budget_allocation`, `draft_scope_change` (add, move
 or merge a scope, change an owner, move a risk), `get_approval`, `what_if`, `list_breaches`,
 `get_breach`, `respond_to_breach`, `draft_acceptance`, `draft_catalogue_change`,
+`draft_role_grant`, `draft_diversification`,
 `record_signals`, `explain_change`,
 `withdraw_evidence`, `get_job`, `complete_job`, `list_jobs`,
 `report_loss_event`, `get_calibration`, `challenge_estimate`, `propose_repool`,
@@ -151,6 +152,8 @@ view after signing in.
 | `draft_acceptance` | Draft | A parent owner's acceptance of a child's excess: the amount or probability, the term, the conditions. Intangible limits route to the CEO. |
 | `draft_scope_change` | Draft | Add, move, or merge scopes, change an owner, or move a risk to another scope (which is how a scope is split). Shows the budgets as they would be and the breaches that would pass to a new owner. Committed by the owner of the lowest scope containing everything affected. |
 | `draft_catalogue_change` | Draft | A shared driver, a condition, or an indicator that measures one, in the shape `set-driver`, `set-condition` and `set-indicator` take, for a member of the risk function to commit in person. Checked when drafted and again when committed. `approver` names the member; by default the caller if they are one, or the only one. |
+| `draft_role_grant` | Draft | Give someone the `risk_function` or `audit` role, for the company owner to commit in person. Prepared by the owner's agent or the risk function's. Shows their roles before and after. |
+| `draft_diversification` | Draft | How much of its children's measured diversification benefit a scope may allocate on (0 to 1, or null to use the one above), for a member of the risk function to commit in person, as `set-diversification` does. Shows the benefit, credit allowed and credit in use at the scope and below. |
 | `record_signals` | Write | What the caller read, recorded as signals on a scope they can see, up to 50 at a time, as a connector would: kept under `reported:<source>`, apart from the connectors' own, and one already recorded is skipped. Planning turns them into jobs like any other. |
 | `get_approval` | Read | The status of a draft or requested approval: waiting, committed, declined, or expired. |
 

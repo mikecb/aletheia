@@ -134,3 +134,65 @@ def test_an_agent_records_signals_on_a_scope_it_can_see(company):
     s.plan_jobs()
     jobs = s.store.read().jobs.values()
     assert any("reported:drills:INC-7" in j.signal_ids for j in jobs)
+
+
+def test_an_agent_drafts_a_role_grant_and_only_the_company_owner_commits_it(company):
+    s = company.service
+    # Only the owner's agent or the risk function's prepares one.
+    with pytest.raises(AletheiaError) as e:
+        s.draft_role_grant(by_agent("pat"), "amy", "audit", "joins audit", "g0")
+    assert e.value.code == "not_permitted_for_tier"
+    with pytest.raises(AletheiaError) as e:
+        s.draft_role_grant(by_agent("ceo"), "amy", "god", "joins audit", "g1")
+    assert e.value.code == "invalid_input"
+    with pytest.raises(AletheiaError) as e:  # a role held is not drafted again
+        s.draft_role_grant(by_agent("ceo"), "rita", "risk_function", "again", "g2")
+    assert e.value.code == "conflict"
+
+    out = s.draft_role_grant(by_agent("rita"), "amy", "audit", "joins internal audit", "g3")
+    assert out["approver"] == "ceo" and out["status"] == "waiting"
+    assert out["roles_before"] == [] and out["roles_after"] == ["audit"]
+    assert out["link"].endswith(f"/approvals#draft-{out['draft_id']}")
+    assert "amy" not in s.store.read().roles
+    [waiting] = [a for a in s.list_my_actions(person("ceo"))["actions"] if a.get("draft_id")]
+    assert waiting["kind"] == "role_grant"
+    preview = s.preview_draft(person("ceo"), out["draft_id"])
+    assert preview["would_do"] == {"give": "amy", "the_role": "audit", "roles_now": []}
+
+    with pytest.raises(AletheiaError) as e:
+        s.commit_draft(by_agent("ceo"), out["draft_id"])
+    assert e.value.code == "not_permitted_for_tier"
+    with pytest.raises(AletheiaError):  # the risk function cannot commit it
+        s.commit_draft(person("rita"), out["draft_id"])
+    done = s.commit_draft(person("ceo"), out["draft_id"])
+    assert done["status"] == "committed" and done["role"] == "audit"
+    assert s.store.read().roles["amy"] == ["audit"]
+    assert s.verify()["consistent"]
+
+
+def test_an_agent_drafts_the_diversification_credit_and_the_risk_function_commits_it(company):
+    s = company.service
+    with pytest.raises(AletheiaError) as e:
+        s.draft_diversification(by_agent("ceo"), company.root, 1.5, "too much", "v0")
+    assert e.value.code == "invalid_input"
+    out = s.draft_diversification(by_agent("ceo"), company.root, 0.5, "measured on drivers", "v1")
+    assert out["approver"] == "rita" and out["share_before"] is None
+    assert out["would_set"]["share"] == 0.5
+    assert company.root not in s.store.read().diversification
+
+    preview = s.preview_draft(person("rita"), out["draft_id"])
+    assert preview["would_do"]["scope"] == "Acme"
+    assert preview["would_do"]["credit_share_after"] == 0.5
+
+    with pytest.raises(AletheiaError) as e:
+        s.commit_draft(by_agent("rita"), out["draft_id"])
+    assert e.value.code == "not_permitted_for_tier"
+    done = s.commit_draft(person("rita"), out["draft_id"])
+    assert done["status"] == "committed" and done["share"] == 0.5
+    assert s.store.read().diversification[company.root] == 0.5
+
+    # Clearing it is drafted the same way.
+    clear = s.draft_diversification(agent("rita"), company.root, None, "back to none", "v2")
+    s.commit_draft(person("rita"), clear["draft_id"])
+    assert company.root not in s.store.read().diversification
+    assert s.verify()["consistent"]
