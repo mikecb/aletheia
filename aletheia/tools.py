@@ -75,6 +75,7 @@ ALL_TOOLS = {
     "draft_catalogue_change",
     "draft_role_grant",
     "draft_diversification",
+    "list_eval_standing",
     "record_signals",
     "get_approval",
     "what_if",
@@ -984,6 +985,14 @@ def build_server(
         return call(
             service.draft_catalogue_change, what, spec, rationale, idempotency_key, approver
         )
+
+    @server.tool()
+    def list_eval_standing() -> dict:
+        """For each platform agent role, whether its agents may apply judged
+        evidence at once (below the materiality threshold, moving no budget
+        state): only while its latest evaluation, on the model the agents
+        run, meets the bar. Below it, the owner decides. Says why."""
+        return call(service.list_eval_standing)
 
     @server.tool()
     def draft_role_grant(to: str, role: str, rationale: str, idempotency_key: str) -> dict:

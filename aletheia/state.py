@@ -54,6 +54,8 @@ class RegisterState(Model):
     # allocate on (DESIGN 6.2). A scope without one uses the nearest one above
     # it; none anywhere means no credit.
     diversification: dict[str, float] = {}
+    # Each platform agent role's latest evaluation (evalbar.py), by role.
+    eval_results: dict[str, dict[str, Any]] = {}
     # Outside data recorded for a reference class, by "<class>|<factor>"
     # (see pooling.py).
     class_data: dict[str, dict[str, Any]] = {}
@@ -218,6 +220,8 @@ def apply(state: RegisterState, entry: Entry) -> None:
                 state.unmodelled.pop(p["scope_id"], None)
             else:
                 state.unmodelled[p["scope_id"]] = p["share"]
+        case "eval_recorded":
+            state.eval_results[p["role"]] = {k: v for k, v in p.items() if k != "result"}
         case "diversification_set":
             if p["share"] is None:
                 state.diversification.pop(p["scope_id"], None)

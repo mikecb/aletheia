@@ -576,6 +576,21 @@ As built:
   now and again when committed, and the commit records the command's own
   entry after the draft committed. Both stay in person (DESIGN 8.3): an
   agent's token cannot commit them.
+- **Auto-apply earned by evaluations** (2026-12-08, as Pallas STACK 25).
+  Judged evidence below the materiality threshold that moves no budget
+  state applies at once (DESIGN 8.3), which trusted the agent's judgement
+  whether or not anyone had measured it. With `ALETHEIA_EVAL_BAR` set (the
+  share of evaluation runs that pass), an agent's judged evidence, on a risk
+  or a driver, applies at once only while its role's latest result meets the
+  bar, on the model the agents run (`ALETHEIA_AGENT_MODEL`, else the
+  runner's default), recorded within `ALETHEIA_EVAL_MAX_AGE_DAYS` (90). The
+  role is the job's; a person's own agent is held to `update`'s. Below the
+  bar it is a proposal to the owner, with the reason. Observed evidence and
+  a person's own submissions are not gated; unset, there is no bar.
+  `aletheia eval --record --as PERSON --model M` keeps each role's runs and
+  passes as an `eval_recorded` entry, by a person in the risk function
+  only, so a role never vouches for itself. `list_eval_standing` says where
+  each role stands and why (`evalbar.py`).
 - **Aletheia as a client** (2026-12-07). To read a sibling's feeds Aletheia
   is a service client of the same provider. `ingest feed --client-env
   PREFIX` reads `PREFIX_CLIENT_ID` and `PREFIX_CLIENT_SECRET` (for Nomos,

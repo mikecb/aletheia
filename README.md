@@ -383,6 +383,15 @@ whether data went in as data. The summary prints; the full record, with every
 piece of evidence and the agent's own report, goes to `.aletheia/evals/`. It
 uses its own database, `aletheia_eval`, which it erases between runs.
 
+With `ALETHEIA_EVAL_BAR` set (such as 0.8), an agent's judged evidence
+applies at once only while its role's result meets the bar on the model the
+agents run; otherwise the owner decides. A person in the risk function
+records a result where it counts:
+
+```sh
+uv run aletheia eval --repeat 3 --backend claude-api --model claude-opus-5-5 --record --as rita
+```
+
 ## Develop
 
 ```sh

@@ -22,7 +22,7 @@ def _service() -> tuple[Service, PostgresStore]:
     return Service(store), store
 
 
-def _eval(args) -> dict:
+def _eval(args, keep_in: Service | None = None, person=None) -> dict:
     from datetime import UTC, datetime
     from pathlib import Path
 
@@ -73,7 +73,30 @@ def _eval(args) -> dict:
     out = Path(args.out or f".aletheia/evals/{datetime.now(UTC):%Y%m%dT%H%M%SZ}")
     out.mkdir(parents=True, exist_ok=True)
     (out / "results.json").write_text(json.dumps(results, indent=2, default=str))
-    return evals.summarize(results) | {"results": str(out / "results.json")}
+    summary = evals.summarize(results) | {"results": str(out / "results.json")}
+    if keep_in is not None:
+        summary["recorded"] = _record_eval(args, keep_in, person(), results)
+    return summary
+
+
+def _record_eval(args, service: Service, who: Principal, results: list[dict]) -> list[dict]:
+    """Each role's result, kept where Aletheia runs (STACK 8)."""
+    from datetime import UTC, datetime
+
+    from . import evalbar
+
+    # The API runner's default is known; Claude Code's is whatever its login has.
+    api = args.backend == "claude-api"
+    model = (args.model or evalbar.current_model()) if api else args.model
+    if not model:
+        raise SystemExit("--record needs --model: the result counts only for that model")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
+    return [
+        service.record_eval(
+            who, role, model, r["runs"], r["passed"], r["by_scenario"], f"cli:eval:{role}:{stamp}"
+        )
+        for role, r in evalbar.by_role(results).items()
+    ]
 
 
 # What a feed's records are, and so what reading them records.
@@ -424,6 +447,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--regrade", help="grade the runs in a saved results.json instead of running")
     p.add_argument("--grader-model", help="model for the grader (default claude-sonnet-5-5)")
     p.add_argument("--grader-backend", default="claude-code", choices=["claude-code", "claude-api"])
+    p.add_argument(
+        "--record",
+        action="store_true",
+        help="keep each role's result in ALETHEIA_DATABASE_URL, where it decides auto-apply",
+    )
+    p.add_argument("--as", dest="who", help="with --record: who records it, in the risk function")
     p = sub.add_parser("agents", help="create or update the agents on Claude Managed Agents")
     p.add_argument("action", choices=["sync"])
     p.add_argument("--model")
@@ -679,7 +708,9 @@ def _run(args, service: Service, store: PostgresStore):
                 runner = ClaudeCodeRunner(model=args.model)
             return run_queued(service, runner, args.limit)
         case "eval":
-            return _eval(args)
+            if args.record and not args.who:
+                raise SystemExit("--record needs --as: a person in the risk function")
+            return _eval(args, service if args.record else None, person if args.record else None)
         case "agents":
             import anthropic
 
