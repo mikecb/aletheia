@@ -154,6 +154,37 @@ def _run_scheduled(service: Service, store, tasks: list[schedule.Task]) -> dict:
     )
 
 
+def _agent_login(args) -> None:
+    """Neither opens the database: an agent on a laptop never has it."""
+    from pathlib import Path
+
+    from . import agentlogin
+    from .auth import AuthError
+
+    path = Path(args.file) if args.file else agentlogin.default_file()
+    secret = os.environ.get("ALETHEIA_AGENT_CLIENT_SECRET") or None
+    try:
+        if args.command == "agent-token":
+            token = agentlogin.current(path, secret)
+            print(json.dumps({"Authorization": f"Bearer {token}"}) if args.headers else token)
+            return
+        issuer = args.issuer or os.environ.get("ALETHEIA_OIDC_ISSUER")
+        client = args.client or os.environ.get("ALETHEIA_AGENT_CLIENT")
+        if not issuer or not client:
+            sys.exit(
+                "Give --issuer and --client, or set ALETHEIA_OIDC_ISSUER and ALETHEIA_AGENT_CLIENT."
+            )
+        login = agentlogin.DeviceLogin(issuer, client, secret)
+        started = login.start(args.scope or agentlogin.DEFAULT_SCOPE)
+        link = started.get("verification_uri_complete") or started.get("verification_uri")
+        print(f"Open {link}", file=sys.stderr)
+        print(f"and confirm the code {started.get('user_code')}.", file=sys.stderr)
+        agentlogin.save(path, login.wait(started))
+        print(f"Signed in. The token is kept in {path}.", file=sys.stderr)
+    except AuthError as e:
+        sys.exit(str(e))
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="aletheia")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -423,6 +454,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--http", action="store_true")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
+    p = sub.add_parser(
+        "agent-login", help="sign in an agent on this machine to act for you, by device code"
+    )
+    p.add_argument("--issuer", help="the identity provider; default ALETHEIA_OIDC_ISSUER")
+    p.add_argument("--client", help="the agent client's id; default ALETHEIA_AGENT_CLIENT")
+    p.add_argument("--scope", help="what to ask for; default 'openid email profile offline_access'")
+    p.add_argument("--file", help="where to keep the token")
+    p = sub.add_parser("agent-token", help="the agent's token, renewed if near its end")
+    p.add_argument("--file", help="where the token is kept")
+    p.add_argument("--headers", action="store_true", help="as JSON headers, for headersHelper")
     p = sub.add_parser("web", help="run the web view: read-only pages and approvals")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8080)
@@ -432,6 +473,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
+    if args.command in ("agent-login", "agent-token"):
+        return _agent_login(args)
     service, store = _service()
     try:
         out = _run(args, service, store)

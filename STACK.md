@@ -482,6 +482,22 @@ As built:
   action.
 - Platform agents do not use this path: their jobs run in the worker under an
   identity tied to the job.
+- **Agents acting for a person** (2026-12-08, as in Pallas). A token on the
+  tool interface is accepted when it is issued for `ALETHEIA_OIDC_AUDIENCE`,
+  as before, or for a client listed in `ALETHEIA_OIDC_AGENT_CLIENTS` and to
+  that same client (`azp` or `client_id`): Pocket ID, which has no token
+  exchange, puts the asking client in `aud`. Either way it must name a
+  person; a client's own token (`sub` the client, or `client-<id>`) is
+  refused. The agent is the `act` claim's subject where a provider sends one
+  (RFC 8693), and otherwise the client, so any OpenID Connect provider will
+  do. It is recorded in the ledger's `agent` column beside the principal.
+  Such a token is still never a person's own sign-in. `aletheia agent-login`
+  gets one on a person's own machine by the device authorization grant
+  (RFC 8628) and keeps it, with its refresh token, in a file only they can
+  read; `aletheia agent-token --headers` renews it a minute before its end
+  and prints the header, for Claude Code's `headersHelper`. Neither opens
+  the database: an agent on a laptop never has it, unlike the `--as`
+  commands, which trust whoever holds the database's address.
 - **Aletheia as a client** (2026-12-07). To read a sibling's feeds Aletheia
   is a service client of the same provider. `ingest feed --client-env
   PREFIX` reads `PREFIX_CLIENT_ID` and `PREFIX_CLIENT_SECRET` (for Nomos,

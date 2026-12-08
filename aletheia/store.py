@@ -138,6 +138,7 @@ CREATE TABLE IF NOT EXISTS ledger (
     job_id          text
 );
 ALTER TABLE ledger ADD COLUMN IF NOT EXISTS job_id text;
+ALTER TABLE ledger ADD COLUMN IF NOT EXISTS agent text;
 
 CREATE OR REPLACE FUNCTION ledger_is_append_only() RETURNS trigger AS $$
 BEGIN
@@ -186,7 +187,8 @@ class _PostgresTx:
     def append(self, entry: Entry) -> Entry:
         self._cur.execute(
             "INSERT INTO ledger (id, type, payload, principal, rationale, idempotency_key,"
-            " recorded_at, job_id) VALUES (%s, %s, %s::jsonb, %s, %s, %s, %s, %s) RETURNING seq",
+            " recorded_at, job_id, agent) VALUES (%s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s)"
+            " RETURNING seq",
             (
                 entry.id,
                 entry.type,
@@ -196,6 +198,7 @@ class _PostgresTx:
                 entry.idempotency_key,
                 entry.recorded_at,
                 entry.job_id,
+                entry.agent,
             ),
         )
         entry = entry.model_copy(update={"seq": self._cur.fetchone()[0]})
@@ -249,7 +252,7 @@ class PostgresStore:
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute(
                 "SELECT seq, id, type, payload, principal, rationale, idempotency_key,"
-                " recorded_at, job_id FROM ledger WHERE %s::timestamptz IS NULL OR recorded_at <= %s"
+                " recorded_at, job_id, agent FROM ledger WHERE %s::timestamptz IS NULL OR recorded_at <= %s"
                 " ORDER BY seq",
                 (until, until),
             )
@@ -264,6 +267,7 @@ class PostgresStore:
                     idempotency_key=r[6],
                     recorded_at=r[7],
                     job_id=r[8],
+                    agent=r[9],
                 )
                 for r in cur.fetchall()
             ]

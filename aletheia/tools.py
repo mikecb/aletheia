@@ -139,7 +139,8 @@ def build_server(
         if token is None or not token.subject:
             raise ToolError("not_signed_in: this request carries no valid sign-in")
         # A token an agent carries is never a person's own sign-in.
-        return Principal(id=token.subject, human=False)
+        agent = token.client_id if token.client_id != "unknown" else None
+        return Principal(id=token.subject, human=False, agent=agent)
 
     def call(fn, *args, **kwargs) -> dict:
         try:

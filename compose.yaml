@@ -144,6 +144,8 @@ services:
     environment:
       <<: *env
       ALETHEIA_MCP_URL: ${ALETHEIA_MCP_URL:-http://localhost:8000/mcp}  # where it is published
+      # Clients registered for agents on people's own machines (aletheia agent-login).
+      ALETHEIA_OIDC_AGENT_CLIENTS: ${ALETHEIA_OIDC_AGENT_CLIENTS:-}
 
 volumes:
   db:
