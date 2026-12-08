@@ -544,6 +544,14 @@ As built:
   `link`, `ALETHEIA_PUBLIC_URL/approvals#draft-<id>`, and the Approvals
   page's card has that id. The link comes from configuration, never the
   request. `how_to_commit` stays, for local use.
+- **Every write can be tried first** (2026-12-08, as Pallas STACK 22). Each
+  tool that takes an idempotency key also takes `dry_run`: it runs as for
+  real inside `store.dry_run()`, under which a transaction is worked out and
+  then dropped (rolled back in Postgres, never applied in memory), and the
+  answer gains `"dry_run": true, "written": false`. One mechanism for every
+  tool, so it cannot drift from the real call. Nothing outside the stores is
+  touched on a write's path (notifications are delivered later), so nothing
+  escapes; the trials cache may keep a simulation, which is only a cache.
 - **Aletheia as a client** (2026-12-07). To read a sibling's feeds Aletheia
   is a service client of the same provider. `ingest feed --client-env
   PREFIX` reads `PREFIX_CLIENT_ID` and `PREFIX_CLIENT_SECRET` (for Nomos,
