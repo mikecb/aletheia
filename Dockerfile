@@ -36,6 +36,8 @@ COPY --from=build /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
 WORKDIR /app
 USER aletheia
+# A volume mounted here starts with this owner (compose's `agents`).
+RUN mkdir .aletheia
 EXPOSE 8080 8000
 ENTRYPOINT ["aletheia"]
 CMD ["web", "--host", "0.0.0.0", "--port", "8080"]

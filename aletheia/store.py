@@ -9,7 +9,7 @@ import zlib
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
 import numpy as np
 
@@ -39,6 +39,17 @@ class Store(Protocol):
     def entries(self, until: datetime | None = None) -> list[Entry]: ...
     def get_trials(self, key: str) -> RiskTrials | None: ...
     def put_trials(self, key: str, trials: RiskTrials) -> None: ...
+    def last_run(self, task: str) -> ScheduledRun | None: ...
+    def record_run(self, task: str, at: datetime, ok: bool, detail: str) -> None: ...
+
+
+class ScheduledRun(NamedTuple):
+    """The last time the worker ran a scheduled task, and how it went. Kept
+    beside the ledger, not in it: running a task is not a fact about risk."""
+
+    at: datetime
+    ok: bool
+    detail: str
 
 
 def _pack(trials: RiskTrials) -> bytes:
@@ -81,6 +92,7 @@ class MemoryStore:
         self._entries: list[Entry] = []
         self._state = RegisterState()
         self._trials: dict[str, bytes] = {}
+        self._runs: dict[str, ScheduledRun] = {}
 
     @contextmanager
     def transaction(self) -> Iterator[_MemoryTx]:
@@ -103,6 +115,12 @@ class MemoryStore:
 
     def put_trials(self, key: str, trials: RiskTrials) -> None:
         self._trials[key] = _pack(trials)
+
+    def last_run(self, task: str) -> ScheduledRun | None:
+        return self._runs.get(task)
+
+    def record_run(self, task: str, at: datetime, ok: bool, detail: str) -> None:
+        self._runs[task] = ScheduledRun(at, ok, detail)
 
 
 # --- postgres ----------------------------------------------------------------
@@ -143,6 +161,14 @@ CREATE TABLE IF NOT EXISTS trial_vectors (
     key        text PRIMARY KEY,
     data       bytea NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now()
+);
+
+-- The worker's scheduled tasks: when each last ran, and how it went.
+CREATE TABLE IF NOT EXISTS scheduled_runs (
+    task   text PRIMARY KEY,
+    ran_at timestamptz NOT NULL,
+    ok     boolean NOT NULL,
+    detail text NOT NULL
 );
 """
 
@@ -253,4 +279,19 @@ class PostgresStore:
             conn.execute(
                 "INSERT INTO trial_vectors (key, data) VALUES (%s, %s) ON CONFLICT DO NOTHING",
                 (key, _pack(trials)),
+            )
+
+    def last_run(self, task: str) -> ScheduledRun | None:
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT ran_at, ok, detail FROM scheduled_runs WHERE task = %s", (task,))
+            row = cur.fetchone()
+            return ScheduledRun(*row) if row else None
+
+    def record_run(self, task: str, at: datetime, ok: bool, detail: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO scheduled_runs (task, ran_at, ok, detail) VALUES (%s, %s, %s, %s)"
+                " ON CONFLICT (task) DO UPDATE SET ran_at = EXCLUDED.ran_at, ok = EXCLUDED.ok,"
+                " detail = EXCLUDED.detail",
+                (task, at, ok, detail),
             )

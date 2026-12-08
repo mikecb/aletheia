@@ -61,48 +61,78 @@ services:
       ALETHEIA_PUBLIC_URL: ${ALETHEIA_PUBLIC_URL:?set where people reach the web view, e.g. https://risk.example.com}
       ALETHEIA_SESSION_SECRET: ${ALETHEIA_SESSION_SECRET:?set at least 32 random characters (openssl rand -hex 32)}
 
-  # Time passing: breaches confirmed, escalated and reopened; notifications sent.
+  # Time passing: breaches confirmed, escalated and reopened; notifications
+  # sent. Also the schedule (aletheia/schedule.toml): Nomos's feeds every 15
+  # minutes, KEV and sanctions daily, calibration monthly, each only once its
+  # settings below are set.
   worker:
     <<: *aletheia
     command: ["worker"]
     environment:
       <<: *env
-      # Only for running agent jobs here with `run-jobs --backend claude-api`.
-      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
-      # Unset: each role's own web (STACK 7). Or sites, comma-separated; none; or *.
-      ALETHEIA_AGENT_WEB_HOSTS: ${ALETHEIA_AGENT_WEB_HOSTS:-}
+      # Nomos's base URL; with the service client above, its findings and
+      # control results are read every 15 minutes.
+      ALETHEIA_NOMOS_URL: ${ALETHEIA_NOMOS_URL:-}
+      # Vendors or products you run, comma-separated; KEV is read daily for them.
+      ALETHEIA_KEV_MATCH: ${ALETHEIA_KEV_MATCH:-}
+      # The supplier register inside the container, screened daily against
+      # OFAC's list; mount it, e.g. ./suppliers.csv:/data/suppliers.csv:ro.
+      ALETHEIA_SUPPLIERS: ${ALETHEIA_SUPPLIERS:-}
+      # Another schedule file inside the container, or none.
+      ALETHEIA_SCHEDULE: ${ALETHEIA_SCHEDULE:-}
 
-  # The platform agents: queue the routine jobs, run a few with Claude Code,
-  # wait, repeat. A failed round is logged and the next one runs anyway.
+  # The platform agents: queue the routine jobs, run a few, wait, repeat. A
+  # failed round is logged and the next one runs anyway. By default they run
+  # on Claude Managed Agents with the deployment's own API key; this process
+  # answers their tool calls, so nothing here has to be reachable from outside.
   agents:
     <<: *aletheia
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
+        log() { echo "$$(date -u +%FT%TZ) $$*"; }
+        backend="$${ALETHEIA_AGENT_BACKEND:-managed-agents}"
         while :; do
-          echo "$$(date -u +%FT%TZ) plan-jobs"
-          aletheia plan-jobs < /dev/null || echo "$$(date -u +%FT%TZ) failed: plan-jobs"
-          if [ -z "$$CLAUDE_CODE_OAUTH_TOKEN" ]; then
-            echo "$$(date -u +%FT%TZ) no CLAUDE_CODE_OAUTH_TOKEN: jobs stay queued"
-          else
-            echo "$$(date -u +%FT%TZ) run-jobs --limit $$ALETHEIA_AGENT_JOBS"
-            aletheia run-jobs --backend claude-code --limit "$$ALETHEIA_AGENT_JOBS" \
+          log plan-jobs
+          aletheia plan-jobs < /dev/null || log "failed: plan-jobs"
+          case "$$backend" in
+            claude-code) key="$$CLAUDE_CODE_OAUTH_TOKEN"; need=CLAUDE_CODE_OAUTH_TOKEN ;;
+            *) key="$$ANTHROPIC_API_KEY"; need=ANTHROPIC_API_KEY ;;
+          esac
+          ready=1
+          if [ -z "$$key" ]; then
+            log "no $$need: jobs stay queued"; ready=
+          elif [ "$$backend" = managed-agents ]; then
+            # Creates the agents once, and updates them when a definition changes.
+            aletheia agents sync $${ALETHEIA_AGENT_MODEL:+--model "$$ALETHEIA_AGENT_MODEL"} \
+              < /dev/null || { log "failed: agents sync"; ready=; }
+          fi
+          if [ -n "$$ready" ]; then
+            log "run-jobs --backend $$backend --limit $$ALETHEIA_AGENT_JOBS"
+            aletheia run-jobs --backend "$$backend" --limit "$$ALETHEIA_AGENT_JOBS" \
               $${ALETHEIA_AGENT_MODEL:+--model "$$ALETHEIA_AGENT_MODEL"} < /dev/null \
-              || echo "$$(date -u +%FT%TZ) failed: run-jobs"
+              || log "failed: run-jobs"
           fi
           sleep "$$ALETHEIA_AGENT_INTERVAL"
         done
     environment:
       <<: *env
-      # A Claude login for Claude Code (`claude setup-token`); unset, no job
-      # runs. Testing only: it is one person's login and spends that account's
-      # usage (STACK 7).
+      # managed-agents (the default) or claude-api: the deployment's own
+      # Anthropic API key, which jobs are billed to; each Managed Agents job is
+      # capped at 5 USD. claude-code: one person's Claude login, for testing.
+      ALETHEIA_AGENT_BACKEND: ${ALETHEIA_AGENT_BACKEND:-managed-agents}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      # For claude-code only (`claude setup-token`): it spends that person's
+      # usage and is their identity, not the deployment's (STACK 7).
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
       ALETHEIA_AGENT_JOBS: ${ALETHEIA_AGENT_JOBS:-3}          # jobs run per round
       ALETHEIA_AGENT_INTERVAL: ${ALETHEIA_AGENT_INTERVAL:-900}  # seconds between rounds
-      ALETHEIA_AGENT_MODEL: ${ALETHEIA_AGENT_MODEL:-}         # unset: Claude Code's default
+      ALETHEIA_AGENT_MODEL: ${ALETHEIA_AGENT_MODEL:-}         # unset: each backend's default
       # Unset: each role's own web (STACK 7). Or sites, comma-separated; none; or *.
       ALETHEIA_AGENT_WEB_HOSTS: ${ALETHEIA_AGENT_WEB_HOSTS:-}
+    volumes:
+      # The managed agents' ids, so a new container uses the same agents.
+      - agents:/app/.aletheia
 
   # The tool interface over HTTP, for people's own agents. Opt-in.
   mcp:
@@ -117,3 +147,4 @@ services:
 
 volumes:
   db:
+  agents:

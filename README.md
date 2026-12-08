@@ -125,6 +125,20 @@ Deadlines only move when the engine is told that time has passed. Run
 `uv run aletheia deliver` from a scheduler) so that breaches are confirmed,
 escalated, and reopened on time, and people are told.
 
+The worker also runs a schedule: the readers below on a cadence, and the
+monthly calibration. The one shipped with Aletheia
+([`aletheia/schedule.toml`](aletheia/schedule.toml)) reads Nomos's findings
+and control results every 15 minutes once `ALETHEIA_NOMOS_URL` is set (with
+the service client in [Reading Nomos](#reading-nomos)), CISA's known exploited
+vulnerabilities daily for the products in `ALETHEIA_KEV_MATCH`, the supplier
+register in `ALETHEIA_SUPPLIERS` against OFAC's list daily, and calibrates
+every 30 days. A task whose settings are not there is skipped, and nothing
+runs until the company is bootstrapped. `worker --schedule PATH` (or
+`ALETHEIA_SCHEDULE`) uses your own file instead, and `none` turns it off. A
+schedule may run only `ingest`, `calibrate` and `plan-jobs`: nothing that is
+done for a person. When each task last ran is kept in the database; one that
+failed is tried again within the hour.
+
 Notifications are posted as JSON to a webhook. Set `ALETHEIA_WEBHOOK_URL` for a
 default (a Slack incoming-webhook URL works as it is), and optionally
 `ALETHEIA_WEBHOOKS` to the path of a JSON file mapping a person to their own
@@ -186,14 +200,23 @@ interface over HTTP is opt-in: set `ALETHEIA_MCP_URL` and run
 `docker compose --profile mcp up -d` (port 8000). `docker compose build`
 builds the image from this checkout instead.
 
+The worker's schedule (above) is set with `ALETHEIA_NOMOS_URL`,
+`ALETHEIA_KEV_MATCH` and `ALETHEIA_SUPPLIERS` (a path inside the container:
+mount the register).
+
 The `agents` service runs the platform agents: every
 `ALETHEIA_AGENT_INTERVAL` seconds (900) it runs `plan-jobs`, then
-`run-jobs --backend claude-code --limit $ALETHEIA_AGENT_JOBS` (3). It needs a
-Claude login, `CLAUDE_CODE_OAUTH_TOKEN` from `claude setup-token`; without one
-jobs stay queued. `ALETHEIA_AGENT_MODEL` picks the model (Claude Code's default
-otherwise), and `ALETHEIA_AGENT_WEB_HOSTS` the sites agents may reach (see
-[Platform agents](#platform-agents); `*` for any site). As below, this backend
-is for testing: it is one person's login and spends that account's usage.
+`run-jobs --limit $ALETHEIA_AGENT_JOBS` (3) on `ALETHEIA_AGENT_BACKEND`. The
+default, `managed-agents`, runs each job as a session on Claude Managed Agents
+under the deployment's own `ANTHROPIC_API_KEY`, capped at 5 USD a job; the
+service runs `agents sync` each round, which creates the agents once and
+updates them only when a definition changes, and keeps their ids in a volume.
+The service answers the agents' tool calls itself, so nothing has to be
+reachable from outside. `claude-api` uses the same key and runs the loop here.
+`claude-code` signs in with one person's `CLAUDE_CODE_OAUTH_TOKEN` and is for
+testing only. Without its credential, jobs stay queued. `ALETHEIA_AGENT_MODEL`
+picks the model, and `ALETHEIA_AGENT_WEB_HOSTS` the sites agents may reach (see
+[Platform agents](#platform-agents); `*` for any site).
 
 ## Losses and calibration
 
@@ -202,7 +225,7 @@ uv run aletheia report-loss --as alice --kind loss --on 2027-03-02 \
     --risk <risk_id> --cost 250000 --summary "Regional outage, 6 hours"
 uv run aletheia losses --as alice --status pending     # reported by agents, awaiting you
 uv run aletheia confirm-loss <event_id> --as alice
-uv run aletheia calibrate                              # score sources; run monthly
+uv run aletheia calibrate                              # score sources; the worker runs it monthly
 ```
 
 A loss an agent reports changes nothing until a person confirms it. A loss
@@ -260,8 +283,9 @@ them as a service client of the identity provider: register a client for it
 (in Pocket ID, an OIDC client with a secret), give its id and secret to
 Aletheia as `ALETHEIA_NOMOS_CLIENT_ID` and `ALETHEIA_NOMOS_CLIENT_SECRET`
 beside `ALETHEIA_OIDC_ISSUER`, and list the client in Nomos's
-`NOMOS_FEED_READERS` as `<client id>=findings,control-results`. Each run
-reads the snapshot the first time and the changes after the last cursor
+`NOMOS_FEED_READERS` as `<client id>=findings,control-results`. Set
+`ALETHEIA_NOMOS_URL` and the worker reads both every 15 minutes; by hand, each
+run reads the snapshot the first time and the changes after the last cursor
 after that:
 
 ```sh
