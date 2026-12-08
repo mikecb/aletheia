@@ -552,6 +552,18 @@ As built:
   tool, so it cannot drift from the real call. Nothing outside the stores is
   touched on a write's path (notifications are delivered later), so nothing
   escapes; the trials cache may keep a simulation, which is only a cache.
+- **Setting Aletheia up from the web view** (2026-12-08, as Pallas STACK
+  23). A new instance needed `docker compose exec server aletheia
+  bootstrap`. While there is no company scope, the web view prints a
+  one-time setup code to its log at start (`secrets.token_urlsafe`, 144
+  bits), or takes `ALETHEIA_SETUP_CODE` (16 characters or more, not printed).
+  The first person to sign in and send it to `/claim` with the company's
+  name and currency, from a form of ours and with a sign-in in the last 15
+  minutes, owns the company: the same `bootstrap` call, so it works once
+  and is in the ledger as theirs. Whoever can read the server's log runs the
+  server, so the code proves what the shell did. A code is compared in
+  constant time. `ALETHEIA_PUBLIC_URL` is now in the shared compose settings
+  so drafts made through the tools link to the web view.
 - **Aletheia as a client** (2026-12-07). To read a sibling's feeds Aletheia
   is a service client of the same provider. `ingest feed --client-env
   PREFIX` reads `PREFIX_CLIENT_ID` and `PREFIX_CLIENT_SECRET` (for Nomos,

@@ -836,3 +836,57 @@ def test_a_draft_links_to_its_card_on_the_approvals_page(browser, company, monke
     assert item["link"] == link
     browser.sign_in("ceo")
     assert f'id="draft-{draft}"' in browser.client.get("/approvals").text
+
+
+# --- the first-run claim (STACK 8) -------------------------------------------------------
+
+
+def test_the_first_person_with_the_setup_code_sets_aletheia_up(store, idp, capsys, monkeypatch):
+    from types import SimpleNamespace
+
+    from aletheia.service import Service
+
+    monkeypatch.delenv("ALETHEIA_SETUP_CODE", raising=False)
+    empty = SimpleNamespace(service=Service(store))
+    browser = Browser(empty, idp)
+    logged = capsys.readouterr().err
+    assert "Aletheia is not set up" in logged and "/claim" in logged
+    code = logged.rsplit("setup code ", 1)[1].strip()
+    browser.sign_in("ceo")
+    assert "Enter the setup code" in browser.client.get("/claim").text
+    form = {"csrf": browser.csrf(), "company": "Acme", "currency": "eur"}
+    wrong = browser.client.post("/claim", data=form | {"code": "not-the-code"})
+    assert wrong.status_code == 400 and "not the setup code" in wrong.text
+    assert not store.read().scopes
+    stale = Browser(empty, idp)
+    stale.sign_in("omar", auth_time=int(stale.now) - 3600)
+    late = stale.client.post("/claim", data=form | {"csrf": stale.csrf(), "code": code})
+    assert late.status_code == 403
+    done = browser.client.post("/claim", data=form | {"code": code})
+    assert done.status_code == 303 and "owned%20by%20ceo" in done.headers["location"]
+    (scope,) = store.read().scopes.values()
+    assert scope.owner == "ceo" and scope.name == "Acme"
+    again = browser.client.post("/claim", data=form | {"code": code, "company": "Other"})
+    assert again.status_code == 400 and "already been set up" in again.text
+    assert len(store.read().scopes) == 1
+    assert "has been set up" in browser.client.get("/claim").text
+    capsys.readouterr()
+    Browser(empty, idp)
+    assert "not set up" not in capsys.readouterr().err
+
+
+def test_a_setup_code_can_be_given_and_must_be_long(store, idp, capsys, monkeypatch):
+    from types import SimpleNamespace
+
+    from aletheia.service import Service
+
+    empty = SimpleNamespace(service=Service(store))
+    monkeypatch.setenv("ALETHEIA_SETUP_CODE", "short")
+    with pytest.raises(SystemExit, match="at least 16"):
+        Browser(empty, idp)
+    monkeypatch.setenv("ALETHEIA_SETUP_CODE", "a-long-enough-setup-code")
+    browser = Browser(empty, idp)
+    assert "a-long-enough-setup-code" not in capsys.readouterr().err
+    browser.sign_in("ceo")
+    data = {"csrf": browser.csrf(), "code": "a-long-enough-setup-code", "company": "Acme"}
+    assert browser.client.post("/claim", data=data).status_code == 303

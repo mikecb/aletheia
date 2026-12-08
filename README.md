@@ -233,9 +233,15 @@ ALETHEIA_SESSION_SECRET=...                    # openssl rand -hex 32
 
 ```sh
 docker compose up -d                           # the web view on port 8080
-docker compose exec server aletheia bootstrap --company "Acme" --owner alice@example.com
+docker compose logs server | grep "setup code"    # then sign in at /claim with it
 docker compose exec server aletheia grant-role --as alice@example.com --to rita@example.com --role risk_function
 ```
+
+Until the company exists, the server prints a one-time setup code to its log
+(or takes `ALETHEIA_SETUP_CODE`, at least 16 characters). The first person to
+sign in at `/claim` with it, within 15 minutes of signing in, names the
+company and its currency and owns it; `aletheia bootstrap` still does the
+same from a shell.
 
 Owners are named as the provider's `email` claim names them. The tool
 interface over HTTP is opt-in: set `ALETHEIA_MCP_URL` and run
