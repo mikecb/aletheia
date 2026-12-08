@@ -69,6 +69,8 @@ ALL_TOOLS = {
     "draft_budget_allocation",
     "draft_scope_change",
     "draft_acceptance",
+    "draft_catalogue_change",
+    "record_signals",
     "get_approval",
     "what_if",
 }
@@ -912,6 +914,41 @@ def build_server(
             level,
             conditions,
         )
+
+    @server.tool()
+    def draft_catalogue_change(
+        what: str,
+        spec: dict,
+        rationale: str,
+        idempotency_key: str,
+        approver: str | None = None,
+    ) -> dict:
+        """Prepare a change to the risk function's catalogue, for a member of
+        the risk function to commit in person. `what` is driver, condition or
+        indicator; `spec` is what `list_drivers` and `get_condition` show for
+        one: a driver's id, name and probability or range; a condition's id,
+        name, scope_id, bands, chances and stays; an indicator's id, name,
+        condition_id, source_ref, direction, thresholds, unit and
+        cadence_days. It is checked now and again when committed. `approver`
+        names the member; by default you, if you are one, or the only one."""
+        return call(
+            service.draft_catalogue_change, what, spec, rationale, idempotency_key, approver
+        )
+
+    @server.tool()
+    def record_signals(
+        scope_id: str,
+        source: str,
+        signals: list[dict],
+        rationale: str,
+        idempotency_key: str,
+    ) -> dict:
+        """Record what you read as signals on a scope you can see, for the
+        platform agents to weigh: each {id, title, kind?, body?, url?,
+        observed_at?}, up to 50 at a time. `source` names where they came
+        from; they are kept as `reported:<source>`, apart from the
+        connectors' own. One already recorded is skipped."""
+        return call(service.record_signals, scope_id, source, signals, rationale, idempotency_key)
 
     @server.tool()
     def get_approval(draft_id: str) -> dict:

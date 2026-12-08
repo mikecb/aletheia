@@ -12,7 +12,8 @@ each named for a task someone actually has.
 `list_reference_classes`, `list_drivers`, `list_conditions`, `get_condition`, `record_class_data`, `merge_reference_classes`, `propose_risk`, `submit_evidence` (observed evidence only),
 `decide_proposal`, `draft_budget_allocation`, `draft_scope_change` (add, move
 or merge a scope, change an owner, move a risk), `get_approval`, `what_if`, `list_breaches`,
-`get_breach`, `respond_to_breach`, `draft_acceptance`, `explain_change`,
+`get_breach`, `respond_to_breach`, `draft_acceptance`, `draft_catalogue_change`,
+`record_signals`, `explain_change`,
 `withdraw_evidence`, `get_job`, `complete_job`, `list_jobs`,
 `report_loss_event`, `get_calibration`, `challenge_estimate`, `propose_repool`,
 `record_control`, `propose_risk_change`, `mark_risks_distinct`, the six decision tools in 2.8, and
@@ -142,6 +143,8 @@ view after signing in.
 | `draft_budget_allocation` | Draft | Set or change the allocation of a scope's budget across its children and reserve, or move budget between siblings. Limits are money (expected and tail loss), a yearly chance for each intangible harm class, and optionally `irreversible`: for a harm class, the highest acceptable chance over ten years of something that cannot be undone, which breaches like the others. Checked against the allocation invariant before a link is issued, and again when committed; children's tail limits count at (1 − credit) of their sum where the risk function allows a diversification credit. |
 | `draft_acceptance` | Draft | A parent owner's acceptance of a child's excess: the amount or probability, the term, the conditions. Intangible limits route to the CEO. |
 | `draft_scope_change` | Draft | Add, move, or merge scopes, change an owner, or move a risk to another scope (which is how a scope is split). Shows the budgets as they would be and the breaches that would pass to a new owner. Committed by the owner of the lowest scope containing everything affected. |
+| `draft_catalogue_change` | Draft | A shared driver, a condition, or an indicator that measures one, in the shape `set-driver`, `set-condition` and `set-indicator` take, for a member of the risk function to commit in person. Checked when drafted and again when committed. `approver` names the member; by default the caller if they are one, or the only one. |
+| `record_signals` | Write | What the caller read, recorded as signals on a scope they can see, up to 50 at a time, as a connector would: kept under `reported:<source>`, apart from the connectors' own, and one already recorded is skipped. Planning turns them into jobs like any other. |
 | `get_approval` | Read | The status of a draft or requested approval: waiting, committed, declined, or expired. |
 
 ### 2.6 What-if

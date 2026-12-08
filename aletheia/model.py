@@ -777,7 +777,7 @@ class Draft(Model):
     a person, commits it."""
 
     id: str
-    kind: Literal["budget_allocation", "scope_change", "acceptance"]
+    kind: Literal["budget_allocation", "scope_change", "acceptance", "catalogue_change"]
     payload: dict[str, Any]
     drafted_by: str
     approver: str

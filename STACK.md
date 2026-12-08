@@ -482,6 +482,20 @@ As built:
   action.
 - Platform agents do not use this path: their jobs run in the worker under an
   identity tied to the job.
+- **What was the CLI's alone** (2026-12-08). The risk function's catalogue
+  (drivers, conditions, indicators) was set only by `set-driver`,
+  `set-condition` and `set-indicator`, in person. An agent now prepares a
+  change with `draft_catalogue_change`, a draft of kind `catalogue_change`
+  that a member of the risk function commits in the web view or with
+  `aletheia approve`. Each setter's checks were moved into one function
+  (`_driver_change`, `_condition_change`, `_indicator_change`) that the
+  setter, the draft, its preview and its commit all call, so a draft is
+  held to exactly what the command is, as the approver would make it, and
+  checked again when committed (`stale_draft` otherwise). The commit records
+  the draft committed and then the setter's own entry, so the register is
+  as if the approver had typed the command. An agent can record what it
+  read as signals with `record_signals`, on a scope its person can see,
+  kept as `reported:<source>` so it never passes for a connector's.
 - **Agents acting for a person** (2026-12-08, as in Pallas). A token on the
   tool interface is accepted when it is issued for `ALETHEIA_OIDC_AUDIENCE`,
   as before, or for a client listed in `ALETHEIA_OIDC_AGENT_CLIENTS` and to

@@ -803,3 +803,22 @@ def test_a_condition_page_shows_each_band_and_the_red_line(browser, company):
     ):
         assert expected in page.text, expected
     assert "<script" not in page.text and "style=" not in page.text
+
+
+def test_a_catalogue_change_an_agent_drafted_is_committed_in_the_web_view(browser, company):
+    s = company.service
+    draft = s.draft_catalogue_change(
+        agent("pat"),
+        "driver",
+        {"id": "drv_war", "name": "War in the region", "range": {"low": 0.01, "high": 0.08}},
+        "seen in three reports",
+        "w1",
+    )["draft_id"]
+    browser.sign_in("rita")
+    page = browser.client.get("/approvals").text
+    assert "Catalogue change" in page and "War in the region" in page
+    done = browser.client.post(
+        f"/approvals/{draft}", data={"csrf": browser.csrf(), "decision": "commit"}
+    )
+    assert done.status_code in (302, 303)
+    assert s.store.read().drivers["drv_war"].estimated_by == "rita"
