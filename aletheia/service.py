@@ -16,7 +16,17 @@ from typing import Any
 import numpy as np
 from pydantic import ValidationError
 
-from . import calibration, escalation, inference, links, notify, pooling, reorg, simulation
+from . import (
+    calibration,
+    escalation,
+    evalbar,
+    inference,
+    links,
+    notify,
+    pooling,
+    reorg,
+    simulation,
+)
 from . import exposure as exp
 from .model import (
     HARM_CLASSES,
@@ -607,6 +617,78 @@ class Service:
             "caution": "This counts surprises of kinds already met. It cannot size "
             "what has never happened.",
         }
+
+    # --- auto-apply earned by evaluations (evalbar.py) -------------------------
+
+    EVAL_ROLES = ("update", "discovery", "calibration", "briefing")
+
+    def record_eval(
+        self,
+        principal: Principal,
+        role: str,
+        model: str,
+        runs: int,
+        passed: int,
+        by_scenario: dict,
+        idempotency_key: str,
+    ) -> dict:
+        """A person in the risk function records how a role's agent did on
+        its evaluation, on one model. Never an agent: a role does not vouch
+        for itself."""
+        self._require_human(principal, "record an evaluation")
+        if role not in self.EVAL_ROLES:
+            raise AletheiaError("invalid_input", f"role is one of {', '.join(self.EVAL_ROLES)}")
+        if not isinstance(model, str) or not model.strip():
+            raise AletheiaError("invalid_input", "model names the model it was run on")
+        if not isinstance(runs, int) or runs < 1 or not isinstance(passed, int):
+            raise AletheiaError("invalid_input", "runs is at least one")
+        if not 0 <= passed <= runs:
+            raise AletheiaError("invalid_input", "passed is between 0 and runs")
+
+        def run(tx, record):
+            if "risk_function" not in self._roles(tx.state, principal):
+                raise AletheiaError(
+                    "not_permitted_for_tier", "only the risk function records an evaluation"
+                )
+            payload = {
+                "role": role,
+                "model": model.strip(),
+                "runs": runs,
+                "passed": passed,
+                "by_scenario": dict(by_scenario or {}),
+                "recorded_by": principal.id,
+                "at": self.store.clock().isoformat(),
+            }
+            result = {"role": role, **evalbar.standing(payload, self.store.clock())}
+            record("eval_recorded", payload, result)
+            return result
+
+        return self._write(principal, idempotency_key, f"Evaluated {role} on {model}.", run)
+
+    def list_eval_standing(self, principal: Principal) -> dict:
+        """Where each platform agent role stands against the bar, and why."""
+        state, now = self.store.read(), self.store.clock()
+        return {
+            "bar": evalbar.bar(),
+            "model": evalbar.current_model(),
+            "roles": [
+                {"role": role, **evalbar.standing(state.eval_results.get(role), now)}
+                for role in self.EVAL_ROLES
+            ],
+        }
+
+    def _earned(self, state: RegisterState, principal: Principal, action: str) -> tuple[bool, str]:
+        """Whether this caller may apply judged evidence at once: a person
+        always; an agent only while its role meets the bar."""
+        if principal.human:
+            return True, ""
+        role = principal.role if principal.job_id else evalbar.ROLE_OF.get(action)
+        if role is None:
+            return True, ""
+        s = evalbar.standing(state.eval_results.get(role), self.store.clock())
+        if s["earned"]:
+            return True, ""
+        return False, f"The {role} agent has not earned auto-apply: {s['why']} The owner decides."
 
     def grant_role(self, principal: Principal, to: str, role: str) -> dict:
         self._require_human(principal, "grant roles")
@@ -3157,6 +3239,9 @@ class Service:
                     ev.auto_applied = True
                 after.risks[risk.id].evidence.extend(recorded)
                 auto, reason = self._judged_tier(state, after, risk, now)
+                if auto:
+                    auto, why = self._earned(state, principal, "submit_evidence")
+                    reason = reason if auto else why
                 if not auto:
                     for ev in recorded:
                         ev.auto_applied = False
@@ -6329,6 +6414,9 @@ class Service:
             auto, reason = True, "Observed evidence is applied at any size."
             if kind == "judged":
                 auto, reason = self._driver_tier(state, after, bool(ref), now)
+                if auto:
+                    auto, why = self._earned(state, principal, "submit_driver_evidence")
+                    reason = reason if auto else why
                 if not auto:
                     ev.auto_applied = False
             root = state.root()

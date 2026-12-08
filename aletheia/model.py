@@ -953,6 +953,7 @@ EntryType = Literal[
     "proposal_endorsed",
     "unmodelled_set",
     "diversification_set",
+    "eval_recorded",
     "class_data_recorded",
     "reference_classes_merged",
     "risks_marked_distinct",

@@ -43,6 +43,7 @@ IN_PERSON = frozenset(
         "decline",
         "confirm-loss",
         "reject-loss",
+        "eval",  # only with --record, which names a person
     }
 )
 

@@ -13,6 +13,11 @@ x-aletheia: &aletheia
       condition: service_completed_successfully
   environment: &env
     ALETHEIA_DATABASE_URL: postgresql://aletheia:${ALETHEIA_DB_PASSWORD:?set a database password}@db/aletheia
+    # Agents apply judged evidence at once only while their role's evaluation
+    # on this model meets the bar: a share of runs, such as 0.8. Unset, no bar.
+    ALETHEIA_EVAL_BAR: ${ALETHEIA_EVAL_BAR:-}
+    ALETHEIA_EVAL_MAX_AGE_DAYS: ${ALETHEIA_EVAL_MAX_AGE_DAYS:-90}
+    ALETHEIA_AGENT_MODEL: ${ALETHEIA_AGENT_MODEL:-}
     # Sign-in: any OpenID Connect provider.
     ALETHEIA_OIDC_ISSUER: ${ALETHEIA_OIDC_ISSUER:?set the identity provider's issuer URL}
     ALETHEIA_OIDC_AUDIENCE: ${ALETHEIA_OIDC_AUDIENCE:?set what agents' tokens are issued for}

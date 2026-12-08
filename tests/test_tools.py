@@ -49,6 +49,7 @@ def test_every_built_tool_is_listed_with_a_description(servers):
         "draft_scope_change",
         "draft_role_grant",
         "draft_diversification",
+        "list_eval_standing",
         "get_approval",
         "what_if",
         "list_breaches",
