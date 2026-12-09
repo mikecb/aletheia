@@ -53,6 +53,7 @@ def test_the_shipped_schedule_parses_and_runs_nothing_until_configured():
     assert {t.name for t in shipped} == {
         "nomos-findings",
         "nomos-control-results",
+        "nomos-inventory-changes",
         "horae-readings",
         "horae-anomalies",
         "kev",
