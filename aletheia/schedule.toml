@@ -29,12 +29,19 @@ run = ["ingest", "feed", "--url", "${ALETHEIA_HORAE_URL}", "--source", "horae",
        "--feed", "readings", "--kind", "readings", "--client-env", "ALETHEIA_HORAE"]
 
 # Horae's anomalies, as signals the update agent weighs (one when an anomaly
-# opens, one when it closes), with the same client.
+# opens, one when it closes), with the same client. Each signal costs an agent
+# a look, so two optional settings keep the noise out: ALETHEIA_HORAE_MIN_SCORE
+# drops anomalies whose peak is fewer standard deviations from the forecast
+# than that (Horae opens one at 4), and ALETHEIA_HORAE_IGNORE drops those whose
+# entity, entity name or series matches one of its comma-separated patterns
+# (e.g. "sensor.sp500*,*charge*"). Unset, every anomaly is read.
 [[task]]
 name = "horae-anomalies"
 every = "15m"
 run = ["ingest", "feed", "--url", "${ALETHEIA_HORAE_URL}", "--source", "horae",
-       "--feed", "anomalies", "--kind", "anomalies", "--client-env", "ALETHEIA_HORAE"]
+       "--feed", "anomalies", "--kind", "anomalies", "--client-env", "ALETHEIA_HORAE",
+       "--min-score", "${ALETHEIA_HORAE_MIN_SCORE:-}",
+       "--ignore", "${ALETHEIA_HORAE_IGNORE:-}"]
 
 # CISA's known exploited vulnerabilities in what you run: comma-separated
 # vendors or products.

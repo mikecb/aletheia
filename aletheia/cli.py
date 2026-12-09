@@ -103,6 +103,11 @@ def _record_eval(args, service: Service, who: Principal, results: list[dict]) ->
 FEED_KINDS = ("readings", "findings", "control-results", "anomalies")
 
 
+def _optional_float(text: str) -> float | None:
+    """A number, or None for an empty value (an unset schedule setting)."""
+    return float(text) if text.strip() else None
+
+
 def _feed_token(args) -> str | None:
     """The reader's bearer token: one asked of the identity provider for a
     service client, where `--client-env` names one that is set, and
@@ -141,7 +146,9 @@ def _read_feed(args, service: Service, scope: str) -> dict:
     elif args.kind == "control-results":
         rows, cursor = connectors.nomos_control_results(lines, args.feed)
     elif args.kind == "anomalies":
-        rows, cursor = connectors.horae_anomalies(lines, args.feed, args.min_score)
+        rows, cursor = connectors.horae_anomalies(
+            lines, args.feed, args.min_score, (args.ignore or "").split(",")
+        )
     else:
         rows, cursor = connectors.parse_readings(lines, args.feed)
     if after is None and cursor is None:
@@ -401,9 +408,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     k.add_argument(
         "--min-score",
-        type=float,
+        type=_optional_float,
         help="for Horae's anomalies: only those whose peak is at least this many "
-        "standard deviations from the forecast",
+        "standard deviations from the forecast (empty: all of them)",
+    )
+    k.add_argument(
+        "--ignore",
+        metavar="PATTERNS",
+        help="for Horae's anomalies: drop those whose entity, entity name or series "
+        "matches one of these comma-separated shell-style patterns, case ignored "
+        "(e.g. 'sensor.sp500*,*charge*')",
     )
     k.add_argument(
         "--token-env",

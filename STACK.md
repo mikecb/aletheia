@@ -665,7 +665,9 @@ its evidence.
   sanctions daily, calibration every 30 days. A task is a command line;
   `${NAME}` in it comes from the environment when it runs, and a task that
   names an unset or empty variable is not configured and is skipped, so one
-  file serves every deployment. Only `ingest`, `calibrate` and `plan-jobs`
+  file serves every deployment; `${NAME:-default}` is an optional setting
+  instead, which never skips the task (Horae's `ALETHEIA_HORAE_MIN_SCORE`
+  and `ALETHEIA_HORAE_IGNORE`). Only `ingest`, `calibrate` and `plan-jobs`
   may be scheduled and `--as` is refused: the worker is no one, so nothing
   that needs a person can be put on a timer. Every command is parsed when
   the worker starts, so a bad schedule stops it then rather than at 3 a.m.

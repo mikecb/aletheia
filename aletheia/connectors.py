@@ -13,6 +13,7 @@ signals; it decides nothing about what they mean.
 from __future__ import annotations
 
 import csv
+import fnmatch
 import hashlib
 import io
 import json
@@ -827,15 +828,22 @@ def nomos_findings(lines, where: str = "findings") -> tuple[list[dict], str | No
 
 
 def horae_anomalies(
-    lines, where: str = "anomalies", min_score: float | None = None
+    lines,
+    where: str = "anomalies",
+    min_score: float | None = None,
+    ignore: list[str] | tuple[str, ...] = (),
 ) -> tuple[list[dict], str | None]:
     """Signals from Horae's `anomalies` feed (Horae docs/feeds.md), and the
     last cursor. Horae publishes an anomaly when it opens and retires it when
     it closes; each is a signal, once for opening and once for closing, so a
     reread adds nothing. `min_score` keeps only anomalies whose peak departure
-    from the forecast, in forecast standard deviations, is at least that. What
-    Horae saw is observational: the signal says so, and says nothing about
-    cause."""
+    from the forecast, in forecast standard deviations, is at least that; a
+    closing line carries the final peak, so an anomaly that grew past it while
+    open arrives as its close. `ignore` drops anomalies whose entity, entity
+    name or series matches one of its shell-style patterns, case ignored
+    (`sensor.sp500*`, `*charge*`). What Horae saw is observational: the
+    signal says so, and says nothing about cause."""
+    patterns = [p.strip().lower() for p in ignore if p and p.strip()]
     envelopes, cursor = _envelopes(lines, "anomalies", where)
     out = []
     for number, item in envelopes:
@@ -853,6 +861,8 @@ def horae_anomalies(
                 "invalid_input", f"{where} line {number}: needs an id, a status and a peak_score"
             )
         if min_score is not None and score < min_score:
+            continue
+        if patterns and _ignored(record, patterns):
             continue
         began = _when(where, number, record.get("start_time"), "start_time")
         what = record.get("entity_name") or record.get("entity") or record.get("series")
@@ -885,6 +895,11 @@ def horae_anomalies(
             }
         )
     return out, cursor
+
+
+def _ignored(record: dict, patterns: list[str]) -> bool:
+    names = [str(record[k]).lower() for k in ("entity", "entity_name", "series") if record.get(k)]
+    return any(fnmatch.fnmatchcase(n, p) for n in names for p in patterns)
 
 
 def nomos_control_results(lines, where: str = "control-results") -> tuple[list[dict], str | None]:

@@ -1182,6 +1182,12 @@ The rest of phase 6:
   an anomaly opens and one when it closes (kind `anomaly`), each naming the
   Nomos system and host where Horae knows them and saying it is
   observational. The update agent weighs them like any other signal.
+  Two settings keep the noise out, since each signal costs an agent a look
+  (2026-12-09): `ALETHEIA_HORAE_MIN_SCORE` drops anomalies whose peak is
+  under that many standard deviations, and `ALETHEIA_HORAE_IGNORE` drops
+  those whose entity, entity name or series matches one of its shell-style
+  patterns. A close is judged on its final peak, so an anomaly that grew
+  past the minimum while open arrives as its close.
 - Not built: Nomos's `inventory-changes` is not read.
 
 ## 11. Phasing
