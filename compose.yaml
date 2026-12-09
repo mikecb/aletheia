@@ -96,6 +96,11 @@ services:
       # Horae's base URL; with its service client above, its readings are read
       # every 15 minutes.
       ALETHEIA_HORAE_URL: ${ALETHEIA_HORAE_URL:-}
+      # Keep Horae's small anomalies out (each signal is an agent's look): the
+      # least peak to read, in standard deviations (Horae opens one at 4), and
+      # comma-separated entity or series patterns to drop, e.g. "*sp500*".
+      ALETHEIA_HORAE_MIN_SCORE: ${ALETHEIA_HORAE_MIN_SCORE:-}
+      ALETHEIA_HORAE_IGNORE: ${ALETHEIA_HORAE_IGNORE:-}
       # Vendors or products you run, comma-separated; KEV is read daily for them.
       ALETHEIA_KEV_MATCH: ${ALETHEIA_KEV_MATCH:-}
       # The supplier register inside the container, screened daily against

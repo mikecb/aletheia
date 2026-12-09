@@ -108,3 +108,54 @@ def test_the_reader_takes_anomalies():
         ]
     )
     assert args.kind == "anomalies" and args.min_score == 5.0
+
+
+def test_anomalies_on_ignored_entities_are_dropped():
+    lines = [
+        line(
+            1,
+            "upsert",
+            "open",
+            n=1,
+            entity="sensor.sp500_index",
+            entity_name="S&P 500",
+            series="reading:sensor.sp500_index",
+        ),
+        line(
+            2,
+            "upsert",
+            "open",
+            n=2,
+            entity="sensor.car",
+            entity_name="Car Charge Estimate",
+            series="reading:sensor.car",
+        ),
+        line(3, "upsert", "open", n=3),
+    ]
+    kept, _ = connectors.horae_anomalies(lines, ignore=["SENSOR.SP500*", " *charge* ", ""])
+    assert [s["id"] for s in kept] == ["horae:default:anomaly:3:open"]
+    by_series, _ = connectors.horae_anomalies(lines, ignore=["reading:sensor.nas_*"])
+    assert [s["id"] for s in by_series] == [
+        "horae:default:anomaly:1:open",
+        "horae:default:anomaly:2:open",
+    ]
+    everything, _ = connectors.horae_anomalies(lines, ignore=[])
+    assert len(everything) == 3
+
+
+def test_the_schedule_passes_the_noise_settings_and_runs_without_them():
+    from aletheia import schedule
+
+    task = next(t for t in schedule.load(None, cli._check_scheduled) if t.name == "horae-anomalies")
+    parser = cli.build_parser()
+    unset = parser.parse_args(task.argv({"ALETHEIA_HORAE_URL": "https://horae.internal"}))
+    assert unset.min_score is None and unset.ignore == ""
+    argv = task.argv(
+        {
+            "ALETHEIA_HORAE_URL": "https://horae.internal",
+            "ALETHEIA_HORAE_MIN_SCORE": "6",
+            "ALETHEIA_HORAE_IGNORE": "sensor.sp500*,*charge*",
+        }
+    )
+    args = parser.parse_args(argv)
+    assert args.min_score == 6.0 and args.ignore == "sensor.sp500*,*charge*"

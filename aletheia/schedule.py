@@ -12,6 +12,8 @@ command it runs, as it would be typed after `aletheia`:
 `${NAME}` is taken from the environment when the task runs. A task that names
 a variable that is not set, or is empty, is not configured and is skipped, so
 one schedule can list every reader and run only those a deployment set up.
+`${NAME:-default}` is a setting instead: when NAME is not set, or is empty,
+the default (which may be empty) is used and the task still runs.
 
 Only commands that need no person may be scheduled: reading signals and
 feeds, calibration, and queueing agent jobs. Nothing that is done `--as`
@@ -39,7 +41,7 @@ ALLOWED = ("ingest", "calibrate", "plan-jobs")
 RETRY = timedelta(hours=1)
 _EVERY = re.compile(r"^\s*(\d+)\s*([mhd])\s*$")
 _UNITS = {"m": "minutes", "h": "hours", "d": "days"}
-_VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
+_VAR = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}")
 
 
 @dataclass(frozen=True)
@@ -53,11 +55,22 @@ class Task:
         them is not set: the task is not configured here."""
         out = []
         for arg in self.run:
-            missing = [v for v in _VAR.findall(arg) if not environ.get(v)]
+            missing = [m.group(1) for m in _VAR.finditer(arg) if _value(m, environ) is None]
             if missing:
                 return None
-            out.append(_VAR.sub(lambda m: environ[m.group(1)], arg))
+            out.append(_VAR.sub(lambda m: _value(m, environ), arg))
         return out
+
+
+def _value(match: re.Match, environ: dict[str, str]) -> str | None:
+    """A variable's value: the environment's, else its default, else None."""
+    return environ.get(match.group(1)) or match.group(2)
+
+
+def _defaults_only(run: list[str]) -> list[str]:
+    """A command with each variable that has a default given it, and the
+    others left as written, for checking that it parses."""
+    return [_VAR.sub(lambda m: m.group(0) if m.group(2) is None else m.group(2), a) for a in run]
 
 
 def parse_every(text: str) -> timedelta:
@@ -71,7 +84,8 @@ def parse_every(text: str) -> timedelta:
 
 def parse(text: str, check: Callable[[list[str]], Any] | None = None) -> list[Task]:
     """The tasks in a schedule. `check`, given a task's command, raises if
-    the command would not parse; it is called with its variables unfilled."""
+    the command would not parse; it is called with its variables unfilled,
+    except those with a default, which are given it."""
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as e:
@@ -93,7 +107,7 @@ def parse(text: str, check: Callable[[list[str]], Any] | None = None) -> list[Ta
         if "--as" in run:
             raise AletheiaError("invalid_input", f"{name}: the worker acts for no one")
         if check is not None:
-            check(list(run))
+            check(_defaults_only(run))
         names.add(name)
         tasks.append(Task(name, parse_every(raw.get("every", "")), tuple(run)))
     return tasks

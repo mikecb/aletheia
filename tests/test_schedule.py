@@ -83,6 +83,15 @@ def test_a_variable_that_is_empty_counts_as_unset():
     assert task.argv({"M": "acme,widget"}) == ["ingest", "kev", "--match", "acme,widget"]
 
 
+def test_a_variable_with_a_default_is_a_setting_and_never_skips_the_task():
+    (task,) = tasks(
+        '[[task]]\nname="kev"\nevery="1d"\nrun=["ingest","kev","--match","${M}:${S:-}:${D:-7}"]'
+    )
+    assert task.argv({}) is None
+    assert task.argv({"M": "acme"}) == ["ingest", "kev", "--match", "acme::7"]
+    assert task.argv({"M": "acme", "S": "s", "D": ""}) == ["ingest", "kev", "--match", "acme:s:7"]
+
+
 def test_tasks_run_when_due_and_failures_are_retried_within_the_hour(store):
     calls: list[list[str]] = []
     fail = {"on": False}

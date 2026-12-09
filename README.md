@@ -391,7 +391,11 @@ Horae's `anomalies` feed is read on the same schedule, with the same client
 (grant it `readings,anomalies`): each anomaly becomes a signal when it opens
 and again when it closes, naming the Nomos system and host it was seen on
 where Horae knows them, for the update agent to weigh. By hand, `--kind
-anomalies`, with `--min-score 6` to keep only the larger departures. To read a second Horae site, add a task to your own
+anomalies`, with `--min-score 6` to keep only the larger departures and
+`--ignore 'sensor.sp500*,*charge*'` to drop anomalies whose entity, entity
+name or series matches a pattern. Each anomaly read is a signal an agent
+looks at, so on a busy site set the worker's `ALETHEIA_HORAE_MIN_SCORE` and
+`ALETHEIA_HORAE_IGNORE` to the same effect; unset, every anomaly is read. To read a second Horae site, add a task to your own
 schedule with that site's client and another `--source`.
 
 ### The longer horizon
