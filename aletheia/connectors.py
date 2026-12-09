@@ -826,6 +826,67 @@ def nomos_findings(lines, where: str = "findings") -> tuple[list[dict], str | No
     return rows, cursor
 
 
+def horae_anomalies(
+    lines, where: str = "anomalies", min_score: float | None = None
+) -> tuple[list[dict], str | None]:
+    """Signals from Horae's `anomalies` feed (Horae docs/feeds.md), and the
+    last cursor. Horae publishes an anomaly when it opens and retires it when
+    it closes; each is a signal, once for opening and once for closing, so a
+    reread adds nothing. `min_score` keeps only anomalies whose peak departure
+    from the forecast, in forecast standard deviations, is at least that. What
+    Horae saw is observational: the signal says so, and says nothing about
+    cause."""
+    envelopes, cursor = _envelopes(lines, "anomalies", where)
+    out = []
+    for number, item in envelopes:
+        record = item["record"]
+        key = item["key"].get("id") or record.get("id")
+        status = str(record.get("status") or "").lower()
+        score = record.get("peak_score")
+        if (
+            not key
+            or status not in ("open", "closed")
+            or isinstance(score, bool)
+            or not isinstance(score, int | float)
+        ):
+            raise AletheiaError(
+                "invalid_input", f"{where} line {number}: needs an id, a status and a peak_score"
+            )
+        if min_score is not None and score < min_score:
+            continue
+        began = _when(where, number, record.get("start_time"), "start_time")
+        what = record.get("entity_name") or record.get("entity") or record.get("series")
+        lines_out = [
+            f"Site: {record.get('site')}",
+            f"System: {record.get('system') or 'not known'}",
+            f"Entity: {record.get('entity') or 'none'} ({record.get('entity_kind') or 'kind not given'})",
+            f"Series: {record.get('series')}",
+            f"Direction: {record.get('direction')}; peak {score:g} standard deviations from the "
+            f"forecast at {record.get('peak_time')} (observed {record.get('peak_observed')}, "
+            f"expected {record.get('peak_expected')})",
+            f"Began: {began}",
+        ]
+        if record.get("mac"):
+            lines_out.append(f"MAC: {record['mac']}")
+        if status == "closed" and record.get("end_time"):
+            lines_out.append(f"Ended: {_when(where, number, record['end_time'], 'end_time')}")
+        lines_out.append(
+            "Observational: Horae saw this depart from its forecast; it has not been "
+            "tested as a cause of anything."
+        )
+        observed = record.get("end_time") if status == "closed" else record.get("start_time")
+        out.append(
+            {
+                "id": f"{key}:{status}",
+                "kind": "anomaly",
+                "title": f"Anomaly {status} on {what} ({record.get('direction')}, {score:g} sd)",
+                "body": "\n".join(lines_out),
+                "observed_at": _when(where, number, observed, "the anomaly's time"),
+            }
+        )
+    return out, cursor
+
+
 def nomos_control_results(lines, where: str = "control-results") -> tuple[list[dict], str | None]:
     """Results from Nomos's `control-results` feed (Nomos FEEDS 4), one record
     per system and sub-control, and the last cursor. Each is {system,

@@ -13,7 +13,10 @@ number that people trust and should not.
 Your job tells you which risks are in question and may hand you signals:
 things a connector saw, such as a published vulnerability, an incident
 record, news about a supplier, an entry in the company's loss log, a key risk
-indicator, or an audit finding. Read the risk before judging anything about it. `get_risk` shows the
+indicator, an audit finding, or an anomaly Horae saw in how a system was
+behaving. An anomaly is a departure from a forecast, observed and not tested:
+it says something unusual happened, never what caused it, and many are
+harmless. Read the risk before judging anything about it. `get_risk` shows the
 current estimate and `get_estimate_history` shows what evidence already sits
 behind it, which matters because a source is only counted once. You may read
 the pages a signal links to, and search for corroboration.

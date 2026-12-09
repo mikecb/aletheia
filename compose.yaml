@@ -36,6 +36,9 @@ x-aletheia: &aletheia
     # Aletheia's own service client, for reading Nomos's feeds (--client-env ALETHEIA_NOMOS).
     ALETHEIA_NOMOS_CLIENT_ID: ${ALETHEIA_NOMOS_CLIENT_ID:-}
     ALETHEIA_NOMOS_CLIENT_SECRET: ${ALETHEIA_NOMOS_CLIENT_SECRET:-}
+    # And for reading Horae's readings (--client-env ALETHEIA_HORAE).
+    ALETHEIA_HORAE_CLIENT_ID: ${ALETHEIA_HORAE_CLIENT_ID:-}
+    ALETHEIA_HORAE_CLIENT_SECRET: ${ALETHEIA_HORAE_CLIENT_SECRET:-}
 
 services:
   db:
@@ -90,6 +93,9 @@ services:
       # Nomos's base URL; with the service client above, its findings and
       # control results are read every 15 minutes.
       ALETHEIA_NOMOS_URL: ${ALETHEIA_NOMOS_URL:-}
+      # Horae's base URL; with its service client above, its readings are read
+      # every 15 minutes.
+      ALETHEIA_HORAE_URL: ${ALETHEIA_HORAE_URL:-}
       # Vendors or products you run, comma-separated; KEV is read daily for them.
       ALETHEIA_KEV_MATCH: ${ALETHEIA_KEV_MATCH:-}
       # The supplier register inside the container, screened daily against
