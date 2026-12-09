@@ -435,6 +435,13 @@ records a result where it counts:
 uv run aletheia eval --repeat 3 --backend claude-api --model claude-opus-5-5 --record --as rita
 ```
 
+A run made on another machine is recorded from its `results.json`, without
+running it again:
+
+```sh
+uv run aletheia eval --record-from results.json --model claude-opus-5-5 --as rita
+```
+
 ## Develop
 
 ```sh

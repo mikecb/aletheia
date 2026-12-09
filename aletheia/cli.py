@@ -99,6 +99,29 @@ def _record_eval(args, service: Service, who: Principal, results: list[dict]) ->
     ]
 
 
+def _record_saved(args, service: Service, who: Principal) -> dict:
+    """Record runs made earlier: the tally is counted again from the runs,
+    which must all be the role's own scenarios."""
+    from pathlib import Path
+
+    from . import evalbar, evals
+
+    if not args.model:
+        raise SystemExit("--record-from needs --model: the file does not say which one ran")
+    try:
+        results = json.loads(Path(args.record_from).read_text())
+        runs = [(r["role"], r["scenario"], bool(r["passed"])) for r in results]
+    except (OSError, ValueError, KeyError, TypeError):
+        raise SystemExit(f"{args.record_from} is not a results.json from `aletheia eval`") from None
+    if not runs:
+        raise SystemExit("the file holds no runs")
+    known = {s.name for s in evals.load_scenarios(args.role)}
+    if stray := sorted(f"{r}/{n}" for r, n, _ in runs if r != args.role or n not in known):
+        raise SystemExit(f"not {args.role} scenarios: {', '.join(stray)}")
+    clean = [{"role": r, "scenario": n, "passed": ok} for r, n, ok in runs]
+    return {"roles": evalbar.by_role(clean), "recorded": _record_eval(args, service, who, clean)}
+
+
 # What a feed's records are, and so what reading them records.
 FEED_KINDS = ("readings", "findings", "control-results", "anomalies")
 
@@ -478,6 +501,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="keep each role's result in ALETHEIA_DATABASE_URL, where it decides auto-apply",
     )
+    p.add_argument(
+        "--record-from",
+        help="record the runs in this results.json, made earlier and perhaps elsewhere, "
+        "instead of running any; needs --model and --as",
+    )
     p.add_argument("--as", dest="who", help="with --record: who records it, in the risk function")
     p = sub.add_parser("agents", help="create or update the agents on Claude Managed Agents")
     p.add_argument("action", choices=["sync"])
@@ -734,6 +762,10 @@ def _run(args, service: Service, store: PostgresStore):
                 runner = ClaudeCodeRunner(model=args.model)
             return run_queued(service, runner, args.limit)
         case "eval":
+            if args.record_from:
+                if not args.who:
+                    raise SystemExit("--record-from needs --as: a person in the risk function")
+                return _record_saved(args, service, person())
             if args.record and not args.who:
                 raise SystemExit("--record needs --as: a person in the risk function")
             return _eval(args, service if args.record else None, person if args.record else None)

@@ -2,6 +2,7 @@
 once only while its role's evaluation, on the model the agents run, meets
 the bar (STACK 8)."""
 
+import json
 from datetime import timedelta
 
 import pytest
@@ -71,3 +72,32 @@ def test_an_evaluation_is_summed_for_each_role():
         {"role": "update", "scenario": "a", "passed": False},
     ])  # fmt: skip
     assert got["update"] == {"runs": 2, "passed": 1, "by_scenario": {"a": "1/2"}}
+
+
+def test_a_saved_run_is_recorded_from_its_runs(company, barred, monkeypatch, tmp_path):
+    from aletheia import cli
+    from aletheia.service import Service
+    from aletheia.store import PostgresStore
+    from tests.conftest import TEST_DSN
+
+    if not isinstance(company.service.store, PostgresStore):
+        pytest.skip("the command line opens the register in Postgres")
+    monkeypatch.setenv("ALETHEIA_DATABASE_URL", TEST_DSN)
+    runs = [
+        {"role": "update", "scenario": "01-specific-advisory", "passed": True},
+        {"role": "update", "scenario": "03-generic-news", "passed": False},
+    ]
+    path = tmp_path / "results.json"
+    path.write_text(json.dumps(runs))
+    with pytest.raises(SystemExit, match="needs --model"):
+        cli.main(["eval", "--record-from", str(path), "--as", "rita"])
+    cli.main(["eval", "--record-from", str(path), "--model", MODEL, "--as", "rita"])
+    fresh = Service(PostgresStore(TEST_DSN))
+    (update,) = [
+        r for r in fresh.list_eval_standing(person("rita"))["roles"] if r["role"] == "update"
+    ]
+    assert (update["latest"]["runs"], update["latest"]["passed"]) == (2, 1)
+
+    path.write_text(json.dumps(runs + [{"role": "briefing", "scenario": "x", "passed": True}]))
+    with pytest.raises(SystemExit, match="briefing/x"):
+        cli.main(["eval", "--record-from", str(path), "--model", MODEL, "--as", "rita"])

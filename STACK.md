@@ -590,7 +590,11 @@ As built:
   `aletheia eval --record --as PERSON --model M` keeps each role's runs and
   passes as an `eval_recorded` entry, by a person in the risk function
   only, so a role never vouches for itself. `list_eval_standing` says where
-  each role stands and why (`evalbar.py`).
+  each role stands and why (`evalbar.py`). Since 2026-12-09, `aletheia
+  eval --record-from results.json --model M --as PERSON` records a run made
+  earlier, perhaps where an agent's login is and the register is not. The
+  tally is counted again from the runs, which must all be the role's own
+  scenarios, and the model is named because the file does not say.
 - **Aletheia as a client** (2026-12-07). To read a sibling's feeds Aletheia
   is a service client of the same provider. `ingest feed --client-env
   PREFIX` reads `PREFIX_CLIENT_ID` and `PREFIX_CLIENT_SECRET` (for Nomos,
