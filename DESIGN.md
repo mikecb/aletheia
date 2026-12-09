@@ -1178,7 +1178,10 @@ The rest of phase 6:
   `horae:default:anomalies.open`. The worker reads one site as source
   `horae` with its own service client (`ALETHEIA_HORAE`); a reading counts
   once its indicator is registered with that identifier as its source
-  reference.
+  reference. Its `anomalies` feed is read the same way, as signals: one when
+  an anomaly opens and one when it closes (kind `anomaly`), each naming the
+  Nomos system and host where Horae knows them and saying it is
+  observational. The update agent weighs them like any other signal.
 - Not built: Nomos's `inventory-changes` is not read.
 
 ## 11. Phasing

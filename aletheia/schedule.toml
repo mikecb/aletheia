@@ -28,6 +28,14 @@ every = "15m"
 run = ["ingest", "feed", "--url", "${ALETHEIA_HORAE_URL}", "--source", "horae",
        "--feed", "readings", "--kind", "readings", "--client-env", "ALETHEIA_HORAE"]
 
+# Horae's anomalies, as signals the update agent weighs (one when an anomaly
+# opens, one when it closes), with the same client.
+[[task]]
+name = "horae-anomalies"
+every = "15m"
+run = ["ingest", "feed", "--url", "${ALETHEIA_HORAE_URL}", "--source", "horae",
+       "--feed", "anomalies", "--kind", "anomalies", "--client-env", "ALETHEIA_HORAE"]
+
 # CISA's known exploited vulnerabilities in what you run: comma-separated
 # vendors or products.
 [[task]]

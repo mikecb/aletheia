@@ -364,7 +364,7 @@ open anomalies, anomalies opened in the last day, and each objective's
 standing and remaining allowance (its `docs/feeds.md` lists them). Register
 a client for Aletheia at the identity provider as for Nomos, give it to
 Aletheia as `ALETHEIA_HORAE_CLIENT_ID` and `ALETHEIA_HORAE_CLIENT_SECRET`,
-grant it in Horae with `HORAE_FEED_READERS=<client id>=readings` (or in
+grant it in Horae with `HORAE_FEED_READERS=<client id>=readings,anomalies` (or in
 Horae's access file, for a site other than its default), and set
 `ALETHEIA_HORAE_URL`. The worker then reads it every 15 minutes as source
 `horae`; by hand:
@@ -385,7 +385,13 @@ uv run aletheia set-indicator --as you@example.com --id home-anomalies \
 ```
 
 Readings of indicators not registered are counted as `unregistered` and
-otherwise left alone. To read a second Horae site, add a task to your own
+otherwise left alone.
+
+Horae's `anomalies` feed is read on the same schedule, with the same client
+(grant it `readings,anomalies`): each anomaly becomes a signal when it opens
+and again when it closes, naming the Nomos system and host it was seen on
+where Horae knows them, for the update agent to weigh. By hand, `--kind
+anomalies`, with `--min-score 6` to keep only the larger departures. To read a second Horae site, add a task to your own
 schedule with that site's client and another `--source`.
 
 ### The longer horizon

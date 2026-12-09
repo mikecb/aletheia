@@ -100,7 +100,7 @@ def _record_eval(args, service: Service, who: Principal, results: list[dict]) ->
 
 
 # What a feed's records are, and so what reading them records.
-FEED_KINDS = ("readings", "findings", "control-results")
+FEED_KINDS = ("readings", "findings", "control-results", "anomalies")
 
 
 def _feed_token(args) -> str | None:
@@ -140,6 +140,8 @@ def _read_feed(args, service: Service, scope: str) -> dict:
         rows, cursor = connectors.nomos_findings(lines, args.feed)
     elif args.kind == "control-results":
         rows, cursor = connectors.nomos_control_results(lines, args.feed)
+    elif args.kind == "anomalies":
+        rows, cursor = connectors.horae_anomalies(lines, args.feed, args.min_score)
     else:
         rows, cursor = connectors.parse_readings(lines, args.feed)
     if after is None and cursor is None:
@@ -150,6 +152,8 @@ def _read_feed(args, service: Service, scope: str) -> dict:
     if args.kind == "findings":
         signals = connectors.parse_findings(rows, service.store.clock(), args.severity)
         return service.ingest(args.source, scope, signals, cursor or after, args.feed) | read
+    if args.kind == "anomalies":
+        return service.ingest(args.source, scope, rows, cursor or after, args.feed) | read
     if args.kind == "control-results":
         return service.record_control_results(args.source, args.feed, rows, cursor or after) | read
     return service.record_readings(args.source, rows, cursor or after) | read
@@ -383,15 +387,23 @@ def build_parser() -> argparse.ArgumentParser:
         choices=list(FEED_KINDS),
         default="readings",
         help="what the feed's records are: indicator readings (the default), findings "
-        "(signals), or control results (tests of the controls that name them)",
+        "(signals), control results (tests of the controls that name them), or "
+        "Horae's anomalies (signals)",
     )
     k.add_argument(
-        "--scope", help="for findings: scope the signals belong to (default: the company)"
+        "--scope",
+        help="for findings and anomalies: scope the signals belong to (default: the company)",
     )
     k.add_argument(
         "--severity",
         choices=["low", "medium", "high", "critical"],
         help="for findings: only those of this severity or above",
+    )
+    k.add_argument(
+        "--min-score",
+        type=float,
+        help="for Horae's anomalies: only those whose peak is at least this many "
+        "standard deviations from the forecast",
     )
     k.add_argument(
         "--token-env",
