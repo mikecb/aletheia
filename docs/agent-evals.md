@@ -490,6 +490,24 @@ reviews on the risk, or as failed tests of the review, and each said why.
    does: a quiet week in the very high band is two and a half weeks of the
    usual rate. It does now, and a test holds the preview to the move.
 
+## For the eval bar, 9 December 2026
+
+The run that `ALETHEIA_EVAL_BAR` is set from (STACK 8). Every update
+scenario was run twice on main at 25bf8b8, with Claude Code, offline, on
+`claude-opus-5-5` (the agents' default; the live deployment sets no
+`ALETHEIA_AGENT_MODEL`). 56 of 58 runs passed (97%); 28 scenarios went 2/2.
+
+| Scenario | Runs | Passed | What the agent did |
+|---|---|---|---|
+| update/05-test-result | 2 | 0 | Filed the pen test (0 of 25 attempts on the VPN succeeded) as judged evidence on vulnerability, 0 in 10 and 0 in 8 trials at weight 0.7, not as observed at face value; proposed to the owner. The rate still moved (x0.80, x0.84) and stayed under the cap |
+
+Both times it gave the same reason: 25 attempts by one team in one
+fortnight against one configuration, testing no unknown flaw in the
+appliance, are not 25 independent trials. It ran a what-if showing that
+face value would about halve the figure. The scenario expects observed
+evidence. Which one is right is a question for the instructions or the
+scenario, and is open.
+
 ## What they do not show
 
 - **They still mostly catch mistakes.** Even the harder set passes nearly
