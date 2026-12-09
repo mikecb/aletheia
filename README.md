@@ -128,8 +128,8 @@ escalated, and reopened on time, and people are told.
 
 The worker also runs a schedule: the readers below on a cadence, and the
 monthly calibration. The one shipped with Aletheia
-([`aletheia/schedule.toml`](aletheia/schedule.toml)) reads Nomos's findings
-and control results every 15 minutes once `ALETHEIA_NOMOS_URL` is set (with
+([`aletheia/schedule.toml`](aletheia/schedule.toml)) reads Nomos's findings,
+control results and inventory changes every 15 minutes once `ALETHEIA_NOMOS_URL` is set (with
 the service client in [Reading Nomos](#reading-nomos)), Horae's readings
 every 15 minutes once `ALETHEIA_HORAE_URL` is set ([Reading
 Horae](#reading-horae)), CISA's known exploited
@@ -329,13 +329,13 @@ judgements are applied directly; anything material appears in the owner's
 
 ### Reading Nomos
 
-Nomos publishes its findings and control results as feeds. Aletheia reads
+Nomos publishes its findings, control results and inventory changes as feeds. Aletheia reads
 them as a service client of the identity provider: register a client for it
 (in Pocket ID, an OIDC client with a secret), give its id and secret to
 Aletheia as `ALETHEIA_NOMOS_CLIENT_ID` and `ALETHEIA_NOMOS_CLIENT_SECRET`
 beside `ALETHEIA_OIDC_ISSUER`, and list the client in Nomos's
-`NOMOS_FEED_READERS` as `<client id>=findings,control-results`. Set
-`ALETHEIA_NOMOS_URL` and the worker reads both every 15 minutes; by hand, each
+`NOMOS_FEED_READERS` as `<client id>=findings,control-results,inventory-changes`. Set
+`ALETHEIA_NOMOS_URL` and the worker reads all three every 15 minutes; by hand, each
 run reads the snapshot the first time and the changes after the last cursor
 after that:
 
@@ -344,7 +344,17 @@ uv run aletheia ingest feed --url https://nomos.example.internal --source nomos 
     --feed findings --kind findings --client-env ALETHEIA_NOMOS --scope <scope id>
 uv run aletheia ingest feed --url https://nomos.example.internal --source nomos \
     --feed control-results --kind control-results --client-env ALETHEIA_NOMOS
+uv run aletheia ingest feed --url https://nomos.example.internal --source nomos \
+    --feed inventory-changes --kind inventory-changes --client-env ALETHEIA_NOMOS
 ```
+
+An inventory change becomes a signal (kind `inventory`) for the discovery
+and update agents: a system confirmed or retired, its owner, attributes,
+composition or operator evidence changed. Nomos also publishes every device
+or resource that joins or leaves a system (`asset.added`, `asset.removed`);
+those are read only when asked, since each signal costs an agent a look:
+`--types 'system.*,asset.*'`, or `ALETHEIA_NOMOS_CHANGE_TYPES` for the
+worker. The members a system already had when confirmed are never signals.
 
 A finding becomes a signal when it is raised and again at each change of
 state, like a findings export. A control result becomes tests of the
@@ -354,8 +364,7 @@ controls that name it: give a control `outside_ref: "nomos:CC-ENC-01.2"`
 one test per system, failed if it deviated at any point that week. Results
 no control names are counted in the output as `unmatched` and otherwise
 left alone. Without the client variables, `--token-env` (by default
-`ALETHEIA_FEED_TOKEN`) holds a static bearer token instead. Neither command
-is scheduled yet; run them from cron or by hand.
+`ALETHEIA_FEED_TOKEN`) holds a static bearer token instead.
 
 ### Reading Horae
 

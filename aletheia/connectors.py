@@ -6,7 +6,7 @@ signals; it decides nothing about what they mean.
   screening its suppliers against OFAC's sanctions list.
 - Operational risk: the internal loss-event log, key risk indicators, and
   audit and control-test findings.
-- Feeds in the family's shape: readings, and Nomos's findings and control
+- Feeds in the family's shape: readings, Nomos's inventory changes, and Nomos's findings and control
   results.
 - Anything else: a file of JSON lines."""
 
@@ -892,6 +892,66 @@ def horae_anomalies(
                 "title": f"Anomaly {status} on {what} ({record.get('direction')}, {score:g} sd)",
                 "body": "\n".join(lines_out),
                 "observed_at": _when(where, number, observed, "the anomaly's time"),
+            }
+        )
+    return out, cursor
+
+
+# The inventory events read as signals unless the reader names others.
+INVENTORY_TYPES = ("system.*",)
+
+
+def nomos_inventory_changes(
+    lines,
+    where: str = "inventory-changes",
+    types: list[str] | tuple[str, ...] = INVENTORY_TYPES,
+) -> tuple[list[dict], str | None]:
+    """Signals from Nomos's `inventory-changes` feed (Nomos FEEDS 6), and the
+    last cursor. An event never changes once published, so each line is one
+    signal, keyed by the event. `types` keeps only events whose type matches
+    one of its shell-style patterns: by default the system's own events, since
+    an asset event is raised for every item that joins or leaves a system and
+    each signal costs an agent a look. An asset event marked `initial` (a
+    member the system already had when it was confirmed) is never a signal."""
+    patterns = [p.strip() for p in types if p and p.strip()] or list(INVENTORY_TYPES)
+    envelopes, cursor = _envelopes(lines, "inventory-changes", where)
+    out = []
+    for number, item in envelopes:
+        record, event = item["record"], item["key"].get("event")
+        type_ = record.get("type")
+        if not event or not isinstance(type_, str) or not type_:
+            raise AletheiaError(
+                "invalid_input", f"{where} line {number}: needs an event and a type"
+            )
+        if record.get("initial") or not any(fnmatch.fnmatchcase(type_, p) for p in patterns):
+            continue
+        system = record.get("system") or "no system"
+        subject = record.get("subject") or {}
+        details = [f"System: {system}", f"Event: {type_}"]
+        if subject:
+            details.append(
+                f"Subject: {subject.get('label') or subject.get('item')} "
+                f"({subject.get('class')}, {subject.get('type')})"
+            )
+            if subject.get("mac"):
+                details.append(f"MAC: {subject['mac']}")
+        if record.get("attribute"):
+            details.append(f"Attribute: {record['attribute']}")
+        for part in ("added", "removed"):
+            if record.get(part):
+                details.append(f"Classes {part}: {', '.join(map(str, record[part]))}")
+        if record.get("sources"):
+            details.append(f"Sources: {', '.join(map(str, record['sources']))}")
+        what = subject.get("label") or subject.get("item") if subject else None
+        title = f"{type_} on {system}" + (f": {what}" if what else "")
+        at = item.get("effective_at") or item.get("recorded_at")
+        out.append(
+            {
+                "id": str(event),
+                "kind": "inventory",
+                "title": title,
+                "body": "\n".join(details),
+                "observed_at": _when(where, number, at, "effective_at"),
             }
         )
     return out, cursor

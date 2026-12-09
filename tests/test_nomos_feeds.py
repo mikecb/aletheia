@@ -441,3 +441,34 @@ def test_a_feed_is_read_with_a_service_clients_token(company, publisher, capsys,
         run(capsys, *args)
     err = capsys.readouterr().err
     assert "gave no token for client aletheia-reader" in err and "wrong" not in err
+
+
+def test_inventory_changes_are_followed_from_nomos_as_signals(company, publisher, capsys):
+    def event(cursor, type_, **more):
+        record = {"type": type_, "system": "sys_01JE6Z3K8Q", "subject": None, "sources": []}
+        return envelope(
+            "inventory-changes", cursor, {"event": f"evt_{cursor}"}, record | more,
+            "2026-12-09T11:58:00Z", "upsert",
+        )  # fmt: skip
+
+    device = {"item": "dev", "class": "Host", "type": "unifi_client", "label": "laptop",
+              "mac": "aa:bb:cc:00:11:22"}  # fmt: skip
+    publisher.snapshots["inventory-changes"] = [
+        event(3, "system.confirmed"),
+        event(4, "asset.added", subject=device, initial=True),
+        trailer("inventory-changes", 4, 2),
+    ]
+    publisher.changes["inventory-changes"] = [
+        event(6, "asset.added", subject=device | {"item": "new"}, initial=False),
+        event(7, "system.retired"),
+    ]
+    args = ["--url", publisher.url, "--feed", "inventory-changes", "--source", "nomos",
+            "--kind", "inventory-changes", "--scope", company.platform]  # fmt: skip
+    first = run(capsys, *args)
+    assert first["read"] == "snapshot" and first["new"] == 1 and first["cursor"] == "4"
+    second = run(capsys, *args)
+    assert second["read"] == "changes" and second["new"] == 1 and second["cursor"] == "7"
+    signals = company.service.store.read().signals
+    assert sorted(signals) == ["nomos:evt_3", "nomos:evt_7"]
+    assert signals["nomos:evt_7"].kind == "inventory"
+    assert company.service.feed_cursor("nomos", "inventory-changes") == "7"

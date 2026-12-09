@@ -18,6 +18,18 @@ run = ["ingest", "feed", "--url", "${ALETHEIA_NOMOS_URL}", "--source", "nomos",
        "--feed", "control-results", "--kind", "control-results",
        "--client-env", "ALETHEIA_NOMOS"]
 
+# Nomos's inventory changes, as signals the discovery and update agents weigh:
+# by default the systems' own events (confirmed, retired, owner, attributes,
+# composition). ALETHEIA_NOMOS_CHANGE_TYPES widens or narrows that with
+# comma-separated patterns, e.g. "system.*,asset.*" for every device or
+# resource joining or leaving a system as well.
+[[task]]
+name = "nomos-inventory-changes"
+every = "15m"
+run = ["ingest", "feed", "--url", "${ALETHEIA_NOMOS_URL}", "--source", "nomos",
+       "--feed", "inventory-changes", "--kind", "inventory-changes",
+       "--client-env", "ALETHEIA_NOMOS", "--types", "${ALETHEIA_NOMOS_CHANGE_TYPES:-}"]
+
 # Horae's readings (open anomalies, objectives' standing) for one site, as
 # Aletheia's own service client (ALETHEIA_HORAE_CLIENT_ID and
 # ALETHEIA_HORAE_CLIENT_SECRET). A reading changes a condition once its

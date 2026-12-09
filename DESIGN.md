@@ -1188,7 +1188,15 @@ The rest of phase 6:
   those whose entity, entity name or series matches one of its shell-style
   patterns. A close is judged on its final peak, so an anomaly that grew
   past the minimum while open arrives as its close.
-- Not built: Nomos's `inventory-changes` is not read.
+- **Nomos's inventory changes** (2026-12-09). The same reader follows
+  Nomos's `inventory-changes` (`--kind inventory-changes`): each event is
+  a signal of kind `inventory`, once, keyed by the event. By default only
+  the systems' own events are read (confirmed, retired, owner, attributes,
+  composition, operator evidence); the events for each device or resource
+  joining or leaving a system are read only when the reader names them
+  (`--types`, or the worker's `ALETHEIA_NOMOS_CHANGE_TYPES`), since each
+  signal costs an agent a look. Members a system already had when it was
+  confirmed are never signals.
 
 ## 11. Phasing
 

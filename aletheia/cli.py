@@ -100,7 +100,7 @@ def _record_eval(args, service: Service, who: Principal, results: list[dict]) ->
 
 
 # What a feed's records are, and so what reading them records.
-FEED_KINDS = ("readings", "findings", "control-results", "anomalies")
+FEED_KINDS = ("readings", "findings", "control-results", "anomalies", "inventory-changes")
 
 
 def _optional_float(text: str) -> float | None:
@@ -149,6 +149,11 @@ def _read_feed(args, service: Service, scope: str) -> dict:
         rows, cursor = connectors.horae_anomalies(
             lines, args.feed, args.min_score, (args.ignore or "").split(",")
         )
+    elif args.kind == "inventory-changes":
+        types = [t for t in (args.types or "").split(",") if t.strip()]
+        rows, cursor = connectors.nomos_inventory_changes(
+            lines, args.feed, types or connectors.INVENTORY_TYPES
+        )
     else:
         rows, cursor = connectors.parse_readings(lines, args.feed)
     if after is None and cursor is None:
@@ -159,7 +164,7 @@ def _read_feed(args, service: Service, scope: str) -> dict:
     if args.kind == "findings":
         signals = connectors.parse_findings(rows, service.store.clock(), args.severity)
         return service.ingest(args.source, scope, signals, cursor or after, args.feed) | read
-    if args.kind == "anomalies":
+    if args.kind in ("anomalies", "inventory-changes"):
         return service.ingest(args.source, scope, rows, cursor or after, args.feed) | read
     if args.kind == "control-results":
         return service.record_control_results(args.source, args.feed, rows, cursor or after) | read
@@ -394,12 +399,13 @@ def build_parser() -> argparse.ArgumentParser:
         choices=list(FEED_KINDS),
         default="readings",
         help="what the feed's records are: indicator readings (the default), findings "
-        "(signals), control results (tests of the controls that name them), or "
-        "Horae's anomalies (signals)",
+        "(signals), control results (tests of the controls that name them), "
+        "Horae's anomalies (signals), or Nomos's inventory changes (signals)",
     )
     k.add_argument(
         "--scope",
-        help="for findings and anomalies: scope the signals belong to (default: the company)",
+        help="for findings, anomalies and inventory changes: scope the signals belong to "
+        "(default: the company)",
     )
     k.add_argument(
         "--severity",
@@ -418,6 +424,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="for Horae's anomalies: drop those whose entity, entity name or series "
         "matches one of these comma-separated shell-style patterns, case ignored "
         "(e.g. 'sensor.sp500*,*charge*')",
+    )
+    k.add_argument(
+        "--types",
+        metavar="PATTERNS",
+        help="for Nomos's inventory changes: the event types read as signals, as "
+        "comma-separated shell-style patterns (empty: 'system.*'; e.g. "
+        "'system.*,asset.*' for devices joining and leaving systems too)",
     )
     k.add_argument(
         "--token-env",
