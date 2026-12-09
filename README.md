@@ -130,7 +130,9 @@ The worker also runs a schedule: the readers below on a cadence, and the
 monthly calibration. The one shipped with Aletheia
 ([`aletheia/schedule.toml`](aletheia/schedule.toml)) reads Nomos's findings
 and control results every 15 minutes once `ALETHEIA_NOMOS_URL` is set (with
-the service client in [Reading Nomos](#reading-nomos)), CISA's known exploited
+the service client in [Reading Nomos](#reading-nomos)), Horae's readings
+every 15 minutes once `ALETHEIA_HORAE_URL` is set ([Reading
+Horae](#reading-horae)), CISA's known exploited
 vulnerabilities daily for the products in `ALETHEIA_KEV_MATCH`, the supplier
 register in `ALETHEIA_SUPPLIERS` against OFAC's list daily, and calibrates
 every 30 days. A task whose settings are not there is skipped, and nothing
@@ -250,7 +252,7 @@ interface over HTTP is opt-in: set `ALETHEIA_MCP_URL` and run
 builds the image from this checkout instead.
 
 The worker's schedule (above) is set with `ALETHEIA_NOMOS_URL`,
-`ALETHEIA_KEV_MATCH` and `ALETHEIA_SUPPLIERS` (a path inside the container:
+`ALETHEIA_HORAE_URL`, `ALETHEIA_KEV_MATCH` and `ALETHEIA_SUPPLIERS` (a path inside the container:
 mount the register).
 
 The `agents` service runs the platform agents: every
@@ -354,6 +356,37 @@ no control names are counted in the output as `unmatched` and otherwise
 left alone. Without the client variables, `--token-env` (by default
 `ALETHEIA_FEED_TOKEN`) holds a static bearer token instead. Neither command
 is scheduled yet; run them from cron or by hand.
+
+### Reading Horae
+
+Horae, the eventing and anomaly engine, publishes a `readings` feed per site:
+open anomalies, anomalies opened in the last day, and each objective's
+standing and remaining allowance (its `docs/feeds.md` lists them). Register
+a client for Aletheia at the identity provider as for Nomos, give it to
+Aletheia as `ALETHEIA_HORAE_CLIENT_ID` and `ALETHEIA_HORAE_CLIENT_SECRET`,
+grant it in Horae with `HORAE_FEED_READERS=<client id>=readings` (or in
+Horae's access file, for a site other than its default), and set
+`ALETHEIA_HORAE_URL`. The worker then reads it every 15 minutes as source
+`horae`; by hand:
+
+```sh
+uv run aletheia ingest feed --url https://horae.example.internal --source horae \
+    --feed readings --client-env ALETHEIA_HORAE
+```
+
+A reading changes nothing until its indicator is registered as measuring a
+condition, with Horae's identifier as its source reference:
+
+```sh
+uv run aletheia set-indicator --as you@example.com --id home-anomalies \
+    --name "Open anomalies at home" --condition <condition id> \
+    --source-ref horae:default:anomalies.open --thresholds 1,5 \
+    --rationale "..."
+```
+
+Readings of indicators not registered are counted as `unregistered` and
+otherwise left alone. To read a second Horae site, add a task to your own
+schedule with that site's client and another `--source`.
 
 ### The longer horizon
 

@@ -660,7 +660,8 @@ its evidence.
 - **The worker's schedule** (2026-12-08). Besides `tick` and `deliver`,
   the worker runs the tasks of a schedule (`aletheia/schedule.toml` by
   default, `--schedule PATH` or `ALETHEIA_SCHEDULE` otherwise, `none` for
-  none): Nomos's findings and control results every 15 minutes, KEV and
+  none): Nomos's findings and control results, and Horae's readings
+  (2026-12-09, as source `horae`, client `ALETHEIA_HORAE`), every 15 minutes, KEV and
   sanctions daily, calibration every 30 days. A task is a command line;
   `${NAME}` in it comes from the environment when it runs, and a task that
   names an unset or empty variable is not configured and is skipped, so one

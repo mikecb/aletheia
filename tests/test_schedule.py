@@ -53,6 +53,7 @@ def test_the_shipped_schedule_parses_and_runs_nothing_until_configured():
     assert {t.name for t in shipped} == {
         "nomos-findings",
         "nomos-control-results",
+        "horae-readings",
         "kev",
         "sanctions",
         "calibrate",
@@ -67,6 +68,11 @@ def test_the_shipped_schedule_parses_and_runs_nothing_until_configured():
     argv = nomos.argv({"ALETHEIA_NOMOS_URL": "https://nomos.internal"})
     assert argv[argv.index("--url") + 1] == "https://nomos.internal"
     assert "--client-env" in argv
+    horae = next(t for t in shipped if t.name == "horae-readings")
+    argv = horae.argv({"ALETHEIA_HORAE_URL": "https://horae.internal"})
+    assert argv[argv.index("--source") + 1] == "horae"
+    assert argv[argv.index("--client-env") + 1] == "ALETHEIA_HORAE"
+    assert every["horae-readings"] == timedelta(minutes=15)
     assert schedule.load("none") == []
 
 
