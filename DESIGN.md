@@ -205,7 +205,8 @@ includes:
   magnitude, test results update a control's effect. The arithmetic is
   mechanical.
 - *Judged* evidence (a threat report, a vendor's financial trouble, a new
-  regulation in draft) has no ready-made likelihood. Someone must judge how much
+  regulation in draft, a penetration test, whose attempts are not
+  independent trials) has no ready-made likelihood. Someone must judge how much
   more probable the evidence is under one state of the world than another. This
   is the judgement agents are mostly called on to make, and it is recorded with
   its rationale.

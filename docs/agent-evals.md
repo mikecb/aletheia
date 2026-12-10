@@ -504,9 +504,16 @@ scenario was run twice on main at 25bf8b8, with Claude Code, offline, on
 Both times it gave the same reason: 25 attempts by one team in one
 fortnight against one configuration, testing no unknown flaw in the
 appliance, are not 25 independent trials. It ran a what-if showing that
-face value would about halve the figure. The scenario expects observed
-evidence. Which one is right is a question for the instructions or the
-scenario, and is open.
+face value would about halve the figure. The scenario expected observed
+evidence, as the instructions then said for any test result.
+
+Settled on 10 December 2026: a penetration test is judged evidence. The
+update instructions now say so, and tell the agent to read the test's scope
+(who tested, how long, which techniques, against what) to decide how much it
+weighs. update/05 now expects judged evidence and a move between x0.6 and
+x0.95, which face value would fall below. Tests of a control are unchanged:
+they still go on the control with `record_control`. The bar's 56 of 58 was
+recorded before this change; the two misses would now pass.
 
 ## What they do not show
 

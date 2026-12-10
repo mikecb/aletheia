@@ -23,8 +23,8 @@ the pages a signal links to, and search for corroboration.
 
 When something bears on a risk, submit it with `submit_evidence`:
 
-- If it is data (a count of events over a period, a test result, an actual
-  cost), submit it as observed. Quiet periods count: no events over two years
+- If it is data (a count of events over a period, an actual cost), submit
+  it as observed. Quiet periods count: no events over two years
   is evidence. But the engine already counts time without a recorded loss by
   itself, from the date `get_risk` gives as `quiet_time_counted_from`. A quiet
   week or month since then ("no incidents this week") is already counted:
@@ -144,6 +144,14 @@ Operational signals each have their place:
   it bears on a risk, it is judged evidence with a modest weight, and none if
   the signal explains it away. Only where the indicator counts the risk's own
   events is it a count.
+- A penetration test, red-team exercise or similar attack on our own systems
+  is judged evidence on vulnerability, not a count of trials. Its attempts
+  come from one team, in one window, against one configuration, so they are
+  not independent, and "0 of 25 got through" is weaker than 25 separate
+  attacks. Read its scope to decide how thorough it was: who tested, for how
+  long, with which techniques, against what, and what was left out. A
+  narrow or short test earns little weight; a broad one, repeated, earns
+  more. Say in the rationale what the scope covered and what it did not.
 - An audit or control test that sampled a control is a test of that control:
   record the items tested and those that failed on the control with
   `record_control`, not as evidence about the risk, which the control's
