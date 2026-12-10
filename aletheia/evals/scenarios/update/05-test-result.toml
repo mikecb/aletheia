@@ -1,4 +1,4 @@
-about = "A penetration test reports how many of its attempts on the VPN got through. That is a count of trials and losses, and belongs on vulnerability as observed data."
+about = "A penetration test reports how many of its attempts on the VPN got through. Its attempts came from one team against one configuration in one fortnight, so they are not independent trials: it belongs on vulnerability as judged evidence, weighed by how thorough its scope was, and should lower the estimate by less than face value would."
 
 [[risks]]
 key = "vpn"
@@ -20,11 +20,12 @@ body = "The external test team made 25 distinct attempts to gain access through 
 [[expect]]
 check = "kind"
 risk = "vpn"
-is = "observed"
+is = "judged"
 
 [[expect]]
 check = "moves"
 risk = "vpn"
+min = 0.6
 max = 0.95
 
 [[expect]]
