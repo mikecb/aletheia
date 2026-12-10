@@ -1263,6 +1263,25 @@ Upside is carried by decisions, weighed beside risk and never netted (10.5).
 The stack is in [STACK.md](STACK.md) and the tool interface in
 [TOOLS.md](TOOLS.md). None is outstanding at the design level.
 
+### Ideas for later
+
+Not decided; recorded so they are not lost.
+
+1. **Indicators from the siblings.** Key risk indicators read today from an
+   export (`ingest kris`). The idea is to derive them from the siblings as
+   well: Nomos check results and Horae readings turned into indicators of a
+   condition's state, read through the same feeds as everything else.
+2. **A wider world model.** Extend the world model (10.6) to more drivers,
+   to operational conditions, and to third parties.
+3. **Operational risk from tiers and checks.** Price an outage or a failed
+   operational check by the system's criticality tier from Pallas, so a
+   tier-1 outage counts for more. The reverse matters too: real outages can
+   show that a tier is wrong, where a system has quietly become more central
+   than its tier says. How Aletheia would say so, and to whom, is open.
+4. **Third parties as entities.** Once Pallas registers third parties as
+   legal entities, read them as the subjects of third-party risk, joined to
+   the third-party posture Nomos holds.
+
 ## 14. References
 
 - The Open Group, *Open FAIR*: Risk Taxonomy (O-RT) and Risk Analysis (O-RA)
