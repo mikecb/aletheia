@@ -220,7 +220,7 @@ and <a href="/risk/{{ d.risk_ids[1] }}">{{ d.titles[1] }}</a> ({{ d.scopes[1] }}
  kept every year, still allows more as the years add up; the second line of each pair shows how much.</p>
 <div class="wrap"><table><tr><th>Harm</th><th></th><th class="n">12 months</th>
 {% for y in horizon.years[1:] %}<th class="n">{{ y }} years</th>{% endfor %}</tr>
-{% for c in horizon.harm_classes %}<tr><td>{{ c.harm_class|replace("_", " ")|capitalize }}</td><td>Chance</td>
+{% for c in horizon.harm_classes %}<tr><td>{{ c.harm_class_name }}</td><td>Chance</td>
 {% for y in horizon.years %}<td class="n{% if c.over_what_the_limit_allows and c.over_what_the_limit_allows[y|string] %} state breached{% endif %}">{{ c.chance_within[y|string]|pct }}</td>{% endfor %}</tr>
 {% if c.of_which_cannot_be_undone %}<tr><td></td><td>Of which cannot be undone</td>
 {% for y in horizon.years %}<td class="n{% if y == 10 and c.ten_year_limit_on_what_cannot_be_undone is defined and c.of_which_cannot_be_undone["10"] > c.ten_year_limit_on_what_cannot_be_undone %} state breached{% endif %}">{{ c.of_which_cannot_be_undone[y|string]|pct }}</td>{% endfor %}</tr>
@@ -239,7 +239,7 @@ and <a href="/risk/{{ d.risk_ids[1] }}">{{ d.titles[1] }}</a> ({{ d.scopes[1] }}
 {% endif %}
 {% if s.intangible_risks %}<h2>Intangible risks</h2><div class="wrap"><table>
 <tr><th>Risk</th><th>Class</th><th class="n">Chance in a year</th></tr>
-{% for r in s.intangible_risks %}<tr><td><a href="/risk/{{ r.risk_id }}">{{ r.title }}</a></td><td>{{ r.harm_class|replace("_", " ") }}</td>
+{% for r in s.intangible_risks %}<tr><td><a href="/risk/{{ r.risk_id }}">{{ r.title }}</a></td><td>{{ r.harm_class_name }}</td>
 <td class="n">{{ "%.2f"|format(r.probability * 100) }}%</td></tr>{% endfor %}</table></div>{% endif %}
 {% endblock %}""",
     "risk.html": """{% extends "base.html" %}{% block main %}<h1>{{ r.title }}</h1>

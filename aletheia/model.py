@@ -8,8 +8,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-HarmClass = Literal["life_and_safety", "licence_to_operate", "integrity"]
-HARM_CLASSES: tuple[str, ...] = ("life_and_safety", "licence_to_operate", "integrity")
+# A harm class is one the risk function has defined (`HarmClassDef`); these
+# three are defined from the start (DESIGN 5.2).
+HarmClass = str
 Origin = Literal["endogenous", "exogenous"]
 # "probability" is the one factor of a driver; the others belong to risks.
 Factor = Literal["frequency", "vulnerability", "magnitude", "probability"]
@@ -131,6 +132,45 @@ class Scope(Model):
     name: str
     parent_id: str | None
     owner: str
+
+
+class HarmClassDef(Model):
+    """A kind of harm that is not priced: what an intangible risk does, and
+    what a scope's intangible limits are held for. The risk function defines
+    them; three are defined from the start."""
+
+    id: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
+    name: str = Field(min_length=1)
+    description: str = ""
+    # Whether harm of this kind usually cannot be undone: the default for a
+    # new risk in the class that does not say.
+    irreversible: bool = False
+    status: Literal["active", "retired"] = "active"
+
+
+DEFAULT_HARM_CLASSES: tuple[HarmClassDef, ...] = (
+    HarmClassDef(
+        id="life_and_safety",
+        name="Life and safety",
+        description="Death or serious injury to employees, customers, or the public.",
+    ),
+    HarmClassDef(
+        id="licence_to_operate",
+        name="Licence to operate",
+        description=(
+            "Loss or suspension of a licence, certification, or regulatory "
+            "permission the business cannot run without."
+        ),
+    ),
+    HarmClassDef(
+        id="integrity",
+        name="Integrity",
+        description=(
+            "A serious legal or ethical breach by the company itself, such as fraud, "
+            "corruption, or deliberate deception of customers or regulators."
+        ),
+    ),
+)
 
 
 class DriverInfluence(Model):
@@ -1062,6 +1102,7 @@ EntryType = Literal[
     "company_bootstrapped",
     "role_granted",
     "driver_set",
+    "harm_class_set",
     "risk_proposed",
     "proposal_decided",
     "proposal_endorsed",

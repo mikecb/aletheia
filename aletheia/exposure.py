@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 import numpy as np
 
 from . import inference, simulation
-from .model import HARM_CLASSES, Budget, Limits, Settings
+from .model import Budget, Limits, Settings
 from .simulation import RiskTrials
 from .state import RegisterState
 
@@ -361,8 +361,9 @@ def scope_exposure(state: RegisterState, trials: Trials, scope_id: str) -> Expos
     inside = state.subtree(scope_id)
     total = np.zeros(settings.trials)
     parts: dict[str, np.ndarray] = {}
-    any_event = {c: np.zeros(settings.trials, dtype=bool) for c in HARM_CLASSES}
-    by_class: dict[str, dict[str, float]] = {c: {} for c in HARM_CLASSES}
+    classes = state.harm_class_ids()
+    any_event = {c: np.zeros(settings.trials, dtype=bool) for c in classes}
+    by_class: dict[str, dict[str, float]] = {c: {} for c in classes}
 
     outside = np.zeros(settings.trials)
     outside_parts: dict[str, float] = {}
@@ -569,7 +570,7 @@ def scope_horizon(
     present: dict[str, np.ndarray] = {}
     out = Horizon(
         years=years,
-        intangible={c: {} for c in HARM_CLASSES},
+        intangible={c: {} for c in state.harm_class_ids()},
         risks={r.id: {} for r in harms},
         drivers={d: {} for d in needed},
         priced={r.id: {} for r, _ in priced},
@@ -688,7 +689,7 @@ def scope_horizon(
                     simulation.expected_loss(others_running) * more,
                     simulation.tail_loss(others_running, settings) * more,
                 )
-            for harm_class in HARM_CLASSES:
+            for harm_class in out.intangible:
                 any_event = np.zeros(settings.trials, dtype=bool)
                 for r in harms:
                     if r.spec.harm_class == harm_class:
@@ -776,8 +777,8 @@ def budget_status(state: RegisterState, exposure: Exposure) -> dict:
 
     add("eal", exposure.eal, budget.limits.eal)
     add("tail", exposure.tail, budget.limits.tail)
-    for harm_class in HARM_CLASSES:
-        probability = exposure.intangible[harm_class]
+    for harm_class in sorted(set(exposure.intangible) | set(budget.limits.intangible)):
+        probability = exposure.intangible.get(harm_class, 0.0)
         limit = budget.limits.intangible_limit(harm_class)
         if probability > 0 or limit > 0:
             add(f"intangible:{harm_class}", probability, limit)
@@ -790,9 +791,9 @@ def budget_status(state: RegisterState, exposure: Exposure) -> dict:
 # --- allocation invariant ----------------------------------------------------
 
 
-def _components(limits: Limits) -> dict[str, float]:
+def _components(limits: Limits, classes) -> dict[str, float]:
     out = {"eal": limits.eal, "tail": limits.tail}
-    for harm_class in HARM_CLASSES:
+    for harm_class in classes:
         out[f"intangible:{harm_class}"] = limits.intangible_limit(harm_class)
     return out
 
@@ -853,10 +854,17 @@ def allocation_violations(
     `credit` is the diversification credit the parent may take on its tail
     limit: its children's tail limits count at (1 - credit) of their sum."""
     out = []
-    held = _components(parent.limits)
-    reserve = _components(parent.reserve)
+    classes = sorted(
+        {
+            c
+            for b in (parent.limits, parent.reserve, *(k.limits for k in children))
+            for c in b.intangible
+        }
+    )
+    held = _components(parent.limits, classes)
+    reserve = _components(parent.reserve, classes)
     for name, limit in held.items():
-        children_total = sum(_components(c.limits)[name] for c in children)
+        children_total = sum(_components(c.limits, classes)[name] for c in children)
         counted = children_total * (1 - credit) if name == "tail" else children_total
         allocated = counted + reserve[name]
         if exceeds(allocated, limit):

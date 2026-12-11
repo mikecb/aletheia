@@ -382,6 +382,17 @@ incentive. These are modelled as **intangible risks**.
   The risk function maintains the list and keeps it small; anything that can
   reasonably be priced should be. Large-scale exposure of personal data was
   considered and left out: it is priced through secondary loss.
+
+  *Built:* the list is the risk function's to change. A class has an id, a
+  name, a description, and whether harm of its kind usually cannot be undone,
+  which is the default for a new risk in it (the stress test in
+  `docs/ai-risk-test.md` needed a class for loss of freedom). A member defines
+  or revises one in person (`aletheia set-harm-class`), or commits one an
+  agent prepared (`draft_catalogue_change`). A risk may name, and a budget
+  may hold a limit for, only a class that is defined. A class is retired only
+  when no active risk is in it and no budget holds a limit for it: its risks
+  are moved first (`propose_risk_change` sets `harm_class`, decided by the
+  owner), so no measure or breach changes meaning under its owner.
 - **Estimate.** An intangible risk has a frequency estimate, built from the same
   factors and evidence as any other risk, and a harm class in place of a loss
   magnitude.
@@ -1354,7 +1365,7 @@ Pallas (`platform/`). Each step is its own pull request.
 | Budget unit | Money, as a loss distribution |
 | First-version coverage | Domain-agnostic core; pilot domain is cyber and technology, then third parties and suppliers, and operational risk |
 | Unpriceable harm | Intangible risk category, limited by probability per harm class |
-| Intangible harm classes | Life and safety; licence to operate; integrity |
+| Intangible harm classes | Life and safety; licence to operate; integrity to start with; the risk function defines others |
 | Acceptance above an intangible limit | CEO only, fixed term, reported to the board |
 | Intangible breaches | Immediate effect, 2-business-day response, parent informed at once |
 | Tail confidence level | 95% expected shortfall |

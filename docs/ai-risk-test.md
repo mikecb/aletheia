@@ -116,7 +116,8 @@ those choices. The register is `examples/ai_risk.py`; run it with
    and carried over the longer horizon. It is shown and not limited: the engine
    makes the externality visible to the people who own the risk, and holds
    nobody to it.
-7. **Harm classes.** There is no class for loss of freedom or for
+7. **Harm classes** (since addressed: the risk function now defines them;
+   the example still uses the first three). There is no class for loss of freedom or for
    concentration of power; integrity was the nearest fit and is not the same
    thing.
 8. **Unknown unknowns** (since addressed). His fifth category could not be
@@ -294,9 +295,9 @@ Still missing, and shown by the posts:
   can only enter it as a cut in two risks and a rise in a third.
 - **Risks still cannot cause risks** (gap 4). Backlash and lock-in follow labour
   displacement in his account; here they are independent.
-- **No harm class for loss of freedom** (gap 7). Lock-in, seizure of power and
-  domestic abuse all go to integrity, which now carries most of what cannot be
-  undone.
+- **No harm class for loss of freedom** (gap 7; the engine can now be given
+  one, see below). Lock-in, seizure of power and domestic abuse all go to
+  integrity, which now carries most of what cannot be undone.
 - **Arrival is still one driver.** The posts separate capability (models
   that can do the work) from self-improvement (models that build their
   successors). The register has one "powerful AI exists".
@@ -313,7 +314,12 @@ In rough order of value for the effort:
    reliability depend on whether a driver is present, so a defence can fail
    exactly when it is needed.
 5. **An "unmodelled" allowance.** Done: see gap 8 above.
-6. **More harm classes**, or let the risk function define them.
+6. **More harm classes**, or let the risk function define them. Done: the
+   risk function defines a class (`aletheia set-harm-class`), with whether its
+   harm usually cannot be undone; risks and limits name only defined classes,
+   and a class is retired once its risks have moved. The example in this
+   document has not been re-entered with a class for loss of freedom, so its
+   figures still put those risks under integrity.
 7. **Controls that change a driver.** Pacing and export controls act on when
    powerful AI arrives and who has it first, not on any one risk.
 

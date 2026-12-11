@@ -618,6 +618,8 @@ class ControlMixin:
         "precursor",
         "loss_to_others",
         "systems",
+        # For an intangible risk: the harm class it is in, to another defined one.
+        "harm_class",
     )
 
     def propose_risk_change(
@@ -631,8 +633,9 @@ class ControlMixin:
         duplicate_of: str | None = None,
     ) -> dict:
         """Propose a change to a risk that is not to its estimate: its
-        description, drivers, or apportionment, or that it be retired, as a
-        duplicate of another where it is one."""
+        description, drivers, or apportionment, the harm class of an
+        intangible one, or that it be retired, as a duplicate of another where
+        it is one."""
         if bool(changes) == bool(retire):
             raise AletheiaError("invalid_input", "give changes, or retire, one of them")
         if duplicate_of is not None and not retire:

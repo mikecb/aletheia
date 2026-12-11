@@ -17,7 +17,6 @@ from . import (
 )
 from . import exposure as exp
 from .model import (
-    HARM_CLASSES,
     AletheiaError,
     Control,
     Driver,
@@ -38,6 +37,11 @@ from .svcbase import (
     _p,
     _public_url,
 )
+
+
+def _class_name(state: RegisterState, harm_class: str) -> str:
+    defined = state.harm_classes.get(harm_class)
+    return defined.name if defined else harm_class.replace("_", " ").capitalize()
 
 
 class ReadMixin:
@@ -492,9 +496,10 @@ class ReadMixin:
                 "risk_id": rid,
                 "title": state.risks[rid].spec.title,
                 "harm_class": c,
+                "harm_class_name": _class_name(state, c),
                 "probability": _p(pr),
             }
-            for c in HARM_CLASSES
+            for c in e.intangible_risks
             for rid, pr in sorted(e.intangible_risks[c].items(), key=lambda kv: -kv[1])
         ]
         return {
@@ -630,12 +635,16 @@ class ReadMixin:
             return {str(y): _p(values[y]) for y in h.years}
 
         classes = []
-        for harm_class in HARM_CLASSES:
+        for harm_class in h.intangible:
             chance = h.intangible[harm_class]
             if not any(chance.values()):
                 continue
             limit = budget.limits.intangible_limit(harm_class) if budget else None
-            row: dict[str, Any] = {"harm_class": harm_class, "chance_within": by_year(chance)}
+            row: dict[str, Any] = {
+                "harm_class": harm_class,
+                "harm_class_name": _class_name(state, harm_class),
+                "chance_within": by_year(chance),
+            }
             if harm_class in h.irreversible:
                 row["of_which_cannot_be_undone"] = by_year(h.irreversible[harm_class])
                 held = budget.limits.irreversible.get(harm_class) if budget else None
@@ -1650,6 +1659,21 @@ class ReadMixin:
             "from": b,
             "to": a,
             "mean_times": round(a["mean"] / b["mean"], 2) if b["mean"] else None,
+        }
+
+    def list_harm_classes(self, principal: Principal) -> dict:
+        """The harm classes an intangible risk may be in, and how many active
+        risks each has."""
+        state = self.store.read()
+        used: dict[str, int] = {}
+        for r in state.active_risks():
+            if r.spec.harm_class:
+                used[r.spec.harm_class] = used.get(r.spec.harm_class, 0) + 1
+        return {
+            "harm_classes": [
+                c.model_dump() | {"active_risks": used.get(c.id, 0)}
+                for c in state.harm_classes.values()
+            ]
         }
 
     def list_drivers(self, principal: Principal) -> dict:

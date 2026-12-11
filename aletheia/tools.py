@@ -38,6 +38,7 @@ ALL_TOOLS = {
     "search_register",
     "list_reference_classes",
     "list_drivers",
+    "list_harm_classes",
     "list_conditions",
     "get_condition",
     "list_feeds",
@@ -92,6 +93,7 @@ READ_TOOLS = {
     "search_register",
     "list_reference_classes",
     "list_drivers",
+    "list_harm_classes",
     "list_conditions",
     "get_condition",
     "list_feeds",
@@ -247,7 +249,7 @@ def build_server(
         scope_id: str,
         include_descendants: bool = True,
         origin: Literal["endogenous", "exogenous"] | None = None,
-        harm_class: Literal["life_and_safety", "licence_to_operate", "integrity"] | None = None,
+        harm_class: str | None = None,
         driver_id: str | None = None,
         cursor: str | None = None,
         limit: int = 25,
@@ -355,6 +357,14 @@ def build_server(
         """The shared drivers (conditions several risks depend on), how likely
         each is in a year, and which of your risks depend on it."""
         return call(service.list_drivers)
+
+    @server.tool()
+    def list_harm_classes() -> dict:
+        """The harm classes an intangible risk may be in (the risk function
+        defines them), whether harm of each kind usually cannot be undone, and
+        how many active risks each has. An intangible risk's harm_class is one
+        of these ids."""
+        return call(service.list_harm_classes)
 
     @server.tool()
     def list_conditions(scope_id: str | None = None) -> dict:
@@ -1023,12 +1033,14 @@ def build_server(
         approver: str | None = None,
     ) -> dict:
         """Prepare a change to the risk function's catalogue, for a member of
-        the risk function to commit in person. `what` is driver, condition or
-        indicator; `spec` is what `list_drivers` and `get_condition` show for
-        one: a driver's id, name and probability or range; a condition's id,
-        name, scope_id, bands, chances and stays; an indicator's id, name,
-        condition_id, source_ref, direction, thresholds, unit and
-        cadence_days. It is checked now and again when committed. `approver`
+        the risk function to commit in person. `what` is driver, condition,
+        indicator or harm_class; `spec` is what `list_drivers`,
+        `get_condition` and `list_harm_classes` show for one: a driver's id,
+        name and probability or range; a condition's id, name, scope_id,
+        bands, chances and stays; an indicator's id, name, condition_id,
+        source_ref, direction, thresholds, unit and cadence_days; a harm
+        class's id, name, description and irreversible, or status "retired"
+        to retire one no risk or limit uses. It is checked now and again when committed. `approver`
         names the member; by default you, if you are one, or the only one."""
         return call(
             service.draft_catalogue_change, what, spec, rationale, idempotency_key, approver

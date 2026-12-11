@@ -385,6 +385,22 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--description", default="")
     p.add_argument("--rationale", required=True)
 
+    p = sub.add_parser(
+        "set-harm-class", help="define, revise or retire a harm class for intangible risks"
+    )
+    p.add_argument("--as", dest="who", required=True)
+    p.add_argument("--id", required=True, help="lower case, such as loss_of_freedom")
+    p.add_argument("--name", help="required for a new class")
+    p.add_argument("--description")
+    p.add_argument(
+        "--irreversible",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="whether harm of this kind usually cannot be undone (default for its new risks)",
+    )
+    p.add_argument("--retire", action="store_true", help="retire a class no risk or limit uses")
+    p.add_argument("--rationale", required=True)
+
     p = sub.add_parser("set-condition", help="create or revise a condition inside the company")
     p.add_argument("--as", dest="who", required=True)
     p.add_argument("--id", required=True)
@@ -746,6 +762,18 @@ def _run(args, service: Service, store: PostgresStore):
                 driver,
                 args.rationale,
                 f"driver:{args.id}:{json.dumps(driver, sort_keys=True)}",
+            )
+        case "set-harm-class":
+            harm: dict = {"id": args.id}
+            for field in ("name", "description", "irreversible"):
+                if getattr(args, field) is not None:
+                    harm[field] = getattr(args, field)
+            harm["status"] = "retired" if args.retire else "active"
+            return service.set_harm_class(
+                person(),
+                harm,
+                args.rationale,
+                f"harm_class:{args.id}:{json.dumps(harm, sort_keys=True)}",
             )
         case "set-condition":
             condition = {

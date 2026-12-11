@@ -12,6 +12,7 @@ from . import exposure as exp
 from .model import (
     AletheiaError,
     Driver,
+    HarmClassDef,
     Principal,
     Range,
     Scope,
@@ -411,6 +412,73 @@ class AdminMixin:
             }
         )
         return {"driver": new.model_dump(mode="json")}, {"driver_id": new.id}
+
+    def set_harm_class(
+        self, principal: Principal, harm_class: dict, rationale: str, key: str
+    ) -> dict:
+        """Define, revise or retire a harm class: a kind of harm an intangible
+        risk does and a scope's intangible limits are held for. The list
+        belongs to the risk function. `irreversible` says whether harm of the
+        kind usually cannot be undone, the default for a new risk in it. A
+        class in use is retired only once its risks and limits have moved."""
+        self._require_human(principal, "change harm classes")
+
+        def run(tx, record):
+            if "risk_function" not in self._roles(tx.state, principal):
+                raise AletheiaError(
+                    "not_permitted_for_tier", "only the risk function can change harm classes"
+                )
+            payload, result = self._harm_class_change(tx.state, principal.id, harm_class)
+            record("harm_class_set", payload, result)
+            return result
+
+        return self._write(principal, key, rationale, run, "set_harm_class")
+
+    def _harm_class_change(
+        self, state: RegisterState, by: str, harm_class: dict
+    ) -> tuple[dict, dict]:
+        """What setting a harm class records, checked against the register:
+        the ledger payload and the answer."""
+        if isinstance(harm_class, dict) and isinstance(harm_class.get("id"), str):
+            # A revision changes what it gives and keeps the rest.
+            existing = state.harm_classes.get(harm_class["id"])
+            if existing is not None:
+                harm_class = existing.model_dump() | harm_class
+        c = _parse(HarmClassDef, harm_class, "harm_class")
+        existing = state.harm_classes.get(c.id)
+        if c.status == "retired":
+            if existing is None:
+                raise AletheiaError("invalid_input", f"there is no harm class {c.id!r} to retire")
+            using = sorted(r.id for r in state.active_risks() if r.spec.harm_class == c.id)
+            if using:
+                raise AletheiaError(
+                    "conflict",
+                    f"{len(using)} active risk{'s are' if len(using) > 1 else ' is'} in "
+                    f"{existing.name} ({', '.join(using[:5])}); move "
+                    f"{'them' if len(using) > 1 else 'it'} to another class first",
+                )
+            holding = sorted(
+                b.scope_id
+                for b in state.budgets.values()
+                for held in (b.limits, b.reserve)
+                if c.id in held.intangible or c.id in held.irreversible
+            )
+            if holding:
+                names = ", ".join(sorted({state.scopes[s].name for s in holding}))
+                raise AletheiaError(
+                    "conflict",
+                    f"limits are held for {existing.name} by {names}; set them to another "
+                    "class first",
+                )
+        names = {x.name.lower() for x in state.harm_classes.values() if x.id != c.id}
+        if c.name.strip().lower() in names:
+            raise AletheiaError("invalid_input", f"another harm class is named {c.name!r}")
+        return {"harm_class": c.model_dump(mode="json")}, {
+            "harm_class": c.id,
+            "outcome": "retired"
+            if c.status == "retired"
+            else ("revised" if existing is not None else "defined"),
+        }
 
     @staticmethod
     def _require_human(principal: Principal, action: str) -> None:

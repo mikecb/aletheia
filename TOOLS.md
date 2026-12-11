@@ -9,7 +9,7 @@ each named for a task someone actually has.
 
 **Built so far (phases 1 to 4):** `whoami`, `list_my_actions`, `get_scope`,
 `list_risks`, `get_risk`, `get_estimate_history`, `search_register`,
-`list_reference_classes`, `list_drivers`, `list_conditions`, `get_condition`, `list_feeds`, `list_systems`, `list_obligations`, `record_class_data`, `merge_reference_classes`, `propose_risk`, `submit_evidence` (observed evidence only),
+`list_reference_classes`, `list_drivers`, `list_harm_classes`, `list_conditions`, `get_condition`, `list_feeds`, `list_systems`, `list_obligations`, `record_class_data`, `merge_reference_classes`, `propose_risk`, `submit_evidence` (observed evidence only),
 `decide_proposal`, `draft_budget_allocation`, `draft_scope_change` (add, move
 or merge a scope, change an owner, move a risk), `get_approval`, `what_if`, `list_breaches`,
 `get_breach`, `respond_to_breach`, `draft_acceptance`, `draft_catalogue_change`,
@@ -114,6 +114,7 @@ most material item comes first.
 | `search_register` | Read | Text search across risks, drivers, and reference classes within the caller's authority. Used before proposing a risk, to avoid duplicates. |
 | `list_reference_classes` | Read | The reference classes named by risks within the caller's authority, and any with outside data recorded, with a few examples of each, the outside data, and which factors of a new risk naming one would be pooled with it now. Used before proposing a risk, to join an existing class rather than start a near-duplicate. With `similar_to` (a draft risk's title and description), only the classes like it, ranked by a `similarity` from 0 to 1 over their names and their risks' titles and descriptions, with other names merged into each. |
 | `list_drivers` | Read | The shared drivers, their current distributions, and which risks in the caller's scopes depend on each. |
+| `list_harm_classes` | Read | The harm classes an intangible risk may be in, as the risk function defines them: id, name, description, whether harm of the kind usually cannot be undone (the default for a new risk in it), whether it is retired, and how many active risks it has. A risk's `harm_class` and a budget's intangible limits name these ids. |
 | `get_calibration` | Read | Calibration record for a source (a person or an agent) or for a scope: scores, range coverage, current weight. |
 
 ### 2.3 Changing the register
@@ -151,7 +152,7 @@ view after signing in.
 | `draft_budget_allocation` | Draft | Set or change the allocation of a scope's budget across its children and reserve, or move budget between siblings. Limits are money (expected and tail loss), a yearly chance for each intangible harm class, and optionally `irreversible`: for a harm class, the highest acceptable chance over ten years of something that cannot be undone, which breaches like the others. Checked against the allocation invariant before a link is issued, and again when committed; children's tail limits count at (1 − credit) of their sum where the risk function allows a diversification credit. |
 | `draft_acceptance` | Draft | A parent owner's acceptance of a child's excess: the amount or probability, the term, the conditions. Intangible limits route to the CEO. |
 | `draft_scope_change` | Draft | Add, move, or merge scopes, change an owner, or move a risk to another scope (which is how a scope is split). Shows the budgets as they would be and the breaches that would pass to a new owner. Committed by the owner of the lowest scope containing everything affected. |
-| `draft_catalogue_change` | Draft | A shared driver, a condition, or an indicator that measures one, in the shape `set-driver`, `set-condition` and `set-indicator` take, for a member of the risk function to commit in person. Checked when drafted and again when committed. `approver` names the member; by default the caller if they are one, or the only one. |
+| `draft_catalogue_change` | Draft | A shared driver, a condition, an indicator that measures one, or a harm class, in the shape `set-driver`, `set-condition`, `set-indicator` and `set-harm-class` take, for a member of the risk function to commit in person. Checked when drafted and again when committed. `approver` names the member; by default the caller if they are one, or the only one. |
 | `list_eval_standing` | Read | For each platform agent role, whether its agents may apply judged evidence at once, from its latest evaluation on the model the agents run, and why. |
 | `draft_role_grant` | Draft | Give someone the `risk_function` or `audit` role, for the company owner to commit in person. Prepared by the owner's agent or the risk function's. Shows their roles before and after. |
 | `draft_diversification` | Draft | How much of its children's measured diversification benefit a scope may allocate on (0 to 1, or null to use the one above), for a member of the risk function to commit in person, as `set-diversification` does. Shows the benefit, credit allowed and credit in use at the scope and below. |

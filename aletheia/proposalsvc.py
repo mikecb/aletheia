@@ -51,6 +51,8 @@ class ProposalMixin:
         for link in spec.drivers:
             if link.driver_id not in state.drivers:
                 raise AletheiaError("invalid_input", f"unknown driver {link.driver_id!r}")
+        if spec.harm_class is not None and (before is None or before.harm_class != spec.harm_class):
+            self._check_harm_class(state, spec.harm_class)
         seen = set()
         for clink in spec.conditions:
             condition = state.conditions.get(clink.condition_id)
@@ -69,6 +71,16 @@ class ProposalMixin:
         for target in spec.apportionment or {}:
             if target not in state.scopes:
                 raise AletheiaError("invalid_input", f"unknown scope {target!r} in apportionment")
+
+    @staticmethod
+    def _check_harm_class(state: RegisterState, harm_class: str) -> None:
+        defined = state.harm_classes.get(harm_class)
+        if defined is None or defined.status != "active":
+            raise AletheiaError(
+                "invalid_input",
+                f"unknown harm class {harm_class!r}; the risk function defines them: "
+                + ", ".join(c.id for c in state.harm_classes.values() if c.status == "active"),
+            )
 
     @staticmethod
     def _starting_priors(
@@ -145,6 +157,9 @@ class ProposalMixin:
 
         def run(tx, record):
             self._check_spec(tx.state, principal, spec)
+            if spec.harm_class is not None and "irreversible" not in risk:
+                # A class whose harm usually cannot be undone says so for its risks.
+                spec.irreversible = tx.state.harm_classes[spec.harm_class].irreversible
             # Fitting now surfaces a range the model cannot represent.
             inference.priors_from_spec(spec, tx.state.settings)
             proposal = Proposal(

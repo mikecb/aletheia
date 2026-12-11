@@ -552,7 +552,7 @@ As built:
   is never a person in person; any other must be made out to Aletheia or to
   a listed sign-in client and issued to it. The commands DESIGN 8.3 keeps
   for a person (`clisignin.IN_PERSON`: bootstrap, grant-role, set-driver,
-  set-condition, set-indicator, set-unmodelled, set-diversification,
+  set-harm-class, set-condition, set-indicator, set-unmodelled, set-diversification,
   approve, decline, confirm-loss, reject-loss) need the person's own token
   with an `auth_time` in the last 15 minutes. It closes the command line,
   not the database: whoever holds its address can still write to it.
