@@ -198,6 +198,13 @@ class Driver(Model):
         return self
 
 
+class Meets(Model):
+    """An obligation a control says it meets: a system and a sub-control."""
+
+    system: str
+    sub_control: str
+
+
 class Control(Model):
     """Something that reduces one factor of a risk. It has two beliefs: how
     much it reduces the factor when it works, and how reliably it works.
@@ -262,6 +269,10 @@ class Control(Model):
     outside_ref: str | None = None
     # The Nomos systems it protects, by Nomos's system id (DESIGN 10.8).
     systems: list[str] = []
+    # The obligations it meets: Pallas's expected controls, each a system and
+    # a sub-control (DESIGN 10.8). A publisher's results for that system and
+    # sub-control are recorded as tests of it, as for outside_ref.
+    meets: list[Meets] = []
 
     _planned_utc = field_validator("planned_for", "in_place_since", "progress_at")(_in_utc)
 
@@ -311,6 +322,40 @@ class System(Model):
     updated_at: datetime
 
     _times_utc = field_validator("retired_at", "known_from", "updated_at")(_in_utc)
+
+
+class Obligation(Model):
+    """An expected control as Pallas's expected-controls feed publishes it
+    (Pallas FEEDS 2): a sub-control expected of a system, and why. Kept as
+    the feed last said; one Pallas closes stays, marked retired."""
+
+    system: str
+    sub_control: str
+    statement: str = ""
+    type: str | None = None
+    owner: dict[str, Any] | None = None
+    common_control: dict[str, Any] | None = None
+    # obligation, policy or both.
+    basis: str | None = None
+    effective_from: str | None = None
+    provisional: bool = False
+    exception: dict[str, Any] | None = None
+    # The outside sources behind it, by name and version ("PCI DSS 4.0.1").
+    frameworks: list[str] = []
+    status: Literal["active", "retired"] = "active"
+    retired_at: datetime | None = None
+    known_from: datetime
+    updated_at: datetime
+
+    _times_utc = field_validator("retired_at", "known_from", "updated_at")(_in_utc)
+
+    @property
+    def key(self) -> str:
+        return obligation_key(self.system, self.sub_control)
+
+
+def obligation_key(system: str, sub_control: str) -> str:
+    return f"{system}/{sub_control}"
 
 
 class Milestone(Model):
@@ -996,6 +1041,7 @@ EntryType = Literal[
     "feed_read",
     "control_results_read",
     "systems_read",
+    "obligations_read",
     "control_results_counted",
     "evidence_applied",
     "draft_created",

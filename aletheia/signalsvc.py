@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 
 from . import (
     escalation,
+    obligations,
     svcbase,
 )
 from . import exposure as exp
@@ -16,6 +17,7 @@ from .model import (
     Job,
     Principal,
     Signal,
+    obligation_key,
 )
 from .store import Transaction
 from .svcbase import (
@@ -27,6 +29,9 @@ from .svcbase import (
     _parse,
     _parse_date,
 )
+
+# The source of the signals raised for obligations' gaps.
+OBLIGATION_SOURCE = "obligations"
 
 
 class SignalMixin:
@@ -148,9 +153,25 @@ class SignalMixin:
                     and risk.status == "active"
                 ):
                     named.setdefault(c.outside_ref, []).append(c)
+                if (
+                    c.meets
+                    and c.status == "active"
+                    and c.planned_for is None
+                    and risk is not None
+                    and risk.status == "active"
+                ):
+                    # An obligation it meets is the publisher's sub-control on
+                    # that system (DESIGN 10.8).
+                    for m in c.meets:
+                        ref = f"{source}:{m.system}/{m.sub_control}"
+                        if c not in named.get(ref, []):
+                            named.setdefault(ref, []).append(c)
 
             def controls_for(system: str, control: str) -> list[Control]:
-                return [c for ref in cr.refs(source, system, control) for c in named.get(ref, [])]
+                out: list[Control] = []
+                for ref in cr.refs(source, system, control):
+                    out += [c for c in named.get(ref, []) if c not in out]
+                return out
 
             unmatched = {
                 (x["system"], x["control"])
@@ -191,7 +212,9 @@ class SignalMixin:
                         in_bands=exp.bands_now(tx.state, control),
                         summary=(
                             f"{source} {feed}, week of {start.date().isoformat()}: "
-                            f"{tests} checked as {control.outside_ref}, {failures} deviating"
+                            f"{tests} checked as "
+                            f"{control.outside_ref or 'the obligations it meets'}, "
+                            f"{failures} deviating"
                         ),
                         source_ref=ref,
                         submitted_by=who,
@@ -234,6 +257,10 @@ class SignalMixin:
                 # recorded as nothing.
                 "unmatched": len(unmatched),
             }
+            # A result that leaves an obligation deviating or missing is a signal.
+            raised = self._obligation_signals(tx, who)
+            if raised:
+                out["signals"] = raised
         self._mark_read(_cursor_key(source, feed))
         return out
 
@@ -283,6 +310,106 @@ class SignalMixin:
             "retired": sorted(k for k, v in changed.items() if v["status"] == "retired"),
             "cursor": cursor,
         }
+
+    def record_obligations(
+        self, source: str, feed: str, obligations: list[dict], cursor: str | None = None
+    ) -> dict:
+        """Record Pallas's expected controls as obligations
+        (connectors.pallas_expected_controls; DESIGN 10.8). Only one that is
+        new or has changed is written to the ledger. Then each obligation
+        that is excepted, or that a publisher's results show deviating or
+        missing, is raised as a signal of kind `obligation`, once for each
+        time it reaches that state. Nothing else is created."""
+        who = f"{CONNECTOR}:{source}"
+        if not isinstance(obligations, list):
+            raise AletheiaError("invalid_input", "obligations is a list")
+        fields = (
+            "system", "sub_control", "statement", "type", "owner", "common_control", "basis",
+            "effective_from", "provisional", "exception", "frameworks", "status", "retired_at",
+        )  # fmt: skip
+        with self.store.transaction() as tx:
+            known = tx.state.obligations
+            changed: dict[str, dict] = {}
+            for n, raw in enumerate(obligations, 1):
+                if not isinstance(raw, dict) or set(raw) != set(fields):
+                    raise AletheiaError(
+                        "invalid_input", f"obligation {n}: give {', '.join(fields)}"
+                    )
+                k = obligation_key(raw["system"], raw["sub_control"])
+                now = {f: raw[f] for f in fields}
+                had = known.get(k)
+                if had is not None:
+                    was = had.model_dump(include=set(fields))
+                    at = raw["retired_at"]
+                    if (was | {"retired_at": None}) == (now | {"retired_at": None}) and (
+                        was["retired_at"] == (_parse_date(at) if at else None)
+                    ):
+                        changed.pop(k, None)
+                        continue
+                changed[k] = now
+            if changed:
+                self._system(
+                    tx,
+                    who,
+                    "obligations_read",
+                    {"source": source, "feed": feed, "obligations": list(changed.values())},
+                )
+            self._feed_read(tx, source, feed, cursor)
+            raised = self._obligation_signals(tx, who)
+        self._mark_read(_cursor_key(source, feed))
+        return {
+            "source": source,
+            "received": len(obligations),
+            "changed": sorted(changed),
+            "retired": sorted(k for k, v in changed.items() if v["status"] == "retired"),
+            "signals": raised,
+            "cursor": cursor,
+        }
+
+    def _obligation_signals(self, tx: Transaction, who: str) -> list[str]:
+        """Raise a signal for each gap an obligation has reached and not yet
+        signalled (obligations.gaps). It belongs to the one scope whose
+        risks name the system, or else to the company."""
+        state = tx.state
+        root = state.root()
+        if root is None:
+            return []
+        raised = []
+        for k in sorted(state.obligations):
+            ob = state.obligations[k]
+            for gap, since in obligations.gaps(state, ob):
+                sid = f"{OBLIGATION_SOURCE}:{k}:{gap}:{since}"
+                if sid in state.signals:
+                    continue
+                scopes = obligations.naming_scopes(state, ob.system)
+                system = state.systems.get(ob.system)
+                details = [
+                    f"System: {ob.system}" + (f" ({system.name})" if system else ""),
+                    f"Sub-control: {ob.sub_control}",
+                    f"Statement: {ob.statement}",
+                    f"State: {gap} since {since}",
+                ]
+                if ob.frameworks:
+                    details.append(f"Frameworks: {', '.join(ob.frameworks)}")
+                if ob.exception:
+                    details.append(
+                        f"Exception until {ob.exception.get('until')}: "
+                        f"{ob.exception.get('instead') or ''}"
+                    )
+                met = [c.id for c in obligations.meeting(state, ob)]
+                details.append(f"Met by: {', '.join(met) if met else 'no control on the register'}")
+                signal = Signal(
+                    id=sid,
+                    source=OBLIGATION_SOURCE,
+                    kind="obligation",
+                    title=f"{ob.sub_control} on {ob.system} is {gap}",
+                    body="\n".join(details),
+                    scope_id=scopes[0] if len(scopes) == 1 else root.id,
+                    recorded_at=self.store.clock(),
+                )
+                self._system(tx, who, "signal_recorded", {"signal": signal.model_dump(mode="json")})
+                raised.append(sid)
+        return raised
 
     def _create_job(self, tx: Transaction, **fields) -> Job:
         job = Job(id=svcbase._new("job"), created_at=self.store.clock(), **fields)

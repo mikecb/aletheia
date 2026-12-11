@@ -1221,7 +1221,14 @@ The rest of phase 6:
 Status: designed (2026-12-11, issues 73 and 74). Step 1 built: the
 `catalog` reader (`--kind catalog`, schedule task `nomos-catalog`), the
 `systems_read` ledger entry, `systems` on risks and controls, and
-`list_systems`. Steps 2 to 4 not built. Mike chose the
+`list_systems`. Step 2 built: the `expected-controls` reader (`--kind
+expected-controls`, schedule task `pallas-expected-controls`, Pallas's
+schema 2), the `obligations_read` entry, `meets` on controls (results for
+an obligation count as tests of the controls meeting it, beside
+`outside_ref`), `list_obligations`, the `meet_obligations` action (one per
+system, naming up to 20), and `obligation` signals (excepted from Pallas;
+deviating for `deviates`, missing for `unbound`, from Nomos's results).
+Steps 3 and 4 not built. Mike chose the
 four calls below by the platform's goal: one view of policy (Pallas),
 current state (Nomos), risk (here) and anomalies (Horae), joined by Nomos's
 system id.

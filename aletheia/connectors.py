@@ -729,7 +729,9 @@ def parse_findings(rows: list[dict], now: datetime, at_least: str | None = None)
 FEED_SCHEMA = 1
 
 
-def _envelopes(lines, feed: str, where: str) -> tuple[list[tuple[int, dict]], str | None]:
+def _envelopes(
+    lines, feed: str, where: str, schema: int = FEED_SCHEMA
+) -> tuple[list[tuple[int, dict]], str | None]:
     """The change lines of a feed in the convention's envelope, {feed, v,
     cursor, op, key, record, recorded_at, effective_at}, each with its line
     number, and the last cursor the lines state. A snapshot's trailer gives
@@ -748,10 +750,10 @@ def _envelopes(lines, feed: str, where: str) -> tuple[list[tuple[int, dict]], st
             raise AletheiaError(
                 "invalid_input", f"{where} line {number}: a line of {item['feed']}, not {feed}"
             )
-        if item.get("v") != FEED_SCHEMA:
+        if item.get("v") != schema:
             raise AletheiaError(
                 "invalid_input",
-                f"{where} line {number}: schema version {FEED_SCHEMA} is the one read",
+                f"{where} line {number}: schema version {schema} is the one read",
             )
         if item.get("cursor") is not None:
             cursor = str(item["cursor"])
@@ -1014,6 +1016,63 @@ def nomos_catalog(lines, where: str = "catalog") -> tuple[list[dict], str | None
                 "tier": tier if tier in TIERS else None,
                 "status": "retired" if retired else "active",
                 "retired_at": _when(where, number, at, "retired_at") if retired else None,
+            }
+        )
+    return out, cursor
+
+
+# Pallas serves its feeds in the family's line as its schema 2 (Pallas
+# FEEDS 1.8), beside its own older schema 1.
+PALLAS_SCHEMA = 2
+
+
+def pallas_expected_controls(
+    lines, where: str = "expected-controls"
+) -> tuple[list[dict], str | None]:
+    """Obligations from Pallas's `expected-controls` feed (Pallas FEEDS 2):
+    one per system and sub-control expected of it, with what a risk owner
+    needs to weigh it, and the last cursor. A closed one (op retire) repeats
+    its last record and is kept, marked retired. Requirement text is never
+    in the feed; the frameworks behind it are named by source and version."""
+    envelopes, cursor = _envelopes(lines, "expected-controls", where, PALLAS_SCHEMA)
+    out = []
+    for number, item in envelopes:
+        key, record = item["key"], item["record"]
+        system, sub = key.get("system_id"), key.get("sub_control_id")
+        if not isinstance(system, str) or not isinstance(sub, str) or not system or not sub:
+            raise AletheiaError(
+                "invalid_input", f"{where} line {number}: needs a system_id and a sub_control_id"
+            )
+        sub_control = record.get("sub_control") or {}
+        frameworks = []
+        for path in record.get("provenance") or []:
+            source = (path or {}).get("source") if isinstance(path, dict) else None
+            if isinstance(source, dict) and source.get("name"):
+                name = " ".join(str(x) for x in (source["name"], source.get("version")) if x)
+                if name not in frameworks:
+                    frameworks.append(name)
+        retired = item["op"] == "retire"
+        at = record.get("effective_to") or item.get("effective_at") or item.get("recorded_at")
+        exception = record.get("exception")
+        out.append(
+            {
+                "system": system,
+                "sub_control": sub,
+                "statement": str(sub_control.get("statement") or ""),
+                "type": sub_control.get("type"),
+                "owner": sub_control.get("owner")
+                if isinstance(sub_control.get("owner"), dict)
+                else None,
+                "common_control": record.get("common_control")
+                if isinstance(record.get("common_control"), dict)
+                else None,
+                "basis": record.get("basis"),
+                "effective_from": record.get("effective_from"),
+                "provisional": bool(record.get("provisional")),
+                "exception": exception if isinstance(exception, dict) else None,
+                "frameworks": frameworks,
+                "status": "retired" if retired else "active",
+                "retired_at": _when(where, number, at, "effective_to") if retired else None,
             }
         )
     return out, cursor

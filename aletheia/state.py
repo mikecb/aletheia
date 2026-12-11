@@ -32,6 +32,7 @@ from .model import (
     LossEvent,
     Model,
     Notification,
+    Obligation,
     OutsideResult,
     Proposal,
     Risk,
@@ -76,6 +77,9 @@ class RegisterState(Model):
     # Nomos's systems, by Nomos's system id, as its catalog feed last said
     # (DESIGN 10.8). What risks and controls name in `systems`.
     systems: dict[str, System] = {}
+    # Pallas's expected controls, by "<system>/<sub-control>", as its
+    # expected-controls feed last said (DESIGN 10.8).
+    obligations: dict[str, Obligation] = {}
     scopes: dict[str, Scope] = {}
     drivers: dict[str, Driver] = {}
     conditions: dict[str, Condition] = {}
@@ -273,6 +277,15 @@ def apply(state: RegisterState, entry: Entry) -> None:
             for raw in p["systems"]:
                 known = state.systems.get(raw["id"])
                 state.systems[raw["id"]] = System(
+                    **raw,
+                    known_from=known.known_from if known else entry.recorded_at,
+                    updated_at=entry.recorded_at,
+                )
+        case "obligations_read":
+            for raw in p["obligations"]:
+                k = f"{raw['system']}/{raw['sub_control']}"
+                known = state.obligations.get(k)
+                state.obligations[k] = Obligation(
                     **raw,
                     known_from=known.known_from if known else entry.recorded_at,
                     updated_at=entry.recorded_at,

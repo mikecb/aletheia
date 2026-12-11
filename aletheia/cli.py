@@ -130,6 +130,7 @@ FEED_KINDS = (
     "anomalies",
     "inventory-changes",
     "catalog",
+    "expected-controls",
 )
 
 
@@ -214,6 +215,8 @@ def _read_page(args, service: Service, scope: str, lines, after) -> tuple[dict, 
         )
     elif args.kind == "catalog":
         rows, cursor = connectors.nomos_catalog(lines, args.feed)
+    elif args.kind == "expected-controls":
+        rows, cursor = connectors.pallas_expected_controls(lines, args.feed)
     elif args.kind == "inventory-changes":
         types = [t for t in (args.types or "").split(",") if t.strip()]
         rows, cursor = connectors.nomos_inventory_changes(
@@ -232,6 +235,9 @@ def _read_page(args, service: Service, scope: str, lines, after) -> tuple[dict, 
         return service.ingest(args.source, scope, rows, cursor or after, args.feed), cursor
     if args.kind == "catalog":
         return service.record_systems(args.source, args.feed, rows, cursor or after), cursor
+    if args.kind == "expected-controls":
+        result = service.record_obligations(args.source, args.feed, rows, cursor or after)
+        return result, cursor
     if args.kind == "control-results":
         result = service.record_control_results(args.source, args.feed, rows, cursor or after)
         return result, cursor
@@ -456,7 +462,8 @@ def build_parser() -> argparse.ArgumentParser:
     k = kinds.add_parser(
         "feed",
         help="a publisher's feed, after the last cursor read: readings, or Nomos's "
-        "findings, control results, inventory changes or catalog",
+        "findings, control results, inventory changes or catalog, or Pallas's "
+        "expected controls",
     )
     k.add_argument("--url", required=True, help="the publisher's base URL")
     k.add_argument("--feed", required=True, help="the feed's name, as the publisher gives it")
@@ -468,7 +475,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="what the feed's records are: indicator readings (the default), findings "
         "(signals), control results (tests of the controls that name them), "
         "Horae's anomalies (signals), Nomos's inventory changes (signals), or "
-        "Nomos's catalog (the systems risks and controls name)",
+        "Nomos's catalog (the systems risks and controls name), or Pallas's "
+        "expected controls (obligations)",
     )
     k.add_argument(
         "--scope",
