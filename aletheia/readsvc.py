@@ -1672,7 +1672,7 @@ class ReadMixin:
         return {
             "harm_classes": [
                 c.model_dump() | {"active_risks": used.get(c.id, 0)}
-                for c in state.harm_classes.values()
+                for c in state.harm_classes_in_order()
             ]
         }
 

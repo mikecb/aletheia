@@ -165,12 +165,22 @@ class RegisterState(Model):
             current = self.scopes[current].parent_id
         return out
 
+    def harm_classes_in_order(self) -> list[HarmClassDef]:
+        """The defined harm classes in a fixed order: the three defined from
+        the start, then the rest by id. (A store may not keep the order they
+        were defined in.)"""
+        first = [c.id for c in DEFAULT_HARM_CLASSES]
+        return sorted(
+            self.harm_classes.values(),
+            key=lambda c: (first.index(c.id) if c.id in first else len(first), c.id),
+        )
+
     def harm_class_ids(self) -> list[str]:
         """Every harm class a measure is reported for: those defined and in
-        use, and any a risk still names. In the order they were defined."""
+        use, and any a risk still names."""
         named = {r.spec.harm_class for r in self.active_risks() if r.spec.harm_class}
         return [
-            c.id for c in self.harm_classes.values() if c.status == "active" or c.id in named
+            c.id for c in self.harm_classes_in_order() if c.status == "active" or c.id in named
         ] + sorted(named - set(self.harm_classes))
 
     def active_risks(self) -> list[Risk]:

@@ -79,7 +79,7 @@ class ProposalMixin:
             raise AletheiaError(
                 "invalid_input",
                 f"unknown harm class {harm_class!r}; the risk function defines them: "
-                + ", ".join(c.id for c in state.harm_classes.values() if c.status == "active"),
+                + ", ".join(c.id for c in state.harm_classes_in_order() if c.status == "active"),
             )
 
     @staticmethod
