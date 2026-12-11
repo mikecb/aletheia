@@ -322,6 +322,43 @@ every level of the roll-up.
 Trials use fixed seeds so that a re-run with unchanged inputs gives an unchanged
 answer, and a changed input changes only what depends on it.
 
+*Built since (2026-12-11):* dependence also runs from one risk to another.
+Many risks follow others: a breach brings regulatory action, an outage brings
+customer loss, labour displacement brings backlash. Folding the consequence
+into the first risk's magnitude loses its owner, its controls and its harm
+class, so it stays a risk of its own and the first risk says it raises it
+(`raises`: the other risk, a frequency multiplier, and how many following
+years it lasts).
+
+- **In the trials where it happens.** A risk is simulated after the risks
+  that raise it. In a trial where a cause happens, the consequence's
+  frequency is multiplied for the rest of that simulated year: the first of
+  the cause's events falls at a moment drawn for it, and the multiplier
+  applies to the share of the year left. In a trial where the cause does not
+  happen, the consequence is exactly as it was. Over the horizon it stays
+  raised, for whole years, for as many following years as the link states.
+  A cause that is irreversible, or has not started, raises nothing in the
+  years it cannot happen.
+- **No circles.** Nothing may, through the risks it raises, raise itself;
+  such a link is refused when proposed and again when decided.
+- **Whose decision.** The link is part of the cause, so it is changed like
+  any other part of that risk, by its owner. Making another owner's risk
+  likelier needs that owner's acceptance too, as a control's side effect
+  does; lowering or ending it does not.
+- **What each owner sees.** The consequence's owner sees what raises it, who
+  owns that, how often it happens, and what their risk would be on its own
+  (`get_risk`: `raised_by`, `events_per_year_on_its_own`), without being
+  shown a risk in a scope they cannot see. The horizon lists the
+  consequences among a scope's risks.
+- **Not yet.** A quiet year on a consequence is not scaled for whether its
+  cause happened, as it is for controls and conditions, and the multiplier
+  is stated, not learned from the record.
+
+The order of a simulated year is now: the drivers, each after the drivers
+that influence it and the controls that move it (10.6); the conditions inside
+the company, each after the drivers it follows (10.7); then the risks, each
+after the risks that raise it.
+
 ### 5.4 Measures
 
 Two measures are taken from each scope's exposure:
@@ -382,6 +419,17 @@ incentive. These are modelled as **intangible risks**.
   The risk function maintains the list and keeps it small; anything that can
   reasonably be priced should be. Large-scale exposure of personal data was
   considered and left out: it is priced through secondary loss.
+
+  *Built:* the list is the risk function's to change. A class has an id, a
+  name, a description, and whether harm of its kind usually cannot be undone,
+  which is the default for a new risk in it (the stress test in
+  `docs/ai-risk-test.md` needed a class for loss of freedom). A member defines
+  or revises one in person (`aletheia set-harm-class`), or commits one an
+  agent prepared (`draft_catalogue_change`). A risk may name, and a budget
+  may hold a limit for, only a class that is defined. A class is retired only
+  when no active risk is in it and no budget holds a limit for it: its risks
+  are moved first (`propose_risk_change` sets `harm_class`, decided by the
+  owner), so no measure or breach changes meaning under its owner.
 - **Estimate.** An intangible risk has a frequency estimate, built from the same
   factors and evidence as any other risk, and a harm class in place of a loss
   magnitude.
@@ -974,6 +1022,32 @@ readings and anomalies on its feeds (Aletheia #78).
 - A driver's belief is about its own likelihood in a year when nothing that
   influences it is present. The probability shown for it includes its
   influences.
+- **A control can move a driver** (2026-12-11). Some defences act on the
+  shared condition itself, not on one risk: pacing frontier development slows
+  the arrival of powerful AI, a programme lowers the chance of a
+  recession-like condition, diversifying suppliers lowers a regional-outage
+  driver. A control lists the drivers it moves (`moves_drivers`, each with an
+  odds multiplier). In a simulated year the control works, the driver's odds
+  are multiplied (for a driver that stays once present, the odds it arrives
+  that year), after the drivers that influence it; in a year it fails, or
+  before a plan is in place, they are not. Whether it works is the control's
+  own yearly draw, so its effect on its risk and on the driver happen or fail
+  together, the conditions that weaken it weaken both, and a control that
+  covers only part (a plan part done) moves the driver by that part. Every
+  risk linked to the driver, to a driver it influences, or to a condition
+  that follows one moves with it, with nothing entered risk by risk. A
+  control marked as already in the estimate is measured against the
+  reliability it was recorded with, so recording it changes no driver until
+  its tests move. Below 1 the control holds the driver back; above 1 it
+  brings it on, which is the cost of a defence, and such a control takes
+  effect only when the owners of every scope with a risk that depends on the
+  driver have accepted it, as for `also_affects`. Nothing may depend on
+  itself: a control may not move a driver that, through a condition it
+  follows, weakens that same control; such a change is refused where it is
+  made. The driver's belief stays what it would be with no such control; the
+  probability shown includes them, and `get_driver` shows both, with the
+  controls. `get_risk` lists the controls that move anything the risk
+  depends on.
 
 ### 10.7 Conditions inside the company, and indicators
 
@@ -1215,6 +1289,27 @@ The rest of phase 6:
   (`--types`, or the worker's `ALETHEIA_NOMOS_CHANGE_TYPES`), since each
   signal costs an agent a look. Members a system already had when it was
   confirmed are never signals.
+- **A condition can follow a driver** (2026-12-11). A condition's chances
+  were its own fixed figures, so a defence could not fail exactly when it is
+  needed: models gaming their evaluations once powerful AI exists, a team
+  stretched in the year of a recession. A condition now names the drivers it
+  follows (`follows`, each a driver and an odds multiplier, set with the
+  condition by the risk function). Its chances are then for a year in which
+  none of them is present; in a simulated year a driver is present, the odds
+  of every band after the first are multiplied, and the band is drawn in
+  that same year, after the driver. The draw is the same one against shifted
+  chances, so a trial without the driver is exactly as before and a larger
+  multiplier never moves a trial to a better band. Over the horizon a band
+  still holds with the chance it stays and is otherwise drawn with that
+  year's drivers, so a condition follows a driver that arrives and stays. A
+  condition that is measured is in its measured band this year whatever the
+  driver, and a decision's floor still holds. The reliability of every
+  control linked to the condition, and the frequency of every risk linked to
+  it, then move with the driver through the one shared figure; a control
+  does not link to a driver directly. The link is stated, not yet learned
+  from the record as the links to risks and controls are. `get_condition`
+  shows what it follows, its chances when each is present and the chances
+  that result this year; `get_driver` lists the conditions following it.
 
 ### 10.8 Systems, obligations and the risk feed
 
@@ -1354,7 +1449,7 @@ Pallas (`platform/`). Each step is its own pull request.
 | Budget unit | Money, as a loss distribution |
 | First-version coverage | Domain-agnostic core; pilot domain is cyber and technology, then third parties and suppliers, and operational risk |
 | Unpriceable harm | Intangible risk category, limited by probability per harm class |
-| Intangible harm classes | Life and safety; licence to operate; integrity |
+| Intangible harm classes | Life and safety; licence to operate; integrity to start with; the risk function defines others |
 | Acceptance above an intangible limit | CEO only, fixed term, reported to the board |
 | Intangible breaches | Immediate effect, 2-business-day response, parent informed at once |
 | Tail confidence level | 95% expected shortfall |

@@ -498,6 +498,10 @@ publishes it: `--within 5:0.08 --within 10:0.4`). Worked examples are in
 [`docs/ai-risk-test.md`](docs/ai-risk-test.md) and
 [`docs/quantum-risk-test.md`](docs/quantum-risk-test.md).
 
+The harm classes an intangible risk may be in are the risk function's to
+define: three to start with, and others with `set-harm-class` (for example a
+class for loss of freedom, marked `--irreversible`).
+
 ### Evaluating an agent
 
 ```sh

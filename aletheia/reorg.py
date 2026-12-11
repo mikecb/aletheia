@@ -15,7 +15,7 @@ from datetime import datetime
 
 from . import escalation
 from . import exposure as exp
-from .model import HARM_CLASSES, AletheiaError, Budget, Limits, Scope
+from .model import AletheiaError, Budget, Limits, Scope
 from .state import RegisterState
 
 ACTIONS = ("add", "change_owner", "move", "merge", "move_risk")
@@ -27,7 +27,7 @@ def _bad(message: str) -> AletheiaError:
 
 def _amounts(limits: Limits) -> dict[str, float]:
     out = {"eal": limits.eal, "tail": limits.tail}
-    for c in HARM_CLASSES:
+    for c in limits.intangible:
         out[c] = limits.intangible_limit(c)
     for c, held in limits.irreversible.items():
         out[f"irreversible:{c}"] = held
@@ -35,8 +35,11 @@ def _amounts(limits: Limits) -> dict[str, float]:
 
 
 def _shifted(limits: Limits, amount: dict[str, float], sign: int) -> Limits:
+    classes = set(limits.intangible) | {
+        c for c in amount if c not in ("eal", "tail") and not c.startswith("irreversible:")
+    }
     intangible = {
-        c: max(0.0, limits.intangible_limit(c) + sign * amount.get(c, 0.0)) for c in HARM_CLASSES
+        c: max(0.0, limits.intangible_limit(c) + sign * amount.get(c, 0.0)) for c in classes
     }
     return Limits(
         eal=max(0.0, limits.eal + sign * amount["eal"]),
@@ -202,7 +205,7 @@ class _Effects:
         applied to the scope's limits, and no more than the scope holds in
         reserve for the risks it owns directly."""
         e = exp.scope_exposure(self.state, self.trials, risk.scope_id)
-        amount = dict.fromkeys(("eal", "tail", *HARM_CLASSES), 0.0)
+        amount = dict.fromkeys(("eal", "tail", *self.state.harm_class_ids()), 0.0)
         if risk.spec.harm_class is not None:
             c = risk.spec.harm_class
             total = sum(e.intangible_risks[c].values())
@@ -219,7 +222,7 @@ class _Effects:
             if e.tail > 0:
                 amount["tail"] = max(0.0, tail) / e.tail * home.limits.tail
         reserve = _amounts(home.reserve)
-        amount = {k: min(v, reserve[k]) for k, v in amount.items()}
+        amount = {k: min(v, reserve.get(k, 0.0)) for k, v in amount.items()}
         # The ten-year limit on what cannot be undone is held scope by scope,
         # with no reserve to draw on: the risk takes its share of it.
         c = risk.spec.harm_class

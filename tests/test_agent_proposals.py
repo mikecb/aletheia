@@ -86,7 +86,7 @@ def test_a_condition_then_its_indicator_go_through_the_same_way(company):
 def test_a_bad_draft_is_refused_and_the_approver_must_be_in_the_risk_function(company):
     s = company.service
     for what, spec, word in (
-        ("budget", {}, "driver, condition or indicator"),
+        ("budget", {}, "driver, condition, indicator or harm_class"),
         ("driver", {"id": "x", "name": "x", "prior": {}}, "not set directly"),
         ("condition", STAFFING | {"scope_id": "nowhere"}, "unknown scope"),
         ("condition", STAFFING | {"state": 1}, "indicator"),

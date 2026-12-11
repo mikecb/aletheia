@@ -11,7 +11,7 @@ import uuid
 from datetime import datetime, timedelta
 
 from . import exposure as exp
-from .model import HARM_CLASSES, Breach
+from .model import Breach
 from .state import RegisterState
 
 ENGINE = "aletheia:engine"
@@ -53,8 +53,9 @@ def measures(
     budget = state.budgets[scope_id]
     e = exp.scope_exposure(state, trials, scope_id)
     out = {"eal": (e.eal, budget.limits.eal), "tail": (e.tail, budget.limits.tail)}
-    for harm_class in HARM_CLASSES:
-        probability, limit = e.intangible[harm_class], budget.limits.intangible_limit(harm_class)
+    for harm_class in sorted(set(e.intangible) | set(budget.limits.intangible)):
+        probability = e.intangible.get(harm_class, 0.0)
+        limit = budget.limits.intangible_limit(harm_class)
         if probability > 0 or limit > 0:
             out[f"intangible:{harm_class}"] = (probability, limit)
     for harm_class, chance in exp.irreversible_measures(state, scope_id).items():

@@ -117,6 +117,24 @@ dispatches are rows in a queue table. No separate broker.
   attributable to the thing that changed.
 - **Order.** Drivers first, then each risk conditional on its drivers, then
   apportionment to scopes.
+  Since 2026-12-11 the order within a year is worked out from what depends
+  on what (`exposure.World` for drivers and conditions, `Trials.risk` and
+  `raise_order` for risks): a driver after the drivers that influence it and
+  the controls that move it, a control's yearly draw after the conditions
+  that weaken it, a condition after the drivers it follows, a risk after the
+  risks that raise it. Writes that would make a circle are refused
+  (`exposure.circle`, `exposure.raise_circle`), and the simulation raises an
+  error on one all the same, so it cannot fail to return. The same code
+  draws the 12-month view and each year of the horizon.
+- **Shared draws.** Whether a control works in a year is one draw keyed by
+  the control (`simulation.control_works`), used for its own risk and for any
+  driver it moves, so both happen or fail in the same trials. When in a year
+  a risk's first event falls is one draw keyed by that risk
+  (`simulation.raise_factor`), shared by everything it raises.
+- **Cache keys.** A risk's key carries everything upstream of it: the
+  controls that move a driver it depends on (`exposure.reach`), what its
+  conditions follow, and the keys of the risks that raise it, for each year
+  so far over the horizon.
 - **Incremental roll-up.** When a risk changes, only its vector is recomputed.
   A driver change re-simulates only the risks linked to it.
 - **Draws.** Rates, vulnerabilities, and event counts are drawn through
@@ -552,7 +570,7 @@ As built:
   is never a person in person; any other must be made out to Aletheia or to
   a listed sign-in client and issued to it. The commands DESIGN 8.3 keeps
   for a person (`clisignin.IN_PERSON`: bootstrap, grant-role, set-driver,
-  set-condition, set-indicator, set-unmodelled, set-diversification,
+  set-harm-class, set-condition, set-indicator, set-unmodelled, set-diversification,
   approve, decline, confirm-loss, reject-loss) need the person's own token
   with an `auth_time` in the last 15 minutes. It closes the command line,
   not the database: whoever holds its address can still write to it.

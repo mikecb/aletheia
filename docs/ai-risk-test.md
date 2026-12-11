@@ -98,7 +98,8 @@ those choices. The register is `examples/ai_risk.py`; run it with
    development trades against the race with autocracies. Arming democracies
    raises the risk of abuse at home. Surveillance against bio attacks leads
    toward a surveillance state. A control only reduced one factor of one risk.
-4. **Risks that cause other risks.** He conditions risks two to five on the
+4. **Risks that cause other risks** (since addressed; see "What would close
+   the gaps"). He conditions risks two to five on the
    first being solved, and says economic anger degrades the response to
    everything else. A driver can influence a driver, but a risk that has
    happened cannot raise another.
@@ -116,7 +117,8 @@ those choices. The register is `examples/ai_risk.py`; run it with
    and carried over the longer horizon. It is shown and not limited: the engine
    makes the externality visible to the people who own the risk, and holds
    nobody to it.
-7. **Harm classes.** There is no class for loss of freedom or for
+7. **Harm classes** (since addressed: the risk function now defines them;
+   the example still uses the first three). There is no class for loss of freedom or for
    concentration of power; integrity was the nearest fit and is not the same
    thing.
 8. **Unknown unknowns** (since addressed). His fifth category could not be
@@ -289,14 +291,14 @@ What each does here:
 
 Still missing, and shown by the posts:
 
-- **A control cannot move a driver.** Pacing works by slowing arrival and costs
+- **A control cannot move a driver** (it now can; see below). Pacing works by slowing arrival and costs
   by letting an autocracy catch up. Both are changes to drivers. The register
   can only enter it as a cut in two risks and a rise in a third.
-- **Risks still cannot cause risks** (gap 4). Backlash and lock-in follow labour
+- **Risks still cannot cause risks** (gap 4; they now can, see below). Backlash and lock-in follow labour
   displacement in his account; here they are independent.
-- **No harm class for loss of freedom** (gap 7). Lock-in, seizure of power and
-  domestic abuse all go to integrity, which now carries most of what cannot be
-  undone.
+- **No harm class for loss of freedom** (gap 7; the engine can now be given
+  one, see below). Lock-in, seizure of power and domestic abuse all go to
+  integrity, which now carries most of what cannot be undone.
 - **Arrival is still one driver.** The posts separate capability (models
   that can do the work) from self-improvement (models that build their
   successors). The register has one "powerful AI exists".
@@ -308,14 +310,33 @@ In rough order of value for the effort:
 1. **A horizon view.** Done: see above.
 2. **Irreversible as a property of a risk.** Done: see above.
 3. **Controls with side effects.** Done: see above.
-4. **Reliability that changes with a driver** (in part: conditions weaken
-   linked controls, but a condition does not follow a driver). Let a control's
-   reliability depend on whether a driver is present, so a defence can fail
-   exactly when it is needed.
+4. **Reliability that changes with a driver.** Done: conditions weaken
+   linked controls, and a condition can now follow a driver
+   (`set-condition --follows DRIVER:ODDS`), so the odds it is out of its
+   usual band rise in the simulated years the driver is present and the
+   controls linked to it fail exactly then. The example has not been
+   re-entered with "models game their evaluations" following arrival, so its
+   figures still use the fixed 40% a year.
 5. **An "unmodelled" allowance.** Done: see gap 8 above.
-6. **More harm classes**, or let the risk function define them.
+6. **More harm classes**, or let the risk function define them. Done: the
+   risk function defines a class (`aletheia set-harm-class`), with whether its
+   harm usually cannot be undone; risks and limits name only defined classes,
+   and a class is retired once its risks have moved. The example in this
+   document has not been re-entered with a class for loss of freedom, so its
+   figures still put those risks under integrity.
 7. **Controls that change a driver.** Pacing and export controls act on when
-   powerful AI arrives and who has it first, not on any one risk.
+   powerful AI arrives and who has it first, not on any one risk. Done: a
+   control names the drivers it moves (`moves_drivers`), with an odds
+   multiplier applied in the years it works, and one that raises a driver
+   waits for the owners of the risks behind it. The example still enters
+   pacing as cuts to two risks and a rise in a third.
+
+8. **Risks that cause other risks** (gap 4). Done: a risk names the risks it
+   raises (`raises`), each with a frequency multiplier for the rest of the
+   simulated year it happens in and a number of following years; the
+   consequence keeps its own owner, controls and harm class, and its owner
+   sees what raises it. The example still enters backlash and lock-in as
+   independent of labour displacement.
 
 The first two are also what the longer-horizon company risks would need:
 regulatory change, a technology shift, a slow loss of licence to operate.

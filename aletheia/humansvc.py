@@ -82,6 +82,7 @@ class HumanMixin:
                     else (existing.single_risk_limit if existing else None),
                 )
             )
+        self._check_limit_classes(state, budgets)
         trial = state.model_copy(deep=True)
         for b in budgets:
             trial.budgets[b.scope_id] = b
@@ -91,6 +92,26 @@ class HumanMixin:
                 "invalid_input", "allocation exceeds what is held. " + "; ".join(problems)
             )
         return budgets
+
+    @staticmethod
+    def _check_limit_classes(state: RegisterState, budgets: list[Budget]) -> None:
+        """A limit is held only for a harm class the risk function has
+        defined. One already held for a class since retired may stay as it is."""
+        for b in budgets:
+            current = state.budgets.get(b.scope_id)
+            for name in ("limits", "reserve"):
+                held, was = getattr(b, name), getattr(current, name) if current else None
+                for kind in ("intangible", "irreversible"):
+                    for c, value in getattr(held, kind).items():
+                        defined = state.harm_classes.get(c)
+                        if defined is not None and defined.status == "active":
+                            continue
+                        if was is not None and getattr(was, kind).get(c) == value:
+                            continue
+                        raise AletheiaError(
+                            "invalid_input",
+                            f"{kind} limits are by harm class, and {c!r} is not one",
+                        )
 
     def draft_budget_allocation(
         self,
@@ -251,6 +272,7 @@ class HumanMixin:
         "driver": ("driver_set", "_driver_change"),
         "condition": ("condition_set", "_condition_change"),
         "indicator": ("indicator_set", "_indicator_change"),
+        "harm_class": ("harm_class_set", "_harm_class_change"),
     }
 
     def _catalogue_change(
@@ -272,13 +294,16 @@ class HumanMixin:
         approver: str | None = None,
     ) -> dict:
         """Prepare a change to the risk function's catalogue: a shared driver,
-        a condition, or an indicator that measures one, in the same shape as
-        `set-driver`, `set-condition` and `set-indicator` take. A member of
+        a condition, an indicator that measures one, or a harm class, in the
+        same shape as `set-driver`, `set-condition`, `set-indicator` and
+        `set-harm-class` take. A member of
         the risk function commits it in person; it is checked now and again
         then. `approver` names which member; it defaults to the caller when
         they are one, or to the only one there is."""
         if what not in self._CATALOGUE:
-            raise AletheiaError("invalid_input", "what is driver, condition or indicator")
+            raise AletheiaError(
+                "invalid_input", "what is driver, condition, indicator or harm_class"
+            )
         if not isinstance(spec, dict):
             raise AletheiaError("invalid_input", "spec is an object")
 

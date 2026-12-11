@@ -35,7 +35,10 @@ class ConditionMixin:
         chance of each band in a year when it is not measured, the chance a
         band holds from one year to the next, and what each band after the
         first multiplies the odds that linked controls work by
-        (`control_odds`). For the risk function, in person. Its band is set by
+        (`control_odds`). `follows` names drivers that, in a year they are
+        present, multiply the odds of the bands after the first
+        ([{driver_id, odds_multiplier}]); its chances are then for a year in
+        which none of them is. For the risk function, in person. Its band is set by
         its indicator's readings, never here."""
         self._require_human(principal, "change conditions")
 
@@ -66,6 +69,7 @@ class ConditionMixin:
             "chances",
             "stays",
             "control_odds",
+            "follows",
         }
         if set(condition) - allowed:
             raise AletheiaError(
@@ -115,7 +119,50 @@ class ConditionMixin:
         )
         if c.scope_id not in state.scopes:
             raise AletheiaError("invalid_input", f"unknown scope {c.scope_id!r}")
+        for follow in c.follows:
+            if follow.driver_id not in state.drivers:
+                raise AletheiaError(
+                    "invalid_input", f"unknown driver {follow.driver_id!r} in follows"
+                )
+        if c.follows:
+            found = exp.circle(
+                state.model_copy(update={"conditions": state.conditions | {c.id: c}})
+            )
+            if found:
+                raise AletheiaError("invalid_input", found)
         return {"condition": c.model_dump(mode="json")}, {"condition_id": c.id, "bands": c.bands}
+
+    @staticmethod
+    def _follows_view(state: RegisterState, condition) -> dict:
+        """The drivers a condition follows: what each does to its chances when
+        present, and the chances that result over the next 12 months."""
+        follows = [f for f in condition.follows if f.driver_id in state.drivers]
+        if not follows:
+            return {}
+
+        def shifted(multiplier: float) -> dict:
+            weights = [c * (multiplier if i else 1.0) for i, c in enumerate(condition.chances)]
+            return {b: _p(w / sum(weights)) for b, w in zip(condition.bands, weights, strict=True)}
+
+        world = exp.World(state)
+        bands = world.band(condition.id)
+        return {
+            "follows": [
+                {
+                    "driver_id": f.driver_id,
+                    "name": state.drivers[f.driver_id].name,
+                    "odds_multiplier": f.odds_multiplier,
+                    "chance_present_this_year": _p(float(world.driver(f.driver_id).mean())),
+                    "chances_when_present": shifted(f.odds_multiplier),
+                }
+                for f in follows
+            ],
+            # With the drivers it follows drawn in the same simulated years.
+            # A condition that is measured is in its measured band this year.
+            "chances_this_year": {
+                b: _p(float((bands == i).mean())) for i, b in enumerate(condition.bands)
+            },
+        }
 
     def set_indicator(
         self, principal: Principal, indicator: dict, rationale: str, key: str
@@ -420,6 +467,7 @@ class ConditionMixin:
             "untrusted_description": condition.description,
             "chances_when_not_measured": dict(zip(condition.bands, condition.chances, strict=True)),
             "chance_a_band_holds_a_year": condition.stays,
+            **self._follows_view(state, condition),
             "indicator": (
                 {
                     "indicator_id": indicator.id,

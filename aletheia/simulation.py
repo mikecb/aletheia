@@ -46,6 +46,7 @@ def simulate_driver(
     settings: Settings,
     year: int = 1,
     was_present: np.ndarray | None = None,
+    moved: np.ndarray | None = None,
 ) -> np.ndarray:
     """Whether the driver is present in each trial. A driver held as a belief
     has its probability drawn from that belief in every trial, so uncertainty
@@ -55,7 +56,8 @@ def simulate_driver(
 
     Over a horizon, the belief drawn for a trial holds for all its years and
     only the yearly outcome is drawn afresh. A persistent driver that was
-    present the year before (`was_present`) stays present."""
+    present the year before (`was_present`) stays present. `moved` is what
+    the controls that move it multiply its odds by in each trial."""
     belief = inference.driver_belief(driver)
     if belief is None:
         p: np.ndarray | float = driver.probability
@@ -72,6 +74,10 @@ def simulate_driver(
             * np.where(influences_on[influence.driver_id], influence.odds_multiplier, 1.0)
         )
         p = odds / (1 + odds)
+    if moved is not None:
+        p = np.clip(p, 1e-12, 1 - 1e-12)
+        shifted = p / (1 - p) * moved
+        p = shifted / (1 + shifted)
     present = _uniform(settings, "driver", driver.id, *_year(year)) < p
     if driver.persistent and was_present is not None:
         present = present | was_present
@@ -84,27 +90,39 @@ def simulate_condition(
     year: int = 1,
     was: np.ndarray | None = None,
     floor: int | None = None,
+    shift: np.ndarray | None = None,
 ) -> np.ndarray:
     """The band a condition inside the company is in, in each trial. In the
     first year a measured condition is in its measured band in every trial;
     one that is not measured is drawn from its chances. In a later year each
     trial's band holds with the chance it `stays`, and otherwise is drawn
     afresh. `floor` is the band a decision taken holds it in at least, at
-    some time in the year."""
-    band = _condition_band(condition, settings, year, was)
+    some time in the year. `shift` is what the drivers it follows multiply
+    the odds of the bands after the first by, in each trial."""
+    band = _condition_band(condition, settings, year, was, shift)
     return band if floor is None else np.maximum(band, floor)
 
 
 def _condition_band(
-    condition: Condition, settings: Settings, year: int, was: np.ndarray | None
+    condition: Condition,
+    settings: Settings,
+    year: int,
+    was: np.ndarray | None,
+    shift: np.ndarray | None = None,
 ) -> np.ndarray:
     n = settings.trials
     last = len(condition.bands) - 1
-    edges = np.cumsum(condition.chances)
-    drawn = np.minimum(
-        np.searchsorted(edges, _uniform(settings, "condition", condition.id, "band", *_year(year))),
-        last,
-    )
+    u = _uniform(settings, "condition", condition.id, "band", *_year(year))
+    if shift is None:
+        drawn = np.minimum(np.searchsorted(np.cumsum(condition.chances), u), last)
+    else:
+        # The same draw against each trial's own chances: a larger shift
+        # never puts a trial in a lower band.
+        weights = np.asarray(condition.chances)[None, :] * np.column_stack(
+            [np.ones(n)] + [shift] * last
+        )
+        edges = np.cumsum(weights, axis=1) / weights.sum(axis=1, keepdims=True)
+        drawn = np.minimum((edges < u[:, None]).sum(axis=1), last)
     if was is None:
         if condition.state is not None:
             return np.full(n, condition.state)
@@ -113,15 +131,28 @@ def _condition_band(
     return np.where(holds, was, drawn)
 
 
-def condition_signature(condition: Condition) -> list:
+def condition_signature(condition: Condition, drivers: dict[str, Driver] | None = None) -> list:
     """Everything that determines a condition's trials, for cache keys."""
-    return [
+    out = [
         condition.id,
         len(condition.bands),
         [round(c, 9) for c in condition.chances],
         condition.stays,
         condition.state,
     ]
+    if condition.follows and drivers is not None:
+        out.append(
+            [
+                [
+                    driver_signature(drivers, f.driver_id),
+                    horizon_signature(drivers, f.driver_id),
+                    f.odds_multiplier,
+                ]
+                for f in condition.follows
+                if f.driver_id in drivers
+            ]
+        )
+    return out
 
 
 def _shifted(stated: float, p, driver: Driver):
@@ -179,6 +210,7 @@ def simulate_events(
     once: bool = False,
     condition_factor: np.ndarray | None = None,
     control_odds: dict[str, np.ndarray] | None = None,
+    raised: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Loss events in each trial for one year, and what its controls multiply
     each loss by. Parameters are drawn from current belief once per trial and
@@ -192,7 +224,8 @@ def simulate_events(
     `control_odds` gives, for a control linked to conditions inside the
     company, what the odds it works are multiplied by in each trial. The
     bands are shared across risks, so controls a condition weakens fail
-    together in the same trials."""
+    together in the same trials. `raised` is what other risks that happened
+    multiply its frequency by in each trial (`raise_factor`)."""
     n = settings.trials
     f = beliefs.frequency
     rate = stats.gamma.ppf(_uniform(settings, "risk", risk_id, "rate"), f.shape, scale=1 / f.rate)
@@ -218,6 +251,8 @@ def simulate_events(
     if condition_factor is not None:
         # The bands that conditions inside the company are in, in each trial.
         rate = rate * condition_factor
+    if raised is not None:
+        rate = rate * raised
     events = stats.poisson.ppf(_uniform(settings, "risk", risk_id, "count", *_year(year)), rate)
     events = np.nan_to_num(events, nan=0.0).astype(np.int32)
     if once:
@@ -238,6 +273,7 @@ def simulate_risk(
     once: bool = False,
     condition_factor: np.ndarray | None = None,
     control_odds: dict[str, np.ndarray] | None = None,
+    raised: np.ndarray | None = None,
 ) -> RiskTrials:
     """Simulate one risk over one year: the next 12 months unless `year` says
     a later one. Parameters are drawn from current belief in every trial, so
@@ -257,6 +293,7 @@ def simulate_risk(
         once,
         condition_factor,
         control_odds,
+        raised,
     )
 
     if beliefs.magnitude is None:
@@ -279,6 +316,27 @@ def simulate_risk(
         z = _stream(settings, "risk", risk_id, "size", str(k), *_year(year)).standard_normal(n)
         loss += np.where(events > k, np.exp(centre + sigma * z), 0.0)
     return RiskTrials(events=events, loss=loss * cost_factor)
+
+
+def raise_factor(
+    source_id: str,
+    events: np.ndarray,
+    multiplier: float,
+    settings: Settings,
+    year: int = 1,
+    carried: np.ndarray | None = None,
+) -> np.ndarray:
+    """What a risk that happened multiplies another's frequency by, in each
+    trial, in one simulated year. Where the source happens this year the
+    other is raised for the rest of the year: the first of n events falls at
+    the least of n moments spread evenly over the year, and the multiplier
+    applies to the share of the year left after it. `carried` marks the
+    trials still raised from an earlier year, for the whole of this one.
+    The moment is the source's own draw, shared by everything it raises."""
+    u = _uniform(settings, "risk", source_id, "raises", "when", *_year(year))
+    left = np.where(events > 0, u ** (1.0 / np.maximum(events, 1)), 0.0)
+    factor = 1 + (multiplier - 1) * left
+    return factor if carried is None else np.where(carried, multiplier, factor)
 
 
 def simulate_others(
@@ -307,6 +365,33 @@ def weakened(reliability, odds):
     return reliability * odds / (1 - reliability + reliability * odds)
 
 
+def control_works(
+    control: Control, settings: Settings, year: int = 1, odds: np.ndarray | None = None
+) -> np.ndarray:
+    """Whether a control works in each trial, in one simulated year. Its
+    reliability is drawn from its belief once per trial; `odds`, where given,
+    is what the conditions it is linked to multiply the odds it works by.
+    The draw is the control's own, so everything it does in a trial (to its
+    risk, and to any driver it moves) happens or fails together."""
+    w = inference.control_reliability(control)
+    reliability = stats.beta.ppf(_uniform(settings, "control", control.id, "reliability"), w.a, w.b)
+    if odds is not None:
+        reliability = weakened(reliability, odds)
+    return _uniform(settings, "control", control.id, "works", *_year(year)) < reliability
+
+
+def driver_odds(control: Control, multiplier: float, works: np.ndarray) -> np.ndarray:
+    """What a control multiplies a driver's odds by in each trial, given the
+    trials it works in. A control already in place when the driver was
+    estimated is measured against how reliably it worked then, so recording
+    it changes nothing until its reliability moves; a new one counts in the
+    years it works, as far as it covers."""
+    if control.included_in_estimate:
+        then = control.reliability.a / (control.reliability.a + control.reliability.b)
+        return np.power(multiplier, works - then)
+    return np.where(works, 1 + (multiplier - 1) * control.covers, 1.0)
+
+
 def _control_multiplier(
     control: Control, settings: Settings, year: int = 1, odds: np.ndarray | None = None
 ) -> np.ndarray:
@@ -314,12 +399,9 @@ def _control_multiplier(
     and its reliability are drawn from their beliefs, and in each simulated
     year it either works or does not. `odds`, where given, is what the
     conditions it is linked to multiply the odds it works by in each trial."""
-    r, w = control.reduction, inference.control_reliability(control)
+    r = control.reduction
     reduction = stats.beta.ppf(_uniform(settings, "control", control.id, "reduction"), r.a, r.b)
-    reliability = stats.beta.ppf(_uniform(settings, "control", control.id, "reliability"), w.a, w.b)
-    if odds is not None:
-        reliability = weakened(reliability, odds)
-    works = _uniform(settings, "control", control.id, "works", *_year(year)) < reliability
+    works = control_works(control, settings, year, odds)
     multiplier = 1 - reduction * works * control.covers
     if control.included_in_estimate:
         # Already in the risk's estimate: only departures from its baseline count.

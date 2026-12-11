@@ -38,6 +38,7 @@ ALL_TOOLS = {
     "search_register",
     "list_reference_classes",
     "list_drivers",
+    "list_harm_classes",
     "list_conditions",
     "get_condition",
     "list_feeds",
@@ -92,6 +93,7 @@ READ_TOOLS = {
     "search_register",
     "list_reference_classes",
     "list_drivers",
+    "list_harm_classes",
     "list_conditions",
     "get_condition",
     "list_feeds",
@@ -247,7 +249,7 @@ def build_server(
         scope_id: str,
         include_descendants: bool = True,
         origin: Literal["endogenous", "exogenous"] | None = None,
-        harm_class: Literal["life_and_safety", "licence_to_operate", "integrity"] | None = None,
+        harm_class: str | None = None,
         driver_id: str | None = None,
         cursor: str | None = None,
         limit: int = 25,
@@ -357,6 +359,14 @@ def build_server(
         return call(service.list_drivers)
 
     @server.tool()
+    def list_harm_classes() -> dict:
+        """The harm classes an intangible risk may be in (the risk function
+        defines them), whether harm of each kind usually cannot be undone, and
+        how many active risks each has. An intangible risk's harm_class is one
+        of these ids."""
+        return call(service.list_harm_classes)
+
+    @server.tool()
     def list_conditions(scope_id: str | None = None) -> dict:
         """Conditions inside the company (a migration in flight, a team below
         strength) in scopes you can see, and the band each is measured in now
@@ -405,7 +415,9 @@ def build_server(
         the condition held in each band. `red_line` is the first band at which
         the scope's budget state would change, with the reading it begins at:
         worked out from the budget, not chosen. An indicator's readings set the
-        band; they are not evidence to submit on the risks."""
+        band; they are not evidence to submit on the risks. `follows` lists
+        the drivers that make its worse bands likelier in a year they are
+        present, and `chances_this_year` the chances that result."""
         return call(service.get_condition, condition_id)
 
     # --- changing the register ---
@@ -436,8 +448,14 @@ def build_server(
         optional loss_to_others (a range: what one event costs people outside
         the company; shown beside the company's own loss, never added to it),
         optional systems [Nomos system ids from `list_systems`: the systems it
-        bears on; a system is never a scope]. An
-        intangible risk sets harm_class and has no magnitude. Each estimate is a calibrated range:
+        bears on; a system is never a scope], optional raises [{risk_id,
+        frequency_multiplier, years?}: other risks it makes more likely when
+        it happens, for the rest of that simulated year and `years` whole
+        years after; a consequence with its own owner, controls or harm class
+        is a risk of its own, raised by this one, and raising a risk in
+        another scope needs that owner's agreement too]. An intangible risk
+        sets harm_class (an id from `list_harm_classes`) and has no
+        magnitude. Each estimate is a calibrated range:
         {low, high, most_likely?, confidence (default 0.9)}."""
         return call(service.propose_risk, risk, rationale, idempotency_key)
 
@@ -655,6 +673,11 @@ def build_server(
         nothing at first and more as older exposure ages out), also_affects?
         ([{risk_id, frequency_multiplier}]: other risks it makes more or less
         frequent while in place, for a defence that worsens something else),
+        moves_drivers? ([{driver_id, odds_multiplier}]: shared drivers it acts
+        on; in a year it works the driver's odds are multiplied, below 1 to
+        hold it back, above 1 where it brings it on, and every risk that
+        depends on the driver moves with it; raising a driver needs the
+        agreement of the owners of those risks too),
         conditions? ([{condition_id, odds?}]: conditions inside the company
         that make it work less reliably; in each band after the first the
         odds it works in a year are multiplied by the condition's shared
@@ -699,8 +722,12 @@ def build_server(
     ) -> dict:
         """Propose a change to a risk other than to its estimate, for its
         owner to decide: `changes` may set title, description, reference_class,
-        arises_from, drivers, apportionment, or systems (the Nomos system ids
-        it bears on, from `list_systems`); or set `retire` to propose
+        arises_from, drivers, apportionment, systems (the Nomos system ids
+        it bears on, from `list_systems`), harm_class (an intangible risk's,
+        to another id from `list_harm_classes`), or raises ([{risk_id,
+        frequency_multiplier, years?}]: the risks it makes more likely when
+        it happens; raising a risk in another scope waits for that scope's
+        owner too); or set `retire` to propose
         that the risk no longer exists. With `retire`, `duplicate_of` names the
         active risk that already covers it, when it was the same risk counted
         twice; its evidence, controls and losses stay with it, and the result
@@ -1023,13 +1050,18 @@ def build_server(
         approver: str | None = None,
     ) -> dict:
         """Prepare a change to the risk function's catalogue, for a member of
-        the risk function to commit in person. `what` is driver, condition or
-        indicator; `spec` is what `list_drivers` and `get_condition` show for
-        one: a driver's id, name and probability or range; a condition's id,
-        name, scope_id, bands, chances and stays; an indicator's id, name,
+        the risk function to commit in person. `what` is driver, condition,
+        indicator or harm_class; `spec` is what `list_drivers`,
+        `get_condition` and `list_harm_classes` show for one: a driver's id,
+        name and probability or range; a condition's id, name, scope_id,
+        bands, chances and stays, and `follows` ([{driver_id,
+        odds_multiplier}]: drivers that, in a year they are present, multiply
+        the odds of the bands after the first); an indicator's id, name,
         condition_id, source_ref, direction, thresholds, unit and
-        cadence_days. It is checked now and again when committed. `approver`
-        names the member; by default you, if you are one, or the only one."""
+        cadence_days; a harm class's id, name, description and irreversible,
+        or status "retired" to retire one no risk or limit uses. It is
+        checked now and again when committed. `approver` names the member; by
+        default you, if you are one, or the only one."""
         return call(
             service.draft_catalogue_change, what, spec, rationale, idempotency_key, approver
         )

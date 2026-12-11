@@ -17,7 +17,6 @@ from . import (
 )
 from . import exposure as exp
 from .model import (
-    HARM_CLASSES,
     AletheiaError,
     Control,
     Driver,
@@ -37,7 +36,13 @@ from .svcbase import (
     _not_found,
     _p,
     _public_url,
+    _ReadThrough,
 )
+
+
+def _class_name(state: RegisterState, harm_class: str) -> str:
+    defined = state.harm_classes.get(harm_class)
+    return defined.name if defined else harm_class.replace("_", " ").capitalize()
 
 
 class ReadMixin:
@@ -492,9 +497,10 @@ class ReadMixin:
                 "risk_id": rid,
                 "title": state.risks[rid].spec.title,
                 "harm_class": c,
+                "harm_class_name": _class_name(state, c),
                 "probability": _p(pr),
             }
-            for c in HARM_CLASSES
+            for c in e.intangible_risks
             for rid, pr in sorted(e.intangible_risks[c].items(), key=lambda kv: -kv[1])
         ]
         return {
@@ -630,12 +636,16 @@ class ReadMixin:
             return {str(y): _p(values[y]) for y in h.years}
 
         classes = []
-        for harm_class in HARM_CLASSES:
+        for harm_class in h.intangible:
             chance = h.intangible[harm_class]
             if not any(chance.values()):
                 continue
             limit = budget.limits.intangible_limit(harm_class) if budget else None
-            row: dict[str, Any] = {"harm_class": harm_class, "chance_within": by_year(chance)}
+            row: dict[str, Any] = {
+                "harm_class": harm_class,
+                "harm_class_name": _class_name(state, harm_class),
+                "chance_within": by_year(chance),
+            }
             if harm_class in h.irreversible:
                 row["of_which_cannot_be_undone"] = by_year(h.irreversible[harm_class])
                 held = budget.limits.irreversible.get(harm_class) if budget else None
@@ -715,6 +725,29 @@ class ReadMixin:
                 }
                 for rid, by in sorted(h.priced.items(), key=lambda kv: -kv[1][last][1])[:10]
             ],
+            # Risks here that another risk makes more likely when it happens:
+            # their figures above include it, in the years it does.
+            "consequences": [
+                {
+                    "risk_id": target_id,
+                    "title": state.risks[target_id].spec.title,
+                    "raised_by": [
+                        {"risk_id": source.id, "owner": state.scopes[source.scope_id].owner}
+                        | (
+                            {"title": source.spec.title}
+                            if self._can_see(state, principal, source.scope_id)
+                            else {}
+                        )
+                        | {
+                            "frequency_multiplier": link.frequency_multiplier,
+                            "following_years": link.years,
+                        }
+                        for source, link in sources
+                    ],
+                }
+                for target_id, sources in sorted(exp.raisers(state).items())
+                if state.risks[target_id].scope_id in inside
+            ],
             "harm_classes": classes,
             "risks": [
                 {
@@ -737,6 +770,99 @@ class ReadMixin:
                 for did, chance in h.drivers.items()
             ],
         }
+
+    def _raises_view(self, state: RegisterState, principal: Principal, risk: Risk, own) -> dict:
+        """The risks this one makes more likely when it happens, and the
+        risks that do that to it, with how much of its frequency comes from
+        them. A risk in a scope the caller cannot see is named by its owner
+        only."""
+
+        def other(r: Risk) -> dict:
+            out = {"risk_id": r.id, "owner": state.scopes[r.scope_id].owner}
+            if self._can_see(state, principal, r.scope_id):
+                out["title"] = r.spec.title
+            return out
+
+        raises = [
+            other(state.risks[link.risk_id])
+            | {"frequency_multiplier": link.frequency_multiplier, "following_years": link.years}
+            for link in risk.spec.raises
+            if link.risk_id in state.risks and state.risks[link.risk_id].status == "active"
+        ]
+        sources = exp.raisers(state).get(risk.id, [])
+        out: dict[str, Any] = {"raises": raises, "raised_by": []}
+        if not sources:
+            return out
+        trials = exp.Trials(state, self.store)
+        out["raised_by"] = [
+            other(source)
+            | {
+                "frequency_multiplier": link.frequency_multiplier,
+                "following_years": link.years,
+                # How often the cause itself happens in a year.
+                "happens_in_a_year": _p(float((trials.risk(source.id).events > 0).mean()))
+                if source.live
+                else 0.0,
+            }
+            for source, link in sources
+        ]
+        # What it would be if none of them raised it: the rest is theirs.
+        alone = state.model_copy(
+            update={
+                "risks": state.risks
+                | {
+                    source.id: source.model_copy(
+                        update={
+                            "spec": source.spec.model_copy(
+                                update={
+                                    "raises": [
+                                        x for x in source.spec.raises if x.risk_id != risk.id
+                                    ]
+                                }
+                            )
+                        }
+                    )
+                    for source, _ in sources
+                }
+            }
+        )
+        without = exp.Trials(alone, _ReadThrough(self.store)).risk(risk.id)
+        out["events_per_year_on_its_own"] = _p(without.events.mean())
+        if own.loss is not None and without.loss is not None:
+            out["eal_on_its_own"] = _money(without.loss.mean())
+        return out
+
+    @staticmethod
+    def _movers_view(state: RegisterState, risk: Risk | None = None, driver=None) -> list[dict]:
+        """The controls that move a driver: one driver's, or those of every
+        driver a risk depends on."""
+        out = []
+        for c in sorted(state.controls.values(), key=lambda c: c.id):
+            on = state.risks.get(c.risk_id)
+            if c.status != "active" or on is None or on.status != "active":
+                continue
+            for e in c.moves_drivers:
+                if e.driver_id not in state.drivers:
+                    continue
+                if driver is not None and e.driver_id != driver.id:
+                    continue
+                if risk is not None and all(
+                    r.id != risk.id for r in exp.reached_by_driver(state, e.driver_id)
+                ):
+                    continue
+                out.append(
+                    {
+                        "control": c.name,
+                        "control_id": c.id,
+                        "on_risk": on.spec.title,
+                        "owner": state.scopes[on.scope_id].owner,
+                        "driver_id": e.driver_id,
+                        "driver": state.drivers[e.driver_id].name,
+                        "odds_multiplier": e.odds_multiplier,
+                        "planned_for": c.planned_for.date().isoformat() if c.planned_for else None,
+                    }
+                )
+        return out
 
     def _risk_summary(self, risk: Risk) -> dict:
         return {
@@ -1040,6 +1166,9 @@ class ReadMixin:
             # calibration scores the estimate against.
             "loss_events_on_file": self._risk_losses(state, risk),
             "loss_to_others": self._risk_others(state, risk, own.events),
+            **self._raises_view(state, principal, risk, own),
+            # Controls, on any risk, that move a driver this one depends on.
+            "drivers_moved_by_controls": self._movers_view(state, risk=risk),
             # Controls on other risks that change how often this one happens.
             "affected_by_controls": [
                 {
@@ -1615,6 +1744,33 @@ class ReadMixin:
                 if link.driver_id == d.id and self._can_see(state, principal, r.scope_id)
             ],
         }
+        moved_by = self._movers_view(state, driver=d)
+        if moved_by:
+            # Controls that act on the driver itself in the years they work.
+            out["moved_by_controls"] = moved_by
+            without = state.model_copy(
+                update={
+                    "controls": {
+                        cid: c.model_copy(
+                            update={
+                                "moves_drivers": [e for e in c.moves_drivers if e.driver_id != d.id]
+                            }
+                        )
+                        for cid, c in state.controls.items()
+                    }
+                }
+            )
+            out["probability_in_a_year_without_them"] = _p(exp.World(without).driver(d.id).mean())
+        followed_by = [
+            {"condition_id": c.id, "name": c.name, "odds_multiplier": f.odds_multiplier}
+            for c in sorted(state.conditions.values(), key=lambda c: c.name)
+            for f in c.follows
+            if f.driver_id == d.id and self._can_see(state, principal, c.scope_id)
+        ]
+        if followed_by:
+            # Conditions inside the company that are likelier to be out of
+            # their usual state in a year it is present.
+            out["conditions_following_it"] = followed_by
         if belief:
             out["on_its_own"] = self._probability_summary(belief)
             out["evidence_count"] = len(d.evidence)
@@ -1650,6 +1806,21 @@ class ReadMixin:
             "from": b,
             "to": a,
             "mean_times": round(a["mean"] / b["mean"], 2) if b["mean"] else None,
+        }
+
+    def list_harm_classes(self, principal: Principal) -> dict:
+        """The harm classes an intangible risk may be in, and how many active
+        risks each has."""
+        state = self.store.read()
+        used: dict[str, int] = {}
+        for r in state.active_risks():
+            if r.spec.harm_class:
+                used[r.spec.harm_class] = used.get(r.spec.harm_class, 0) + 1
+        return {
+            "harm_classes": [
+                c.model_dump() | {"active_risks": used.get(c.id, 0)}
+                for c in state.harm_classes_in_order()
+            ]
         }
 
     def list_drivers(self, principal: Principal) -> dict:

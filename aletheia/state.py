@@ -14,6 +14,7 @@ from pydantic import Field
 
 from . import control_results
 from .model import (
+    DEFAULT_HARM_CLASSES,
     BandSpell,
     Beliefs,
     Breach,
@@ -26,6 +27,7 @@ from .model import (
     Driver,
     Entry,
     Evidence,
+    HarmClassDef,
     Indicator,
     Job,
     LinkLearning,
@@ -89,6 +91,11 @@ class RegisterState(Model):
     # identity provider, may read (DESIGN 10.8): client id -> feeds.
     feed_grants: dict[str, list[str]] = {}
     scopes: dict[str, Scope] = {}
+    # The harm classes an intangible risk may be in, by id: three to start
+    # with, and whatever the risk function defines (DESIGN 5.5).
+    harm_classes: dict[str, HarmClassDef] = Field(
+        default_factory=lambda: {c.id: c.model_copy() for c in DEFAULT_HARM_CLASSES}
+    )
     drivers: dict[str, Driver] = {}
     conditions: dict[str, Condition] = {}
     indicators: dict[str, Indicator] = {}
@@ -158,6 +165,24 @@ class RegisterState(Model):
             current = self.scopes[current].parent_id
         return out
 
+    def harm_classes_in_order(self) -> list[HarmClassDef]:
+        """The defined harm classes in a fixed order: the three defined from
+        the start, then the rest by id. (A store may not keep the order they
+        were defined in.)"""
+        first = [c.id for c in DEFAULT_HARM_CLASSES]
+        return sorted(
+            self.harm_classes.values(),
+            key=lambda c: (first.index(c.id) if c.id in first else len(first), c.id),
+        )
+
+    def harm_class_ids(self) -> list[str]:
+        """Every harm class a measure is reported for: those defined and in
+        use, and any a risk still names."""
+        named = {r.spec.harm_class for r in self.active_risks() if r.spec.harm_class}
+        return [
+            c.id for c in self.harm_classes_in_order() if c.status == "active" or c.id in named
+        ] + sorted(named - set(self.harm_classes))
+
     def active_risks(self) -> list[Risk]:
         return [r for r in self.risks.values() if r.status == "active"]
 
@@ -201,6 +226,9 @@ def apply(state: RegisterState, entry: Entry) -> None:
         case "driver_set":
             driver = Driver(**p["driver"])
             state.drivers[driver.id] = driver
+        case "harm_class_set":
+            harm = HarmClassDef(**p["harm_class"])
+            state.harm_classes[harm.id] = harm
         case "limit_warning":
             key = f"{p['scope_id']}|{p['limit']}"
             if key not in state.warned:

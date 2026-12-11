@@ -8,8 +8,9 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-HarmClass = Literal["life_and_safety", "licence_to_operate", "integrity"]
-HARM_CLASSES: tuple[str, ...] = ("life_and_safety", "licence_to_operate", "integrity")
+# A harm class is one the risk function has defined (`HarmClassDef`); these
+# three are defined from the start (DESIGN 5.2).
+HarmClass = str
 Origin = Literal["endogenous", "exogenous"]
 # "probability" is the one factor of a driver; the others belong to risks.
 Factor = Literal["frequency", "vulnerability", "magnitude", "probability"]
@@ -131,6 +132,45 @@ class Scope(Model):
     name: str
     parent_id: str | None
     owner: str
+
+
+class HarmClassDef(Model):
+    """A kind of harm that is not priced: what an intangible risk does, and
+    what a scope's intangible limits are held for. The risk function defines
+    them; three are defined from the start."""
+
+    id: str = Field(pattern=r"^[a-z][a-z0-9_]{0,39}$")
+    name: str = Field(min_length=1)
+    description: str = ""
+    # Whether harm of this kind usually cannot be undone: the default for a
+    # new risk in the class that does not say.
+    irreversible: bool = False
+    status: Literal["active", "retired"] = "active"
+
+
+DEFAULT_HARM_CLASSES: tuple[HarmClassDef, ...] = (
+    HarmClassDef(
+        id="life_and_safety",
+        name="Life and safety",
+        description="Death or serious injury to employees, customers, or the public.",
+    ),
+    HarmClassDef(
+        id="licence_to_operate",
+        name="Licence to operate",
+        description=(
+            "Loss or suspension of a licence, certification, or regulatory "
+            "permission the business cannot run without."
+        ),
+    ),
+    HarmClassDef(
+        id="integrity",
+        name="Integrity",
+        description=(
+            "A serious legal or ethical breach by the company itself, such as fraud, "
+            "corruption, or deliberate deception of customers or regulators."
+        ),
+    ),
+)
 
 
 class DriverInfluence(Model):
@@ -260,6 +300,9 @@ class Control(Model):
     covers: float = 1.0
     # Other risks it makes more or less frequent while it is in place.
     also_affects: list[SideEffect] = []
+    # Shared drivers it moves in the years it works: a defence that acts on
+    # the condition itself, and so on every risk that depends on it.
+    moves_drivers: list[DriverEffect] = []
     # Conditions inside the company that make it work less reliably.
     conditions: list[ControlCondition] = []
     # The control as an outside system that checks it knows it, as
@@ -413,6 +456,16 @@ class SideEffect(Model):
     frequency_multiplier: float = Field(gt=0)
 
 
+class DriverEffect(Model):
+    """What a control does to a shared driver: in a year the control works,
+    the odds that the driver is present (for one that stays once present,
+    that it arrives) are multiplied. Below 1 the defence holds the driver
+    back; above 1 it brings it on, as a cost of the defence."""
+
+    driver_id: str
+    odds_multiplier: float = Field(gt=0)
+
+
 class ControlCondition(Model):
     """A control's link to a condition inside the company. While the
     condition is in a band after the first, the odds that the control works
@@ -469,6 +522,16 @@ class ConditionSetting(Model):
     _utc = field_validator("start", "until")(_in_utc)
 
 
+class ConditionDriver(Model):
+    """A driver a condition follows: in a simulated year in which the driver
+    is present, the odds of each band after the first are multiplied, so the
+    condition is likelier (above 1) or less likely (below 1) to be out of its
+    usual state in exactly those years."""
+
+    driver_id: str
+    odds_multiplier: float = Field(gt=0)
+
+
 class Condition(Model):
     """A condition inside the company that several risks share: a major
     migration in flight, a team below strength, a backlog nobody is clearing
@@ -493,6 +556,10 @@ class Condition(Model):
     # works in a year by: one figure per band, shared by every control linked
     # to the condition unless a control gives its own. Below 1 weakens them.
     control_odds: dict[str, float] = {}
+    # Drivers it follows. Its chances are then for a year in which none of
+    # them is present; each one present multiplies the odds of the bands
+    # after the first, drawn in the same simulated year as the driver.
+    follows: list[ConditionDriver] = []
     # What decisions taken have set it to, and for how long.
     decided: list[ConditionSetting] = []
     # The bands it has been measured in, in time order: what a loss is
@@ -526,6 +593,8 @@ class Condition(Model):
             raise ValueError("an odds multiplier is positive")
         if any(s.band >= len(self.bands) for s in self.decided):
             raise ValueError("a decision sets one of the bands")
+        if len({f.driver_id for f in self.follows}) != len(self.follows):
+            raise ValueError("follows names each driver once")
         return self
 
     def floor(self, start: datetime | None, end: datetime | None) -> int | None:
@@ -645,6 +714,17 @@ class DriverLink(Model):
         return self
 
 
+class RiskRaise(Model):
+    """A risk this one makes more likely when it happens: a breach brings
+    regulatory action, an outage brings customer loss. In a simulated year in
+    which this risk happens, the other's frequency is multiplied for the rest
+    of that year, and for `years` whole years after it."""
+
+    risk_id: str
+    frequency_multiplier: float = Field(gt=0)
+    years: int = Field(default=0, ge=0, le=50)
+
+
 class Precursor(Model):
     """Something observable that would be expected before a risk happens, and
     how often: a model caught deceiving its evaluators, a factoring record.
@@ -671,6 +751,10 @@ class RiskSpec(Model):
     drivers: list[DriverLink] = []
     # Conditions inside the company it depends on (DESIGN 10.7).
     conditions: list[ConditionLink] = []
+    # Risks it makes more (or less) likely when it happens. The other risk
+    # keeps its own owner, controls and harm class; nothing may, through
+    # others, raise itself.
+    raises: list[RiskRaise] = []
     apportionment: dict[str, float] | None = None
     # The Nomos systems it bears on, by Nomos's system id, read from Nomos's
     # catalog (DESIGN 10.8). A system is something people in a scope run;
@@ -716,6 +800,8 @@ class RiskSpec(Model):
 
     @model_validator(mode="after")
     def _consistent(self) -> RiskSpec:
+        if len({x.risk_id for x in self.raises}) != len(self.raises):
+            raise ValueError("raises names each risk once")
         if self.harm_class is None and self.magnitude is None:
             raise ValueError("a priced risk needs a magnitude range")
         if self.harm_class is not None and self.magnitude is not None:
@@ -1062,6 +1148,7 @@ EntryType = Literal[
     "company_bootstrapped",
     "role_granted",
     "driver_set",
+    "harm_class_set",
     "risk_proposed",
     "proposal_decided",
     "proposal_endorsed",

@@ -220,7 +220,7 @@ and <a href="/risk/{{ d.risk_ids[1] }}">{{ d.titles[1] }}</a> ({{ d.scopes[1] }}
  kept every year, still allows more as the years add up; the second line of each pair shows how much.</p>
 <div class="wrap"><table><tr><th>Harm</th><th></th><th class="n">12 months</th>
 {% for y in horizon.years[1:] %}<th class="n">{{ y }} years</th>{% endfor %}</tr>
-{% for c in horizon.harm_classes %}<tr><td>{{ c.harm_class|replace("_", " ")|capitalize }}</td><td>Chance</td>
+{% for c in horizon.harm_classes %}<tr><td>{{ c.harm_class_name }}</td><td>Chance</td>
 {% for y in horizon.years %}<td class="n{% if c.over_what_the_limit_allows and c.over_what_the_limit_allows[y|string] %} state breached{% endif %}">{{ c.chance_within[y|string]|pct }}</td>{% endfor %}</tr>
 {% if c.of_which_cannot_be_undone %}<tr><td></td><td>Of which cannot be undone</td>
 {% for y in horizon.years %}<td class="n{% if y == 10 and c.ten_year_limit_on_what_cannot_be_undone is defined and c.of_which_cannot_be_undone["10"] > c.ten_year_limit_on_what_cannot_be_undone %} state breached{% endif %}">{{ c.of_which_cannot_be_undone[y|string]|pct }}</td>{% endfor %}</tr>
@@ -239,7 +239,7 @@ and <a href="/risk/{{ d.risk_ids[1] }}">{{ d.titles[1] }}</a> ({{ d.scopes[1] }}
 {% endif %}
 {% if s.intangible_risks %}<h2>Intangible risks</h2><div class="wrap"><table>
 <tr><th>Risk</th><th>Class</th><th class="n">Chance in a year</th></tr>
-{% for r in s.intangible_risks %}<tr><td><a href="/risk/{{ r.risk_id }}">{{ r.title }}</a></td><td>{{ r.harm_class|replace("_", " ") }}</td>
+{% for r in s.intangible_risks %}<tr><td><a href="/risk/{{ r.risk_id }}">{{ r.title }}</a></td><td>{{ r.harm_class_name }}</td>
 <td class="n">{{ "%.2f"|format(r.probability * 100) }}%</td></tr>{% endfor %}</table></div>{% endif %}
 {% endblock %}""",
     "risk.html": """{% extends "base.html" %}{% block main %}<h1>{{ r.title }}</h1>
@@ -285,12 +285,24 @@ and <a href="/risk/{{ d.risk_ids[1] }}">{{ d.titles[1] }}</a> ({{ d.scopes[1] }}
 {% if r.controls %}<h2>Controls</h2><div class="wrap"><table>
 <tr><th>Control</th><th>Acts on</th><th>Standing</th><th class="n">Works</th><th class="n">Removes</th></tr>
 {% for c in r.controls %}<tr><td>{{ c.name }}{% if c.also_affects %}
- <span class="muted">(also affects {{ c.also_affects|length }} other risk{{ "s" if c.also_affects|length > 1 }})</span>{% endif %}</td>
+ <span class="muted">(also affects {{ c.also_affects|length }} other risk{{ "s" if c.also_affects|length > 1 }})</span>{% endif %}{% if c.moves_drivers %}
+ <span class="muted">(moves {% for m in c.moves_drivers %}{{ m.name or m.driver_id }}{{ ", " if not loop.last }}{% endfor %})</span>{% endif %}</td>
 <td>{{ c.acts_on }}</td><td>{{ c|standing }}</td>
 <td class="n">{{ "%.0f"|format(c.reliability.now * 100) }}%</td>
 <td class="n">{{ "%.0f"|format(c.expected_share_removed * 100) }}%</td></tr>{% endfor %}</table></div>
 <p class="muted">"Works" is the chance it works in a year, after {{ r.controls|sum(attribute="reliability.tests_recorded")|int }} recorded test(s).
  "Removes" is the share of its factor it is expected to remove today.</p>{% endif %}
+{% if r.raised_by %}<h2>Raised by</h2><ul>
+{% for a in r.raised_by %}<li>{% if a.title %}<a href="/risk/{{ a.risk_id }}">{{ a.title }}</a>{% else %}A risk{% endif %} (owner {{ a.owner }}), when it happens, makes this
+ {{ "%g"|format(a.frequency_multiplier) }} times as frequent for the rest of that year{% if a.following_years %} and the {{ a.following_years }} after{% endif %}.
+ It happens in {{ "%.1f"|format(a.happens_in_a_year * 100) }}% of years.</li>{% endfor %}</ul>
+<p class="muted">On its own this risk would happen {{ r.events_per_year_on_its_own }} times a year; with them, {{ r.events_per_year }}.</p>{% endif %}
+{% if r.raises %}<h2>Raises</h2><ul>
+{% for a in r.raises %}<li>When this happens, {% if a.title %}<a href="/risk/{{ a.risk_id }}">{{ a.title }}</a>{% else %}a risk{% endif %} (owner {{ a.owner }}) becomes
+ {{ "%g"|format(a.frequency_multiplier) }} times as frequent for the rest of that year{% if a.following_years %} and the {{ a.following_years }} after{% endif %}.</li>{% endfor %}</ul>{% endif %}
+{% if r.drivers_moved_by_controls %}<h2>Controls that move what it depends on</h2><ul>
+{% for a in r.drivers_moved_by_controls %}<li>{{ a.control }} (on {{ a.on_risk }}, owner {{ a.owner }}) multiplies the odds of
+ {{ a.driver }} by {{ "%g"|format(a.odds_multiplier) }} in the years it works{% if a.planned_for %}, once in place (planned for {{ a.planned_for }}){% endif %}.</li>{% endfor %}</ul>{% endif %}
 {% if r.affected_by_controls %}<h2>Changed by controls on other risks</h2><ul>
 {% for a in r.affected_by_controls %}<li>{{ a.control }} (on {{ a.on_risk }}, owner {{ a.owner }}) makes this
  {{ "%g"|format(a.frequency_multiplier) }} times as frequent{% if a.planned_for %}, once in place (planned for {{ a.planned_for }}){% endif %}.</li>{% endfor %}</ul>{% endif %}

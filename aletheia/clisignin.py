@@ -36,6 +36,7 @@ IN_PERSON = frozenset(
         "grant-role",
         "grant-feed",
         "set-driver",
+        "set-harm-class",
         "set-condition",
         "set-indicator",
         "set-unmodelled",
