@@ -934,6 +934,16 @@ usually share the same one. The world model is the company's beliefs about
 those conditions. Conditions inside the company are held the same way, with
 the differences set out in 10.7.
 
+*Not Horae's world model.* Horae, the platform's anomaly engine, also has a
+"world model": a learned model of one site's physical dynamics that predicts
+what a change to the site would do, for planning a schedule. The two share a
+name and nothing else. This one holds beliefs about drivers of risk, on the
+scale of years, and feeds the risk simulation; Horae's predicts readings, on
+the scale of hours, and feeds Horae's planner. Neither reads the other, and an
+agent given context from both should not carry a driver into Horae or a
+Horae prediction into a driver. What Horae observes reaches Aletheia only as
+readings and anomalies on its feeds (Horae issue tracker, Aletheia #78).
+
 - **A driver is a belief.** The risk function gives a driver a calibrated range
   for how likely it is in a year. That becomes a prior, updated by evidence
   exactly as a risk's factors are: observed (in how many of the last so many
