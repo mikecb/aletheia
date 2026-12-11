@@ -237,6 +237,53 @@ class SignalMixin:
         self._mark_read(_cursor_key(source, feed))
         return out
 
+    def record_systems(
+        self, source: str, feed: str, systems: list[dict], cursor: str | None = None
+    ) -> dict:
+        """Record Nomos's systems as its catalog feed gives them
+        (connectors.nomos_catalog), so that risks and controls can name them
+        (DESIGN 10.8). Only a system that is new or has changed is written to
+        the ledger, so a snapshot read again records nothing. A system is
+        never removed: one the catalog retires is kept and marked retired,
+        and the risks and controls that name it show it so."""
+        who = f"{CONNECTOR}:{source}"
+        if not isinstance(systems, list):
+            raise AletheiaError("invalid_input", "systems is a list")
+        fields = ("id", "name", "owner", "tier", "status", "retired_at")
+        with self.store.transaction() as tx:
+            known = tx.state.systems
+            changed: dict[str, dict] = {}
+            for n, raw in enumerate(systems, 1):
+                if not isinstance(raw, dict) or set(raw) != set(fields):
+                    raise AletheiaError("invalid_input", f"system {n}: give {', '.join(fields)}")
+                had = known.get(raw["id"])
+                now = {k: raw[k] for k in fields}
+                if had is not None:
+                    was = had.model_dump(include=set(fields))
+                    at = raw["retired_at"]
+                    if (was | {"retired_at": None}) == (now | {"retired_at": None}) and (
+                        was["retired_at"] == (_parse_date(at) if at else None)
+                    ):
+                        changed.pop(raw["id"], None)
+                        continue
+                changed[raw["id"]] = now
+            if changed:
+                self._system(
+                    tx,
+                    who,
+                    "systems_read",
+                    {"source": source, "feed": feed, "systems": list(changed.values())},
+                )
+            self._feed_read(tx, source, feed, cursor)
+        self._mark_read(_cursor_key(source, feed))
+        return {
+            "source": source,
+            "received": len(systems),
+            "changed": sorted(changed),
+            "retired": sorted(k for k, v in changed.items() if v["status"] == "retired"),
+            "cursor": cursor,
+        }
+
     def _create_job(self, tx: Transaction, **fields) -> Job:
         job = Job(id=svcbase._new("job"), created_at=self.store.clock(), **fields)
         self._system(tx, SCHEDULER, "job_created", {"job": job.model_dump(mode="json")})

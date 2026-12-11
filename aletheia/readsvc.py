@@ -749,6 +749,7 @@ class ReadMixin:
             "live": risk.live,
             "irreversible": risk.spec.irreversible,
             "evidence_count": len(risk.evidence),
+            "systems": list(risk.spec.systems),
         } | ({"duplicate_of": risk.duplicate_of} if risk.duplicate_of else {})
 
     def list_risks(
@@ -762,6 +763,7 @@ class ReadMixin:
         cursor: str | None = None,
         limit: int = 25,
         as_of: str | None = None,
+        system_id: str | None = None,
     ) -> dict:
         state, _ = self._read(as_of)
         scope = self._scope(state, principal, scope_id)
@@ -778,6 +780,8 @@ class ReadMixin:
             if harm_class and risk.spec.harm_class != harm_class:
                 continue
             if driver_id and all(link.driver_id != driver_id for link in risk.spec.drivers):
+                continue
+            if system_id and system_id not in risk.spec.systems:
                 continue
             eal, tail = e.contributions.get(risk.id, (0.0, 0.0))
             row = self._risk_summary(risk)
@@ -799,6 +803,45 @@ class ReadMixin:
             "total": len(rows),
         }
 
+    def list_systems(self, principal: Principal, include_retired: bool = False) -> dict:
+        """Nomos's systems, as its catalog last said (DESIGN 10.8), each with
+        the active risks and controls that name it among those the caller can
+        see. The catalog itself is the company's list of what it runs, so
+        anyone may read it; what is said about a system's risks is not."""
+        state = self.store.read()
+        out = []
+        for system in sorted(state.systems.values(), key=lambda x: (x.name, x.id)):
+            if system.status == "retired" and not include_retired:
+                continue
+            risks = [
+                r.id
+                for r in state.active_risks()
+                if system.id in r.spec.systems and self._can_see(state, principal, r.scope_id)
+            ]
+            controls = [
+                c.id
+                for c in state.controls.values()
+                if c.status == "active"
+                and system.id in c.systems
+                and c.risk_id in state.risks
+                and state.risks[c.risk_id].status == "active"
+                and self._can_see(state, principal, state.risks[c.risk_id].scope_id)
+            ]
+            out.append(
+                self._systems_view(state, [system.id])[0]
+                | {"owner_email": (system.owner or {}).get("email"), "risks": risks}
+                | {"controls": controls}
+            )
+        return {
+            "systems": out,
+            "catalog": self._feed_health(self._catalog_key(state)),
+        }
+
+    @staticmethod
+    def _catalog_key(state) -> str | None:
+        """The feed the catalog was read from, if it has been."""
+        return next((k for k in sorted(state.feed_cursors) if k.endswith("/catalog")), None)
+
     def get_risk(self, principal: Principal, risk_id: str, as_of: str | None = None) -> dict:
         state, when = self._read(as_of)
         risk = self._risk(state, principal, risk_id)
@@ -816,6 +859,8 @@ class ReadMixin:
             "owner": state.scopes[risk.scope_id].owner,
             "apportionment": risk.apportionment,
             "drivers": [link.model_dump() for link in risk.spec.drivers],
+            # The Nomos systems it bears on, as Nomos's catalog last said.
+            "systems": self._systems_view(state, risk.spec.systems),
             # Conditions inside the company it depends on: what each band after
             # the first multiplies its frequency by, and the band measured now.
             # Its estimate is its rate in each condition's first band.

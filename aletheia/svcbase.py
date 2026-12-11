@@ -248,6 +248,47 @@ class ServiceBase:
         if not DRY_RUN.get():
             self.store.mark_feed_read(key, self.store.clock())
 
+    @staticmethod
+    def _check_systems(state, names, before, what: str) -> list[str]:
+        """The Nomos systems a risk or control names (DESIGN 10.8): each one
+        Nomos's catalog has, named once. A retired system may stay named
+        where it already was, so that a change to anything else still goes
+        through, but is never newly named."""
+        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+            raise AletheiaError("invalid_input", f"{what}: systems is a list of Nomos system ids")
+        names = [n.strip() for n in names]
+        if len(set(names)) != len(names):
+            raise AletheiaError("invalid_input", f"{what}: systems names a system twice")
+        for name in names:
+            system = state.systems.get(name)
+            if system is None:
+                raise AletheiaError(
+                    "invalid_input",
+                    f"{what}: {name!r} is not a system in Nomos's catalog"
+                    + ("" if state.systems else "; no catalog has been read yet"),
+                )
+            if system.status == "retired" and name not in (before or []):
+                raise AletheiaError(
+                    "invalid_input", f"{what}: {name} ({system.name}) is retired in Nomos"
+                )
+        return names
+
+    def _systems_view(self, state, names: list[str]) -> list[dict]:
+        """The systems a risk or control names, as Nomos's catalog last said."""
+        out = []
+        for name in names:
+            system = state.systems.get(name) if state is not None else None
+            out.append(
+                {
+                    "system_id": name,
+                    "name": system.name if system else None,
+                    "tier": system.tier if system else None,
+                    "owner": (system.owner or {}).get("person") if system else None,
+                    "retired": bool(system and system.status == "retired"),
+                }
+            )
+        return out
+
     def _feed_health(self, key: str | None, reads: dict | None = None) -> dict | None:
         if key is None:
             return None

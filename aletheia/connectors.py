@@ -985,6 +985,40 @@ def _ignored(record: dict, patterns: list[str]) -> bool:
     return any(fnmatch.fnmatchcase(n, p) for n in names for p in patterns)
 
 
+# The criticality tiers a Nomos system may carry (Nomos DESIGN 11.1).
+TIERS = ("tier_1", "tier_2", "tier_3")
+
+
+def nomos_catalog(lines, where: str = "catalog") -> tuple[list[dict], str | None]:
+    """Systems from Nomos's `catalog` feed (Nomos DESIGN 11.1), each as {id,
+    name, owner, tier, status, retired_at}, and the last cursor. A retired
+    system stays in the feed marked retired; a line that retires the key is
+    read the same way. Only what a risk or control needs is kept: the other
+    attributes are Pallas's to scope by."""
+    envelopes, cursor = _envelopes(lines, "catalog", where)
+    out = []
+    for number, item in envelopes:
+        system, record = item["key"].get("system"), item["record"]
+        if not isinstance(system, str) or not system.strip():
+            raise AletheiaError("invalid_input", f"{where} line {number}: needs a system")
+        owner = record.get("owner")
+        criticality = (record.get("attributes") or {}).get("criticality")
+        tier = criticality.get("value") if isinstance(criticality, dict) else None
+        retired = item["op"] == "retire" or record.get("status") == "retired"
+        at = record.get("retired_at") or item.get("effective_at") or item.get("recorded_at")
+        out.append(
+            {
+                "id": system.strip(),
+                "name": str(record.get("name") or ""),
+                "owner": owner if isinstance(owner, dict) else None,
+                "tier": tier if tier in TIERS else None,
+                "status": "retired" if retired else "active",
+                "retired_at": _when(where, number, at, "retired_at") if retired else None,
+            }
+        )
+    return out, cursor
+
+
 def nomos_control_results(lines, where: str = "control-results") -> tuple[list[dict], str | None]:
     """Results from Nomos's `control-results` feed (Nomos FEEDS 4), one record
     per system and sub-control, and the last cursor. Each is {system,

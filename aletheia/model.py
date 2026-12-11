@@ -260,6 +260,8 @@ class Control(Model):
     # Nomos, a sub-control on every system or on one). That system's results
     # for it are recorded as tests of this control (control_results.py).
     outside_ref: str | None = None
+    # The Nomos systems it protects, by Nomos's system id (DESIGN 10.8).
+    systems: list[str] = []
 
     _planned_utc = field_validator("planned_for", "in_place_since", "progress_at")(_in_utc)
 
@@ -288,6 +290,27 @@ class OutsideResult(Model):
     changes: list[ResultChange] = []
 
     _known_utc = field_validator("known_from")(_in_utc)
+
+
+class System(Model):
+    """A system as Nomos's catalog publishes it (Nomos DESIGN 11.1): what a
+    risk or control names when it says what it bears on. Kept as the catalog
+    last said, and never removed: one the catalog retires is marked so."""
+
+    id: str
+    name: str = ""
+    # The owner as the feeds name people: Nomos's item, and a person and a
+    # verified email where known.
+    owner: dict[str, Any] | None = None
+    # The criticality tier the owner asserted (tier_1..tier_3), or None.
+    tier: str | None = None
+    status: Literal["active", "retired"] = "active"
+    retired_at: datetime | None = None
+    # When this register first read it, and last read a change to it.
+    known_from: datetime
+    updated_at: datetime
+
+    _times_utc = field_validator("retired_at", "known_from", "updated_at")(_in_utc)
 
 
 class Milestone(Model):
@@ -566,6 +589,10 @@ class RiskSpec(Model):
     # Conditions inside the company it depends on (DESIGN 10.7).
     conditions: list[ConditionLink] = []
     apportionment: dict[str, float] | None = None
+    # The Nomos systems it bears on, by Nomos's system id, read from Nomos's
+    # catalog (DESIGN 10.8). A system is something people in a scope run;
+    # it is never a scope and has no budget.
+    systems: list[str] = []
     # For a risk that cannot happen before a known date: a rule that comes
     # into force, a deadline. Until then it is in the register and in the
     # longer horizon, and not in the 12-month measures.
@@ -968,6 +995,7 @@ EntryType = Literal[
     "links_learned",
     "feed_read",
     "control_results_read",
+    "systems_read",
     "control_results_counted",
     "evidence_applied",
     "draft_created",
