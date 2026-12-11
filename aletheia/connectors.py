@@ -295,6 +295,53 @@ def screen_suppliers(entries: list[dict], suppliers: list[dict], now: datetime) 
     return out
 
 
+def screen_third_parties(
+    entries: list[dict], parties: list, systems: dict[str, str], now: datetime
+) -> list[dict]:
+    """Signals for third parties in Pallas's register (DESIGN 10.8) whose
+    legal name matches a name on the sanctions list, as for the supplier
+    register. Each names the systems that depend on the party (`systems`
+    gives their names), so a hit reaches the risks that name them."""
+    listed: dict[str, list[dict]] = {}
+    for entry in entries:
+        for n in _names(entry):
+            if key := name_key(n):
+                listed.setdefault(key, []).append(entry)
+    out = []
+    for party in parties:
+        for entry in listed.get(name_key(party.name), []):
+            served = [
+                f"{link['system_id']} ({systems.get(link['system_id']) or 'not in the catalog'})"
+                + (f": {link['service']}" if link.get("service") else "")
+                for link in party.systems
+            ]
+            body = [
+                f"Third party: {party.name} ({party.id})",
+                f"Services: {', '.join(party.services) if party.services else 'not given'}",
+                f"Systems that depend on it: {'; '.join(served) if served else 'none recorded'}",
+                f"Listed as: {entry['name']} ({entry['type']})",
+                f"Sanctions programme: {entry['programme'] or 'not given'}",
+            ]
+            if entry["remarks"]:
+                body.append(f"Listing remarks: {entry['remarks']}")
+            body.append(
+                "A name match is not proof that this is the same party: compare the "
+                "listing's addresses and identifiers with the register's. The risks that "
+                "name these systems are listed by list_risks with system_id."
+            )
+            out.append(
+                {
+                    "id": f"{entry['ent_num']}:{party.id}",
+                    "kind": "sanctions",
+                    "title": f"Sanctions list match: {party.name} and {entry['name']}",
+                    "body": "\n".join(body),
+                    "url": SDN_DETAILS.format(entry["ent_num"]),
+                    "observed_at": now.isoformat(),
+                }
+            )
+    return out
+
+
 def fetch_text(url: str, timeout: float = 60, **options) -> str:
     try:
         body = _download(url, {"User-Agent": USER_AGENT}, timeout, options)
@@ -1073,6 +1120,69 @@ def pallas_expected_controls(
                 "frameworks": frameworks,
                 "status": "retired" if retired else "active",
                 "retired_at": _when(where, number, at, "effective_to") if retired else None,
+            }
+        )
+    return out, cursor
+
+
+def pallas_tiers(lines, where: str = "criticality-tiers") -> tuple[list[dict], str | None]:
+    """What each criticality tier means, from Pallas's `criticality-tiers`
+    feed (Pallas FEEDS 4), and the last cursor."""
+    envelopes, cursor = _envelopes(lines, "criticality-tiers", where, PALLAS_SCHEMA)
+    out = []
+    for number, item in envelopes:
+        tier, record = item["key"].get("tier"), item["record"]
+        if tier not in TIERS or not isinstance(record.get("rank"), int):
+            raise AletheiaError(
+                "invalid_input",
+                f"{where} line {number}: needs a tier of {', '.join(TIERS)} and a rank",
+            )
+        rules = record.get("rules")
+        out.append(
+            {
+                "tier": tier,
+                "rank": record["rank"],
+                "definition": str(record.get("definition") or ""),
+                "rules": [str(r) for r in rules] if isinstance(rules, list) else [],
+                "version": int(record.get("version") or 0),
+                "effective_from": record.get("effective_from"),
+            }
+        )
+    return out, cursor
+
+
+def _strings(value) -> list[str] | None:
+    return [str(v) for v in value] if isinstance(value, list) else None
+
+
+def pallas_third_parties(lines, where: str = "third-parties") -> tuple[list[dict], str | None]:
+    """Third parties from Pallas's register (Pallas FEEDS 5), ended ones
+    included, and the last cursor. Only legal facts and the systems that
+    depend on each: nothing about how secure one is."""
+    envelopes, cursor = _envelopes(lines, "third-parties", where, PALLAS_SCHEMA)
+    out = []
+    for number, item in envelopes:
+        party, record = item["key"].get("third_party"), item["record"]
+        if not isinstance(party, str) or not party or not record.get("name"):
+            raise AletheiaError(
+                "invalid_input", f"{where} line {number}: needs a third_party and a name"
+            )
+        systems = []
+        for link in record.get("systems") or []:
+            if isinstance(link, dict) and isinstance(link.get("system_id"), str):
+                systems.append({"system_id": link["system_id"], "service": link.get("service")})
+        contract = record.get("contract")
+        out.append(
+            {
+                "id": party,
+                "name": str(record["name"]),
+                "parent": record.get("parent") if isinstance(record.get("parent"), str) else None,
+                "jurisdictions": _strings(record.get("jurisdictions")),
+                "data_kinds": _strings(record.get("data_kinds")),
+                "services": _strings(record.get("services")),
+                "contract": contract if isinstance(contract, dict) else None,
+                "systems": systems,
+                "ended": bool(record.get("ended")),
             }
         )
     return out, cursor

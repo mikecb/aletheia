@@ -90,6 +90,8 @@ def test_reading_the_catalog_again_records_only_changes(company, catalog, capsys
         "owner_email": "olu@example.test",
         "risks": [],
         "controls": [],
+        "tier_meaning": None,
+        "third_parties": None,
     }
     every = s.list_systems(agent("pat"), include_retired=True)
     assert [x["system_id"] for x in every["systems"]] == ["sys_B", "sys_C", "sys_A"]

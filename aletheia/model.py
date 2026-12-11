@@ -354,6 +354,44 @@ class Obligation(Model):
         return obligation_key(self.system, self.sub_control)
 
 
+class Tier(Model):
+    """What a criticality tier means, as Pallas's governance function last
+    worded it (Pallas FEEDS 4). Nomos holds only the tier a system's owner
+    asserted; this is what the tier says."""
+
+    tier: str
+    rank: int
+    definition: str = ""
+    rules: list[str] = []
+    version: int = 0
+    effective_from: str | None = None
+    known_from: datetime
+    updated_at: datetime
+
+    _times_utc = field_validator("known_from", "updated_at")(_in_utc)
+
+
+class ThirdParty(Model):
+    """A third party in Pallas's register (Pallas FEEDS 5): legal facts only,
+    and the Nomos systems decided to depend on it. A system no third party
+    names has no supplier recorded, which is unknown, not none."""
+
+    id: str
+    name: str
+    parent: str | None = None
+    jurisdictions: list[str] | None = None
+    data_kinds: list[str] | None = None
+    services: list[str] | None = None
+    contract: dict[str, Any] | None = None
+    # [{system_id, service}]
+    systems: list[dict[str, Any]] = []
+    ended: bool = False
+    known_from: datetime
+    updated_at: datetime
+
+    _times_utc = field_validator("known_from", "updated_at")(_in_utc)
+
+
 def obligation_key(system: str, sub_control: str) -> str:
     return f"{system}/{sub_control}"
 
@@ -1042,6 +1080,8 @@ EntryType = Literal[
     "control_results_read",
     "systems_read",
     "obligations_read",
+    "tiers_read",
+    "third_parties_read",
     "control_results_counted",
     "evidence_applied",
     "draft_created",

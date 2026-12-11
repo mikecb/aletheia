@@ -828,11 +828,25 @@ class ReadMixin:
                 and state.risks[c.risk_id].status == "active"
                 and self._can_see(state, principal, state.risks[c.risk_id].scope_id)
             ]
+            tier = state.tiers.get(system.tier) if system.tier else None
+            parties = [
+                {"third_party": p.id, "name": p.name,
+                 "service": next(x.get("service") for x in p.systems
+                                 if x["system_id"] == system.id)}
+                for p in sorted(state.third_parties.values(), key=lambda p: p.name)
+                if not p.ended and any(x["system_id"] == system.id for x in p.systems)
+            ]  # fmt: skip
             out.append(
                 self._systems_view(state, [system.id])[0]
                 | {"owner_email": (system.owner or {}).get("email"), "risks": risks}
                 | {"controls": controls}
-            )
+                # What the tier means, as Pallas's governance function worded it.
+                | {"tier_meaning": {"untrusted_definition": tier.definition,
+                                    "version": tier.version} if tier else None}
+                # The third parties it depends on, from Pallas's register. None
+                # where none is recorded: unknown, never "no suppliers".
+                | {"third_parties": parties or None}
+            )  # fmt: skip
         return {
             "systems": out,
             "catalog": self._feed_health(self._catalog_key(state)),

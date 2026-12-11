@@ -13,7 +13,9 @@ command it runs, as it would be typed after `aletheia`:
 a variable that is not set, or is empty, is not configured and is skipped, so
 one schedule can list every reader and run only those a deployment set up.
 `${NAME:-default}` is a setting instead: when NAME is not set, or is empty,
-the default (which may be empty) is used and the task still runs.
+the default (which may be empty) is used and the task still runs. A task may
+also list `needs = ["NAME", ...]`: variables that must be set for it to run
+although its command does not name them.
 
 Only commands that need no person may be scheduled: reading signals and
 feeds, calibration, and queueing agent jobs. Nothing that is done `--as`
@@ -49,10 +51,14 @@ class Task:
     name: str
     every: timedelta
     run: tuple[str, ...]
+    needs: tuple[str, ...] = ()
 
     def argv(self, environ: dict[str, str]) -> list[str] | None:
         """The command with its variables filled in, or None when one of
-        them is not set: the task is not configured here."""
+        them, or of those it needs, is not set: the task is not configured
+        here."""
+        if any(not environ.get(n) for n in self.needs):
+            return None
         out = []
         for arg in self.run:
             missing = [m.group(1) for m in _VAR.finditer(arg) if _value(m, environ) is None]
@@ -106,10 +112,13 @@ def parse(text: str, check: Callable[[list[str]], Any] | None = None) -> list[Ta
             )
         if "--as" in run:
             raise AletheiaError("invalid_input", f"{name}: the worker acts for no one")
+        needs = raw.get("needs", [])
+        if not (isinstance(needs, list) and all(isinstance(n, str) and n for n in needs)):
+            raise AletheiaError("invalid_input", f"{name}: needs is a list of variable names")
         if check is not None:
             check(_defaults_only(run))
         names.add(name)
-        tasks.append(Task(name, parse_every(raw.get("every", "")), tuple(run)))
+        tasks.append(Task(name, parse_every(raw.get("every", "")), tuple(run), tuple(needs)))
     return tasks
 
 

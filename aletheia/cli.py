@@ -131,6 +131,8 @@ FEED_KINDS = (
     "inventory-changes",
     "catalog",
     "expected-controls",
+    "criticality-tiers",
+    "third-parties",
 )
 
 
@@ -217,6 +219,10 @@ def _read_page(args, service: Service, scope: str, lines, after) -> tuple[dict, 
         rows, cursor = connectors.nomos_catalog(lines, args.feed)
     elif args.kind == "expected-controls":
         rows, cursor = connectors.pallas_expected_controls(lines, args.feed)
+    elif args.kind == "criticality-tiers":
+        rows, cursor = connectors.pallas_tiers(lines, args.feed)
+    elif args.kind == "third-parties":
+        rows, cursor = connectors.pallas_third_parties(lines, args.feed)
     elif args.kind == "inventory-changes":
         types = [t for t in (args.types or "").split(",") if t.strip()]
         rows, cursor = connectors.nomos_inventory_changes(
@@ -237,6 +243,11 @@ def _read_page(args, service: Service, scope: str, lines, after) -> tuple[dict, 
         return service.record_systems(args.source, args.feed, rows, cursor or after), cursor
     if args.kind == "expected-controls":
         result = service.record_obligations(args.source, args.feed, rows, cursor or after)
+        return result, cursor
+    if args.kind == "criticality-tiers":
+        return service.record_tiers(args.source, args.feed, rows, cursor or after), cursor
+    if args.kind == "third-parties":
+        result = service.record_third_parties(args.source, args.feed, rows, cursor or after)
         return result, cursor
     if args.kind == "control-results":
         result = service.record_control_results(args.source, args.feed, rows, cursor or after)
@@ -439,8 +450,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="only suppliers of this criticality or above (unrated ones are kept)",
     )
     k.add_argument("--scope", help="scope the signals belong to (default: the company)")
-    k = kinds.add_parser("sanctions", help="screen the supplier register against OFAC's list")
-    k.add_argument("--suppliers", required=True, help="the supplier register, as CSV")
+    k = kinds.add_parser(
+        "sanctions",
+        help="screen the third parties read from Pallas against OFAC's list, or, "
+        "with --suppliers, a supplier register as CSV",
+    )
+    k.add_argument(
+        "--suppliers", help="a supplier register as CSV, for a deployment with no Pallas"
+    )
     k.add_argument("--sdn", help="a local copy of OFAC's sdn.csv (default: download it)")
     k.add_argument("--alt", help="a local copy of OFAC's alt.csv (default: download it)")
     k.add_argument("--scope", help="scope the signals belong to (default: the company)")
@@ -463,7 +480,7 @@ def build_parser() -> argparse.ArgumentParser:
         "feed",
         help="a publisher's feed, after the last cursor read: readings, or Nomos's "
         "findings, control results, inventory changes or catalog, or Pallas's "
-        "expected controls",
+        "expected controls, criticality tiers or third parties",
     )
     k.add_argument("--url", required=True, help="the publisher's base URL")
     k.add_argument("--feed", required=True, help="the feed's name, as the publisher gives it")
@@ -476,7 +493,7 @@ def build_parser() -> argparse.ArgumentParser:
         "(signals), control results (tests of the controls that name them), "
         "Horae's anomalies (signals), Nomos's inventory changes (signals), or "
         "Nomos's catalog (the systems risks and controls name), or Pallas's "
-        "expected controls (obligations)",
+        "expected controls (obligations), criticality tiers or third parties",
     )
     k.add_argument(
         "--scope",
@@ -783,12 +800,24 @@ def _run(args, service: Service, store: PostgresStore):
                 def text(local, url):
                     return Path(local).read_text() if local else connectors.fetch_text(url)
 
+                if not args.suppliers:
+                    state = service.store.read()
+                    parties = [p for p in state.third_parties.values() if not p.ended]
+                    if not parties:
+                        return {"source": "ofac-sdn", "screened": 0, "new": 0,
+                                "note": "no third parties have been read from Pallas"}  # fmt: skip
+                    systems = {k: v.name for k, v in state.systems.items()}
                 entries = connectors.parse_sdn(
                     text(args.sdn, connectors.SDN_URL), text(args.alt, connectors.ALT_URL)
                 )
-                rows = connectors.read_suppliers(args.suppliers)
-                signals = connectors.screen_suppliers(entries, rows, service.store.clock())
-                return service.ingest("ofac-sdn", scope, signals)
+                now = service.store.clock()
+                if args.suppliers:
+                    rows = connectors.read_suppliers(args.suppliers)
+                    signals = connectors.screen_suppliers(entries, rows, now)
+                else:
+                    signals = connectors.screen_third_parties(entries, parties, systems, now)
+                screened = len(rows) if args.suppliers else len(parties)
+                return service.ingest("ofac-sdn", scope, signals) | {"screened": screened}
             now = service.store.clock()
             if args.connector == "losses":
                 signals = connectors.parse_losses(connectors.read_losses(args.path), now)
