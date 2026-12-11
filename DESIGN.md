@@ -1187,6 +1187,9 @@ The rest of phase 6:
   an anomaly opens and one when it closes (kind `anomaly`), each naming the
   Nomos system and host where Horae knows them and saying it is
   observational. The update agent weighs them like any other signal.
+  An anomaly Horae ties to a change Nomos published names that change's
+  event id, the id the same change has as an inventory signal, and the
+  update agent weighs the two as one (Nomos #104, 2026-12-11).
   Two settings keep the noise out, since each signal costs an agent a look
   (2026-12-09): `ALETHEIA_HORAE_MIN_SCORE` drops anomalies whose peak is
   under that many standard deviations, and `ALETHEIA_HORAE_IGNORE` drops

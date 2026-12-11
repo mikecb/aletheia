@@ -857,7 +857,9 @@ def horae_anomalies(
     open arrives as its close. `ignore` drops anomalies whose entity, entity
     name or series matches one of its shell-style patterns, case ignored
     (`sensor.sp500*`, `*charge*`). What Horae saw is observational: the
-    signal says so, and says nothing about cause."""
+    signal says so, and says nothing about cause. An anomaly Horae ties to a
+    change Nomos published names that change's event id (`nomos_events`), the
+    id the same change has as an inventory signal, so it is weighed once."""
     patterns = [p.strip().lower() for p in ignore if p and p.strip()]
     envelopes, cursor = _envelopes(lines, "anomalies", where)
     out = []
@@ -893,6 +895,12 @@ def horae_anomalies(
         ]
         if record.get("mac"):
             lines_out.append(f"MAC: {record['mac']}")
+        events = [e for e in record.get("nomos_events") or [] if isinstance(e, str) and e]
+        if events:
+            lines_out.append(
+                f"Same change as Nomos inventory event {', '.join(events)}: one change, "
+                "already a signal of its own if that event was read; weigh it once."
+            )
         if status == "closed" and record.get("end_time"):
             lines_out.append(f"Ended: {_when(where, number, record['end_time'], 'end_time')}")
         lines_out.append(
