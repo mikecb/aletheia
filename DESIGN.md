@@ -985,6 +985,32 @@ readings and anomalies on its feeds (Aletheia #78).
 - A driver's belief is about its own likelihood in a year when nothing that
   influences it is present. The probability shown for it includes its
   influences.
+- **A control can move a driver** (2026-12-11). Some defences act on the
+  shared condition itself, not on one risk: pacing frontier development slows
+  the arrival of powerful AI, a programme lowers the chance of a
+  recession-like condition, diversifying suppliers lowers a regional-outage
+  driver. A control lists the drivers it moves (`moves_drivers`, each with an
+  odds multiplier). In a simulated year the control works, the driver's odds
+  are multiplied (for a driver that stays once present, the odds it arrives
+  that year), after the drivers that influence it; in a year it fails, or
+  before a plan is in place, they are not. Whether it works is the control's
+  own yearly draw, so its effect on its risk and on the driver happen or fail
+  together, the conditions that weaken it weaken both, and a control that
+  covers only part (a plan part done) moves the driver by that part. Every
+  risk linked to the driver, to a driver it influences, or to a condition
+  that follows one moves with it, with nothing entered risk by risk. A
+  control marked as already in the estimate is measured against the
+  reliability it was recorded with, so recording it changes no driver until
+  its tests move. Below 1 the control holds the driver back; above 1 it
+  brings it on, which is the cost of a defence, and such a control takes
+  effect only when the owners of every scope with a risk that depends on the
+  driver have accepted it, as for `also_affects`. Nothing may depend on
+  itself: a control may not move a driver that, through a condition it
+  follows, weakens that same control; such a change is refused where it is
+  made. The driver's belief stays what it would be with no such control; the
+  probability shown includes them, and `get_driver` shows both, with the
+  controls. `get_risk` lists the controls that move anything the risk
+  depends on.
 
 ### 10.7 Conditions inside the company, and indicators
 

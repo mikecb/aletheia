@@ -124,6 +124,12 @@ class ConditionMixin:
                 raise AletheiaError(
                     "invalid_input", f"unknown driver {follow.driver_id!r} in follows"
                 )
+        if c.follows:
+            found = exp.circle(
+                state.model_copy(update={"conditions": state.conditions | {c.id: c}})
+            )
+            if found:
+                raise AletheiaError("invalid_input", found)
         return {"condition": c.model_dump(mode="json")}, {"condition_id": c.id, "bands": c.bands}
 
     @staticmethod

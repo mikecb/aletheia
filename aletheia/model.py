@@ -300,6 +300,9 @@ class Control(Model):
     covers: float = 1.0
     # Other risks it makes more or less frequent while it is in place.
     also_affects: list[SideEffect] = []
+    # Shared drivers it moves in the years it works: a defence that acts on
+    # the condition itself, and so on every risk that depends on it.
+    moves_drivers: list[DriverEffect] = []
     # Conditions inside the company that make it work less reliably.
     conditions: list[ControlCondition] = []
     # The control as an outside system that checks it knows it, as
@@ -451,6 +454,16 @@ class SideEffect(Model):
 
     risk_id: str
     frequency_multiplier: float = Field(gt=0)
+
+
+class DriverEffect(Model):
+    """What a control does to a shared driver: in a year the control works,
+    the odds that the driver is present (for one that stays once present,
+    that it arrives) are multiplied. Below 1 the defence holds the driver
+    back; above 1 it brings it on, as a cost of the defence."""
+
+    driver_id: str
+    odds_multiplier: float = Field(gt=0)
 
 
 class ControlCondition(Model):

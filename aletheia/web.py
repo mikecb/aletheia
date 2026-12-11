@@ -285,12 +285,16 @@ and <a href="/risk/{{ d.risk_ids[1] }}">{{ d.titles[1] }}</a> ({{ d.scopes[1] }}
 {% if r.controls %}<h2>Controls</h2><div class="wrap"><table>
 <tr><th>Control</th><th>Acts on</th><th>Standing</th><th class="n">Works</th><th class="n">Removes</th></tr>
 {% for c in r.controls %}<tr><td>{{ c.name }}{% if c.also_affects %}
- <span class="muted">(also affects {{ c.also_affects|length }} other risk{{ "s" if c.also_affects|length > 1 }})</span>{% endif %}</td>
+ <span class="muted">(also affects {{ c.also_affects|length }} other risk{{ "s" if c.also_affects|length > 1 }})</span>{% endif %}{% if c.moves_drivers %}
+ <span class="muted">(moves {% for m in c.moves_drivers %}{{ m.name or m.driver_id }}{{ ", " if not loop.last }}{% endfor %})</span>{% endif %}</td>
 <td>{{ c.acts_on }}</td><td>{{ c|standing }}</td>
 <td class="n">{{ "%.0f"|format(c.reliability.now * 100) }}%</td>
 <td class="n">{{ "%.0f"|format(c.expected_share_removed * 100) }}%</td></tr>{% endfor %}</table></div>
 <p class="muted">"Works" is the chance it works in a year, after {{ r.controls|sum(attribute="reliability.tests_recorded")|int }} recorded test(s).
  "Removes" is the share of its factor it is expected to remove today.</p>{% endif %}
+{% if r.drivers_moved_by_controls %}<h2>Controls that move what it depends on</h2><ul>
+{% for a in r.drivers_moved_by_controls %}<li>{{ a.control }} (on {{ a.on_risk }}, owner {{ a.owner }}) multiplies the odds of
+ {{ a.driver }} by {{ "%g"|format(a.odds_multiplier) }} in the years it works{% if a.planned_for %}, once in place (planned for {{ a.planned_for }}){% endif %}.</li>{% endfor %}</ul>{% endif %}
 {% if r.affected_by_controls %}<h2>Changed by controls on other risks</h2><ul>
 {% for a in r.affected_by_controls %}<li>{{ a.control }} (on {{ a.on_risk }}, owner {{ a.owner }}) makes this
  {{ "%g"|format(a.frequency_multiplier) }} times as frequent{% if a.planned_for %}, once in place (planned for {{ a.planned_for }}){% endif %}.</li>{% endfor %}</ul>{% endif %}

@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 import numpy as np
 
 from . import inference, simulation
-from .model import Budget, Limits, Settings
+from .model import AletheiaError, Budget, Limits, Settings
 from .simulation import RiskTrials
 from .state import RegisterState
 
@@ -135,33 +135,170 @@ def year_floor(state: RegisterState, condition, year: int = 1) -> int | None:
     return condition.floor(start, start + YEAR)
 
 
+def movers(state: RegisterState, controls_on) -> dict[str, list]:
+    """For each driver, the controls that move it and what each multiplies
+    its odds by, as far as each is in effect: `controls_on(risk_id)` gives
+    the controls working on a risk at the moment in question."""
+    out: dict[str, list] = {}
+    sources = sorted(
+        {c.risk_id for c in state.controls.values() if c.moves_drivers and c.status == "active"}
+    )
+    for risk_id in sources:
+        if risk_id not in state.risks or state.risks[risk_id].status != "active":
+            continue
+        for control in controls_on(risk_id):
+            for effect in control.moves_drivers:
+                if effect.driver_id in state.drivers:
+                    out.setdefault(effect.driver_id, []).append((control, effect.odds_multiplier))
+    return out
+
+
+def reached_by_driver(state: RegisterState, driver_id: str) -> list:
+    """The active risks that depend on a driver: linked to it or to a driver
+    it influences, or, through a condition that follows one of those, linked
+    to the condition or defended by a control the condition weakens."""
+    drivers, frontier = {driver_id}, [driver_id]
+    while frontier:
+        current = frontier.pop()
+        for d in state.drivers.values():
+            if d.id not in drivers and any(i.driver_id == current for i in d.influenced_by):
+                drivers.add(d.id)
+                frontier.append(d.id)
+    conditions = {
+        c.id for c in state.conditions.values() if any(f.driver_id in drivers for f in c.follows)
+    }
+    weakened = {
+        c.risk_id
+        for c in state.controls.values()
+        if c.status == "active" and any(x.condition_id in conditions for x in c.conditions)
+    }
+    return [
+        r
+        for r in sorted(state.active_risks(), key=lambda r: r.id)
+        if r.id in weakened
+        or any(link.driver_id in drivers for link in r.spec.drivers)
+        or any(link.condition_id in conditions for link in r.spec.conditions)
+    ]
+
+
+def circle(state: RegisterState) -> str | None:
+    """A circle in what depends on what, described, or None: a driver
+    depends on the drivers that influence it and the controls that move it,
+    such a control on the conditions that weaken it, and a condition on the
+    drivers it follows. Each is drawn once a year after what it depends on,
+    so nothing may, through the others, depend on itself."""
+    moved_by: dict[str, list] = {}
+    for c in state.controls.values():
+        if c.status == "active":
+            for effect in c.moves_drivers:
+                moved_by.setdefault(effect.driver_id, []).append(c)
+
+    def needs(kind: str, key: str) -> list[tuple[str, str]]:
+        if kind == "driver" and key in state.drivers:
+            return [("driver", i.driver_id) for i in state.drivers[key].influenced_by] + [
+                ("control", c.id) for c in moved_by.get(key, [])
+            ]
+        if kind == "control":
+            return [("condition", link.condition_id) for link in state.controls[key].conditions]
+        if kind == "condition" and key in state.conditions:
+            return [("driver", f.driver_id) for f in state.conditions[key].follows]
+        return []
+
+    def name(node: tuple[str, str]) -> str:
+        held = {"driver": state.drivers, "condition": state.conditions}.get(node[0], state.controls)
+        return f"{node[0]} {held[node[1]].name}" if node[1] in held else f"{node[0]} {node[1]}"
+
+    done: set[tuple[str, str]] = set()
+
+    def walk(node: tuple[str, str], path: list[tuple[str, str]]) -> str | None:
+        if node in path:
+            return " depends on ".join(name(n) for n in [*path[path.index(node) :], node])
+        if node in done:
+            return None
+        for nxt in needs(*node):
+            found = walk(nxt, [*path, node])
+            if found:
+                return found
+        done.add(node)
+        return None
+
+    for driver_id in sorted(moved_by):
+        found = walk(("driver", driver_id), [])
+        if found:
+            return found
+    return None
+
+
 class World:
     """The drivers and the conditions inside the company in one simulated
     year, in each trial. Each is drawn after what it depends on: a driver
-    after the drivers that influence it, a condition after the drivers it
-    follows. `before` is the year before, for what stays or holds."""
+    after the drivers that influence it and the controls that move it, a
+    control after the conditions that weaken it, a condition after the
+    drivers it follows. `before` is the year before, for what stays or
+    holds; `controls_on(risk_id)` gives the controls in effect this year."""
 
-    def __init__(self, state: RegisterState, year: int = 1, before: World | None = None):
+    def __init__(
+        self,
+        state: RegisterState,
+        year: int = 1,
+        before: World | None = None,
+        controls_on=None,
+    ):
         self.state = state
         self.year = year
         self._before = before
+        self._controls_on = controls_on or (
+            lambda risk_id: working_controls(state, state.risks[risk_id])
+        )
+        self._movers: dict[str, list] | None = None
+        self._drawing: set[str] = set()
         self.drivers: dict[str, np.ndarray] = {}
         self.bands: dict[str, np.ndarray] = {}
 
+    def movers(self, driver_id: str) -> list:
+        if self._movers is None:
+            self._movers = movers(self.state, self._controls_on)
+        return self._movers.get(driver_id, [])
+
+    def works(self, control) -> np.ndarray:
+        """The trials a control works in this year: the same draw its own
+        risk is simulated with."""
+        odds = control_odds(self.state, [control], self.band)
+        return simulation.control_works(
+            control, self.state.settings, self.year, (odds or {}).get(control.id)
+        )
+
+    def _enter(self, what: str) -> None:
+        # Writes are checked for circles (`circle`); this stops a register
+        # that has one all the same from never returning.
+        if what in self._drawing:
+            raise AletheiaError(
+                "conflict", f"{what} depends on itself through controls, drivers and conditions"
+            )
+        self._drawing.add(what)
+
     def driver(self, driver_id: str) -> np.ndarray:
         if driver_id not in self.drivers:
+            self._enter(f"driver {driver_id}")
             driver = self.state.drivers[driver_id]
+            moved = None
+            for control, multiplier in self.movers(driver_id):
+                by = simulation.driver_odds(control, multiplier, self.works(control))
+                moved = by if moved is None else moved * by
             self.drivers[driver_id] = simulation.simulate_driver(
                 driver,
                 {i.driver_id: self.driver(i.driver_id) for i in driver.influenced_by},
                 self.state.settings,
                 self.year,
                 self._before.driver(driver_id) if self._before else None,
+                moved,
             )
+            self._drawing.discard(f"driver {driver_id}")
         return self.drivers[driver_id]
 
     def band(self, condition_id: str) -> np.ndarray:
         if condition_id not in self.bands:
+            self._enter(f"condition {condition_id}")
             c = self.state.conditions[condition_id]
             shift = None
             for follow in c.follows:
@@ -176,6 +313,7 @@ class World:
                 year_floor(self.state, c, self.year),
                 shift,
             )
+            self._drawing.discard(f"condition {condition_id}")
         return self.bands[condition_id]
 
     def settle(self, driver_ids) -> None:
@@ -186,6 +324,55 @@ class World:
         for condition_id in sorted(self.state.conditions):
             self.band(condition_id)
         self._before = None
+
+
+def reach(state: RegisterState, risk, controls, controls_on, year: int = 1) -> list:
+    """What controls that move drivers contribute to a risk's cache key:
+    every one that moves a driver the risk depends on, directly, through a
+    driver that influences it, or through a condition that follows it."""
+    by_driver = movers(state, controls_on)
+    if not by_driver:
+        return []
+    seen_drivers: set[str] = set()
+    seen_conditions: set[str] = set()
+    out: list = []
+
+    def via_condition(c) -> None:
+        if c.id in seen_conditions:
+            return
+        seen_conditions.add(c.id)
+        for follow in c.follows:
+            via_driver(follow.driver_id)
+
+    def via_driver(driver_id: str) -> None:
+        if driver_id in seen_drivers or driver_id not in state.drivers:
+            return
+        seen_drivers.add(driver_id)
+        for influence in state.drivers[driver_id].influenced_by:
+            via_driver(influence.driver_id)
+        for control, multiplier in by_driver.get(driver_id, []):
+            out.append(
+                [
+                    driver_id,
+                    control.id,
+                    multiplier,
+                    round(control.covers, 3),
+                    inference.control_reliability(control).model_dump(),
+                    control.reliability.model_dump() if control.included_in_estimate else None,
+                    controls_condition_key(state, [control], year),
+                ]
+            )
+            for _, c in control_condition_links(state, control):
+                via_condition(c)
+
+    for link in risk.spec.drivers:
+        via_driver(link.driver_id)
+    for _, c in condition_links(state, risk):
+        via_condition(c)
+    for control in controls:
+        for _, c in control_condition_links(state, control):
+            via_condition(c)
+    return out
 
 
 def risk_band_multipliers(link, condition, risk_id: str) -> list[float]:
@@ -314,7 +501,8 @@ class Trials:
     def __init__(self, state: RegisterState, cache=None):
         self.state = state
         self._cache = cache
-        self._world = World(state)
+        self._controls_on = lambda rid: working_controls(state, state.risks[rid])
+        self._world = World(state, controls_on=self._controls_on)
         self._risks: dict[str, RiskTrials] = {}
 
     def condition(self, condition_id: str) -> np.ndarray:
@@ -330,9 +518,7 @@ class Trials:
         beliefs = inference.current_beliefs(risk)
         links = risk.spec.drivers
         controls = working_controls(self.state, risk)
-        pushed = spillover(
-            self.state, risk_id, lambda rid: working_controls(self.state, self.state.risks[rid])
-        )
+        pushed = spillover(self.state, risk_id, self._controls_on)
         once = risk.spec.irreversible
         key = simulation.cache_key(
             risk_id,
@@ -343,7 +529,9 @@ class Trials:
             controls,
             pushed,
             once,
-            condition_key(self.state, risk) + controls_condition_key(self.state, controls),
+            condition_key(self.state, risk)
+            + controls_condition_key(self.state, controls)
+            + reach(self.state, risk, controls, self._controls_on),
         )
         trials = self._cache.get_trials(key) if self._cache else None
         if trials is None:
@@ -634,10 +822,19 @@ def scope_horizon(
             in_place,
             pushed,
             once,
-            condition_key(state, risk, year) + controls_condition_key(state, in_place, year),
+            condition_key(state, risk, year)
+            + controls_condition_key(state, in_place, year)
+            + reach(state, risk, in_place, lambda rid: controls(rid, year), year),
         )
         if year > 1:
             later = [simulation.horizon_signature(state.drivers, x.driver_id) for x in links]
+            # A driver that stays carries what moved it in the years before.
+            earlier = [
+                reach(state, risk, controls(risk.id, y), lambda rid, y=y: controls(rid, y), y)
+                for y in range(1, year)
+            ]
+            if any(earlier):
+                later.append(earlier)
             key = hashlib.sha256(f"{key}:{year}:{json.dumps(later)}".encode()).hexdigest()
         trials = cache.get_trials(key) if cache else None
         if trials is None:
@@ -659,7 +856,7 @@ def scope_horizon(
         return trials
 
     for year in range(1, max(years) + 1):
-        world = World(state, year, world)
+        world = World(state, year, world, lambda rid, year=year: controls(rid, year))
         world.settle(needed)
         present, bands = world.drivers, world.bands
         outside = np.zeros(settings.trials)

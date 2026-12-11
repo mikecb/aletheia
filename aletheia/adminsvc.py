@@ -399,6 +399,12 @@ class AdminMixin:
                 if current not in seen:
                     seen.add(current)
                     frontier.extend(x.driver_id for x in state.drivers[current].influenced_by)
+        if d.influenced_by:
+            # Nor through the controls that move drivers and the conditions
+            # that weaken them.
+            found = exp.circle(state.model_copy(update={"drivers": state.drivers | {d.id: d}}))
+            if found:
+                raise AletheiaError("invalid_input", found)
         existing = state.drivers.get(d.id)
         restated = existing is None or existing.range != d.range
         new = d.model_copy(

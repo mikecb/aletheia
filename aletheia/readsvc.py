@@ -747,6 +747,38 @@ class ReadMixin:
             ],
         }
 
+    @staticmethod
+    def _movers_view(state: RegisterState, risk: Risk | None = None, driver=None) -> list[dict]:
+        """The controls that move a driver: one driver's, or those of every
+        driver a risk depends on."""
+        out = []
+        for c in sorted(state.controls.values(), key=lambda c: c.id):
+            on = state.risks.get(c.risk_id)
+            if c.status != "active" or on is None or on.status != "active":
+                continue
+            for e in c.moves_drivers:
+                if e.driver_id not in state.drivers:
+                    continue
+                if driver is not None and e.driver_id != driver.id:
+                    continue
+                if risk is not None and all(
+                    r.id != risk.id for r in exp.reached_by_driver(state, e.driver_id)
+                ):
+                    continue
+                out.append(
+                    {
+                        "control": c.name,
+                        "control_id": c.id,
+                        "on_risk": on.spec.title,
+                        "owner": state.scopes[on.scope_id].owner,
+                        "driver_id": e.driver_id,
+                        "driver": state.drivers[e.driver_id].name,
+                        "odds_multiplier": e.odds_multiplier,
+                        "planned_for": c.planned_for.date().isoformat() if c.planned_for else None,
+                    }
+                )
+        return out
+
     def _risk_summary(self, risk: Risk) -> dict:
         return {
             "risk_id": risk.id,
@@ -1049,6 +1081,8 @@ class ReadMixin:
             # calibration scores the estimate against.
             "loss_events_on_file": self._risk_losses(state, risk),
             "loss_to_others": self._risk_others(state, risk, own.events),
+            # Controls, on any risk, that move a driver this one depends on.
+            "drivers_moved_by_controls": self._movers_view(state, risk=risk),
             # Controls on other risks that change how often this one happens.
             "affected_by_controls": [
                 {
@@ -1624,6 +1658,23 @@ class ReadMixin:
                 if link.driver_id == d.id and self._can_see(state, principal, r.scope_id)
             ],
         }
+        moved_by = self._movers_view(state, driver=d)
+        if moved_by:
+            # Controls that act on the driver itself in the years they work.
+            out["moved_by_controls"] = moved_by
+            without = state.model_copy(
+                update={
+                    "controls": {
+                        cid: c.model_copy(
+                            update={
+                                "moves_drivers": [e for e in c.moves_drivers if e.driver_id != d.id]
+                            }
+                        )
+                        for cid, c in state.controls.items()
+                    }
+                }
+            )
+            out["probability_in_a_year_without_them"] = _p(exp.World(without).driver(d.id).mean())
         followed_by = [
             {"condition_id": c.id, "name": c.name, "odds_multiplier": f.odds_multiplier}
             for c in sorted(state.conditions.values(), key=lambda c: c.name)

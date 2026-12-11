@@ -290,7 +290,7 @@ What each does here:
 
 Still missing, and shown by the posts:
 
-- **A control cannot move a driver.** Pacing works by slowing arrival and costs
+- **A control cannot move a driver** (it now can; see below). Pacing works by slowing arrival and costs
   by letting an autocracy catch up. Both are changes to drivers. The register
   can only enter it as a cut in two risks and a rise in a third.
 - **Risks still cannot cause risks** (gap 4). Backlash and lock-in follow labour
@@ -324,7 +324,11 @@ In rough order of value for the effort:
    document has not been re-entered with a class for loss of freedom, so its
    figures still put those risks under integrity.
 7. **Controls that change a driver.** Pacing and export controls act on when
-   powerful AI arrives and who has it first, not on any one risk.
+   powerful AI arrives and who has it first, not on any one risk. Done: a
+   control names the drivers it moves (`moves_drivers`), with an odds
+   multiplier applied in the years it works, and one that raises a driver
+   waits for the owners of the risks behind it. The example still enters
+   pacing as cuts to two risks and a rise in a third.
 
 The first two are also what the longer-horizon company risks would need:
 regulatory change, a technology shift, a slow loss of licence to operate.

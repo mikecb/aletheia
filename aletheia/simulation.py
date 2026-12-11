@@ -46,6 +46,7 @@ def simulate_driver(
     settings: Settings,
     year: int = 1,
     was_present: np.ndarray | None = None,
+    moved: np.ndarray | None = None,
 ) -> np.ndarray:
     """Whether the driver is present in each trial. A driver held as a belief
     has its probability drawn from that belief in every trial, so uncertainty
@@ -55,7 +56,8 @@ def simulate_driver(
 
     Over a horizon, the belief drawn for a trial holds for all its years and
     only the yearly outcome is drawn afresh. A persistent driver that was
-    present the year before (`was_present`) stays present."""
+    present the year before (`was_present`) stays present. `moved` is what
+    the controls that move it multiply its odds by in each trial."""
     belief = inference.driver_belief(driver)
     if belief is None:
         p: np.ndarray | float = driver.probability
@@ -72,6 +74,10 @@ def simulate_driver(
             * np.where(influences_on[influence.driver_id], influence.odds_multiplier, 1.0)
         )
         p = odds / (1 + odds)
+    if moved is not None:
+        p = np.clip(p, 1e-12, 1 - 1e-12)
+        shifted = p / (1 - p) * moved
+        p = shifted / (1 + shifted)
     present = _uniform(settings, "driver", driver.id, *_year(year)) < p
     if driver.persistent and was_present is not None:
         present = present | was_present
@@ -332,6 +338,33 @@ def weakened(reliability, odds):
     return reliability * odds / (1 - reliability + reliability * odds)
 
 
+def control_works(
+    control: Control, settings: Settings, year: int = 1, odds: np.ndarray | None = None
+) -> np.ndarray:
+    """Whether a control works in each trial, in one simulated year. Its
+    reliability is drawn from its belief once per trial; `odds`, where given,
+    is what the conditions it is linked to multiply the odds it works by.
+    The draw is the control's own, so everything it does in a trial (to its
+    risk, and to any driver it moves) happens or fails together."""
+    w = inference.control_reliability(control)
+    reliability = stats.beta.ppf(_uniform(settings, "control", control.id, "reliability"), w.a, w.b)
+    if odds is not None:
+        reliability = weakened(reliability, odds)
+    return _uniform(settings, "control", control.id, "works", *_year(year)) < reliability
+
+
+def driver_odds(control: Control, multiplier: float, works: np.ndarray) -> np.ndarray:
+    """What a control multiplies a driver's odds by in each trial, given the
+    trials it works in. A control already in place when the driver was
+    estimated is measured against how reliably it worked then, so recording
+    it changes nothing until its reliability moves; a new one counts in the
+    years it works, as far as it covers."""
+    if control.included_in_estimate:
+        then = control.reliability.a / (control.reliability.a + control.reliability.b)
+        return np.power(multiplier, works - then)
+    return np.where(works, 1 + (multiplier - 1) * control.covers, 1.0)
+
+
 def _control_multiplier(
     control: Control, settings: Settings, year: int = 1, odds: np.ndarray | None = None
 ) -> np.ndarray:
@@ -339,12 +372,9 @@ def _control_multiplier(
     and its reliability are drawn from their beliefs, and in each simulated
     year it either works or does not. `odds`, where given, is what the
     conditions it is linked to multiply the odds it works by in each trial."""
-    r, w = control.reduction, inference.control_reliability(control)
+    r = control.reduction
     reduction = stats.beta.ppf(_uniform(settings, "control", control.id, "reduction"), r.a, r.b)
-    reliability = stats.beta.ppf(_uniform(settings, "control", control.id, "reliability"), w.a, w.b)
-    if odds is not None:
-        reliability = weakened(reliability, odds)
-    works = _uniform(settings, "control", control.id, "works", *_year(year)) < reliability
+    works = control_works(control, settings, year, odds)
     multiplier = 1 - reduction * works * control.covers
     if control.included_in_estimate:
         # Already in the risk's estimate: only departures from its baseline count.

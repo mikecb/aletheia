@@ -667,6 +667,11 @@ def build_server(
         nothing at first and more as older exposure ages out), also_affects?
         ([{risk_id, frequency_multiplier}]: other risks it makes more or less
         frequent while in place, for a defence that worsens something else),
+        moves_drivers? ([{driver_id, odds_multiplier}]: shared drivers it acts
+        on; in a year it works the driver's odds are multiplied, below 1 to
+        hold it back, above 1 where it brings it on, and every risk that
+        depends on the driver moves with it; raising a driver needs the
+        agreement of the owners of those risks too),
         conditions? ([{condition_id, odds?}]: conditions inside the company
         that make it work less reliably; in each band after the first the
         odds it works in a year are multiplied by the condition's shared

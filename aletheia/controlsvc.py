@@ -15,6 +15,7 @@ from .model import (
     AletheiaError,
     Control,
     ControlCondition,
+    DriverEffect,
     Evidence,
     Milestone,
     Principal,
@@ -30,6 +31,7 @@ from .svcbase import (
     _not_found,
     _parse,
     _parse_date,
+    _ReadThrough,
 )
 
 
@@ -95,6 +97,7 @@ class ControlMixin:
             "progress",
             "milestones",
             "also_affects",
+            "moves_drivers",
             "conditions",
             "outside_ref",
             "systems",
@@ -117,6 +120,7 @@ class ControlMixin:
                 "progress": existing.progress,
                 "milestones": [{"on": m.on, "share": m.share} for m in existing.milestones],
                 "also_affects": [x.model_dump() for x in existing.also_affects],
+                "moves_drivers": [x.model_dump() for x in existing.moves_drivers],
                 "conditions": [x.model_dump() for x in existing.conditions],
                 "outside_ref": existing.outside_ref,
                 "systems": list(existing.systems),
@@ -206,6 +210,22 @@ class ControlMixin:
             also.append(effect)
         if len({e.risk_id for e in also}) != len(also):
             raise AletheiaError("invalid_input", f"{what}: also_affects names a risk twice")
+        moved = raw.get("moves_drivers") or []
+        if not isinstance(moved, list):
+            raise AletheiaError(
+                "invalid_input",
+                f"{what}: moves_drivers is a list of {{driver_id, odds_multiplier}}",
+            )
+        moves = []
+        for item in moved:
+            effect = _parse(DriverEffect, item, f"{what}: moves_drivers")
+            if effect.driver_id not in state.drivers:
+                raise AletheiaError(
+                    "invalid_input", f"{what}: moves_drivers: unknown driver {effect.driver_id!r}"
+                )
+            moves.append(effect)
+        if len({e.driver_id for e in moves}) != len(moves):
+            raise AletheiaError("invalid_input", f"{what}: moves_drivers names a driver twice")
         linked = self._control_conditions(state, raw.get("conditions"), what)
         progress = raw.get("progress") or 0.0
         if isinstance(progress, bool) or not isinstance(progress, (int, float)):
@@ -247,6 +267,7 @@ class ControlMixin:
             risk_id=risk.id,
             planned_for=planned_for,
             also_affects=also,
+            moves_drivers=moves,
             conditions=linked,
             outside_ref=outside_ref,
             progress=progress,
@@ -269,7 +290,14 @@ class ControlMixin:
         # What it is expected to remove as recorded, before any tests: the
         # reference point for a control already in the risk's estimate.
         untested = control.model_copy(update={"evidence": []})
-        return control.model_copy(update={"baseline": inference.control_effect(untested)})
+        control = control.model_copy(update={"baseline": inference.control_effect(untested)})
+        if control.moves_drivers:
+            found = exp.circle(
+                state.model_copy(update={"controls": state.controls | {control.id: control}})
+            )
+            if found:
+                raise AletheiaError("invalid_input", f"{what}: {found}")
+        return control
 
     @staticmethod
     def _control_conditions(state: RegisterState, raw, what: str) -> list[ControlCondition]:
@@ -435,6 +463,17 @@ class ControlMixin:
             **(self._plan_view(c, now) if c.planned_for else {}),
             # Other risks it makes more (or less) frequent while it is in place.
             "also_affects": [x.model_dump() for x in c.also_affects],
+            # Shared drivers it moves in the years it works, and so every
+            # risk that depends on one.
+            "moves_drivers": [
+                x.model_dump()
+                | (
+                    {"name": state.drivers[x.driver_id].name}
+                    if state is not None and x.driver_id in state.drivers
+                    else {}
+                )
+                for x in c.moves_drivers
+            ],
             # How an outside system that checks it names it; its results there
             # are recorded as tests, read from its control-results feed. When
             # that feed has not been read for long, the test count is stale.
@@ -559,11 +598,20 @@ class ControlMixin:
                 control=proposed.model_dump(mode="json"),
                 # Raising someone else's risk needs their agreement as well.
                 also_needs=sorted(
-                    {
-                        state.risks[e.risk_id].scope_id
-                        for e in proposed.also_affects
-                        if e.frequency_multiplier > 1 and not remove
-                    }
+                    (
+                        {
+                            state.risks[e.risk_id].scope_id
+                            for e in proposed.also_affects
+                            if e.frequency_multiplier > 1 and not remove
+                        }
+                        # Raising a driver raises what others' risks depend on.
+                        | {
+                            r.scope_id
+                            for e in proposed.moves_drivers
+                            if e.odds_multiplier > 1 and not remove
+                            for r in exp.reached_by_driver(state, e.driver_id)
+                        }
+                    )
                     - {risk.scope_id}
                 ),
                 reason=rationale,
@@ -599,10 +647,66 @@ class ControlMixin:
                     for e in proposed.also_affects
                 ],
             }
+            if proposed.moves_drivers or (existing and existing.moves_drivers):
+                # What it would do to each driver it moves, and so to every
+                # risk that depends on one, whoever owns it.
+                result["effect_on_drivers"] = self._moved_view(
+                    state, after, principal, [] if remove else proposed.moves_drivers, existing
+                )
             record("risk_proposed", {"proposal": proposal.model_dump(mode="json")}, result)
             return result
 
         return self._write(principal, idempotency_key, rationale, run, "record_control")
+
+    def _moved_view(self, state, after, principal, effects, existing) -> list[dict]:
+        """For each driver a control moves, or moved: how likely it is in a
+        year before and after, and the risks that depend on it, with what
+        the change does to each one's scope where the caller may see it."""
+        ids = sorted(
+            {e.driver_id for e in effects}
+            | {e.driver_id for e in (existing.moves_drivers if existing else [])}
+        )
+        was, now = exp.Trials(state, self.store), exp.Trials(after, _ReadThrough(self.store))
+        by_driver = {e.driver_id: e.odds_multiplier for e in effects}
+        out = []
+        for driver_id in ids:
+            if driver_id not in state.drivers:
+                continue
+            reached = exp.reached_by_driver(state, driver_id)
+            scopes = sorted({r.scope_id for r in reached})
+            out.append(
+                {
+                    "driver_id": driver_id,
+                    "name": state.drivers[driver_id].name,
+                    "odds_multiplier": by_driver.get(driver_id),
+                    "probability_in_a_year": {
+                        "before": round(float(was.driver(driver_id).mean()), 4),
+                        "after": round(float(now.driver(driver_id).mean()), 4),
+                    },
+                    "risks": [
+                        {
+                            "risk_id": r.id,
+                            "owner": state.scopes[r.scope_id].owner,
+                        }
+                        | (
+                            {"title": r.spec.title}
+                            if self._can_see(state, principal, r.scope_id)
+                            else {}
+                        )
+                        for r in reached
+                    ],
+                    "scopes": [
+                        self._effect_on(state, after, scope_id)
+                        if self._can_see(state, principal, scope_id)
+                        else {
+                            "scope_id": scope_id,
+                            "note": "a scope you cannot see; its owner sees the effect",
+                        }
+                        for scope_id in scopes
+                    ],
+                }
+            )
+        return out
 
     _RISK_FIELDS = (
         "title",
@@ -741,6 +845,11 @@ class ControlMixin:
             if held is not None:
                 control = control.model_copy(update={"evidence": held.evidence})
             after.controls[control.id] = control
+            found = exp.circle(after) if control.moves_drivers else None
+            if found:
+                raise AletheiaError(
+                    "conflict", f"the register has changed since this was proposed: {found}"
+                )
             payload["control"] = control.model_dump(mode="json")
         elif proposal.change.get("retire"):
             kept = proposal.change.get("duplicate_of")
