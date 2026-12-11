@@ -15,8 +15,12 @@ from .model import (
     Control,
     Evidence,
     Job,
+    Obligation,
     Principal,
     Signal,
+    System,
+    ThirdParty,
+    Tier,
     obligation_key,
 )
 from .store import Transaction
@@ -264,43 +268,56 @@ class SignalMixin:
         self._mark_read(_cursor_key(source, feed))
         return out
 
+    def _changed_records(
+        self, known: dict, rows: list[dict], model, fields: tuple[str, ...], key, what: str
+    ) -> dict[str, dict]:
+        """The rows read from a publisher that are new or differ from what is
+        held, by key, each checked against the model it is kept as. A row
+        read again unchanged is dropped, so a snapshot read again records
+        nothing."""
+        if not isinstance(rows, list):
+            raise AletheiaError("invalid_input", f"{what}s is a list")
+        now = self.store.clock()
+        changed: dict[str, dict] = {}
+        for n, raw in enumerate(rows, 1):
+            if not isinstance(raw, dict) or set(raw) != set(fields):
+                raise AletheiaError("invalid_input", f"{what} {n}: give {', '.join(fields)}")
+            k = key(raw)
+            fresh = _parse(model, raw | {"known_from": now, "updated_at": now}, what)
+            had = known.get(k)
+            if had is not None and had.model_dump(include=set(fields)) == fresh.model_dump(
+                include=set(fields)
+            ):
+                changed.pop(k, None)
+                continue
+            changed[k] = {f: raw[f] for f in fields}
+        return changed
+
+    def _record_read(
+        self, tx, who: str, event: str, name: str, source: str, feed: str, changed: dict
+    ) -> None:
+        if changed:
+            self._system(
+                tx, who, event, {"source": source, "feed": feed, name: list(changed.values())}
+            )
+
     def record_systems(
         self, source: str, feed: str, systems: list[dict], cursor: str | None = None
     ) -> dict:
         """Record Nomos's systems as its catalog feed gives them
         (connectors.nomos_catalog), so that risks and controls can name them
         (DESIGN 10.8). Only a system that is new or has changed is written to
-        the ledger, so a snapshot read again records nothing. A system is
-        never removed: one the catalog retires is kept and marked retired,
-        and the risks and controls that name it show it so."""
-        who = f"{CONNECTOR}:{source}"
-        if not isinstance(systems, list):
-            raise AletheiaError("invalid_input", "systems is a list")
+        the ledger. A system is never removed: one the catalog retires is
+        kept and marked retired, and the risks and controls that name it
+        show it so."""
         fields = ("id", "name", "owner", "tier", "status", "retired_at")
         with self.store.transaction() as tx:
-            known = tx.state.systems
-            changed: dict[str, dict] = {}
-            for n, raw in enumerate(systems, 1):
-                if not isinstance(raw, dict) or set(raw) != set(fields):
-                    raise AletheiaError("invalid_input", f"system {n}: give {', '.join(fields)}")
-                had = known.get(raw["id"])
-                now = {k: raw[k] for k in fields}
-                if had is not None:
-                    was = had.model_dump(include=set(fields))
-                    at = raw["retired_at"]
-                    if (was | {"retired_at": None}) == (now | {"retired_at": None}) and (
-                        was["retired_at"] == (_parse_date(at) if at else None)
-                    ):
-                        changed.pop(raw["id"], None)
-                        continue
-                changed[raw["id"]] = now
-            if changed:
-                self._system(
-                    tx,
-                    who,
-                    "systems_read",
-                    {"source": source, "feed": feed, "systems": list(changed.values())},
-                )
+            changed = self._changed_records(
+                tx.state.systems, systems, System, fields, lambda r: r["id"], "system"
+            )
+            self._record_read(
+                tx, f"{CONNECTOR}:{source}", "systems_read", "systems", source, feed, changed
+            )
             self._feed_read(tx, source, feed, cursor)
         self._mark_read(_cursor_key(source, feed))
         return {
@@ -308,6 +325,51 @@ class SignalMixin:
             "received": len(systems),
             "changed": sorted(changed),
             "retired": sorted(k for k, v in changed.items() if v["status"] == "retired"),
+            "cursor": cursor,
+        }
+
+    def record_tiers(
+        self, source: str, feed: str, tiers: list[dict], cursor: str | None = None
+    ) -> dict:
+        """Record what each criticality tier means, from Pallas
+        (connectors.pallas_tiers; DESIGN 10.8), shown beside a system's tier."""
+        fields = ("tier", "rank", "definition", "rules", "version", "effective_from")
+        with self.store.transaction() as tx:
+            changed = self._changed_records(
+                tx.state.tiers, tiers, Tier, fields, lambda r: r["tier"], "tier"
+            )
+            self._record_read(
+                tx, f"{CONNECTOR}:{source}", "tiers_read", "tiers", source, feed, changed
+            )
+            self._feed_read(tx, source, feed, cursor)
+        self._mark_read(_cursor_key(source, feed))
+        return {"source": source, "received": len(tiers), "changed": sorted(changed),
+                "cursor": cursor}  # fmt: skip
+
+    def record_third_parties(
+        self, source: str, feed: str, parties: list[dict], cursor: str | None = None
+    ) -> dict:
+        """Record Pallas's third parties (connectors.pallas_third_parties;
+        DESIGN 10.8): what sanctions screening screens, and the systems each
+        serves. An ended one is kept, marked ended."""
+        fields = ("id", "name", "parent", "jurisdictions", "data_kinds", "services",
+                  "contract", "systems", "ended")  # fmt: skip
+        with self.store.transaction() as tx:
+            changed = self._changed_records(
+                tx.state.third_parties, parties, ThirdParty, fields, lambda r: r["id"],
+                "third_party",
+            )  # fmt: skip
+            self._record_read(
+                tx, f"{CONNECTOR}:{source}", "third_parties_read", "third_parties", source, feed,
+                changed,
+            )  # fmt: skip
+            self._feed_read(tx, source, feed, cursor)
+        self._mark_read(_cursor_key(source, feed))
+        return {
+            "source": source,
+            "received": len(parties),
+            "changed": sorted(changed),
+            "ended": sorted(k for k, v in changed.items() if v["ended"]),
             "cursor": cursor,
         }
 
@@ -321,39 +383,20 @@ class SignalMixin:
         missing, is raised as a signal of kind `obligation`, once for each
         time it reaches that state. Nothing else is created."""
         who = f"{CONNECTOR}:{source}"
-        if not isinstance(obligations, list):
-            raise AletheiaError("invalid_input", "obligations is a list")
         fields = (
             "system", "sub_control", "statement", "type", "owner", "common_control", "basis",
             "effective_from", "provisional", "exception", "frameworks", "status", "retired_at",
         )  # fmt: skip
         with self.store.transaction() as tx:
-            known = tx.state.obligations
-            changed: dict[str, dict] = {}
-            for n, raw in enumerate(obligations, 1):
-                if not isinstance(raw, dict) or set(raw) != set(fields):
-                    raise AletheiaError(
-                        "invalid_input", f"obligation {n}: give {', '.join(fields)}"
-                    )
-                k = obligation_key(raw["system"], raw["sub_control"])
-                now = {f: raw[f] for f in fields}
-                had = known.get(k)
-                if had is not None:
-                    was = had.model_dump(include=set(fields))
-                    at = raw["retired_at"]
-                    if (was | {"retired_at": None}) == (now | {"retired_at": None}) and (
-                        was["retired_at"] == (_parse_date(at) if at else None)
-                    ):
-                        changed.pop(k, None)
-                        continue
-                changed[k] = now
-            if changed:
-                self._system(
-                    tx,
-                    who,
-                    "obligations_read",
-                    {"source": source, "feed": feed, "obligations": list(changed.values())},
-                )
+            changed = self._changed_records(
+                tx.state.obligations,
+                obligations,
+                Obligation,
+                fields,
+                lambda r: obligation_key(r["system"], r["sub_control"]),
+                "obligation",
+            )
+            self._record_read(tx, who, "obligations_read", "obligations", source, feed, changed)
             self._feed_read(tx, source, feed, cursor)
             raised = self._obligation_signals(tx, who)
         self._mark_read(_cursor_key(source, feed))

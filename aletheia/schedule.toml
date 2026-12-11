@@ -36,6 +36,22 @@ run = ["ingest", "feed", "--url", "${ALETHEIA_PALLAS_URL}", "--source", "pallas"
        "--feed", "expected-controls", "--kind", "expected-controls",
        "--client-env", "ALETHEIA_PALLAS"]
 
+# Pallas's criticality tiers (what each means) and third-party register
+# (what sanctions screening screens, and the systems each serves).
+[[task]]
+name = "pallas-criticality-tiers"
+every = "1d"
+run = ["ingest", "feed", "--url", "${ALETHEIA_PALLAS_URL}", "--source", "pallas",
+       "--feed", "criticality-tiers", "--kind", "criticality-tiers",
+       "--client-env", "ALETHEIA_PALLAS"]
+
+[[task]]
+name = "pallas-third-parties"
+every = "15m"
+run = ["ingest", "feed", "--url", "${ALETHEIA_PALLAS_URL}", "--source", "pallas",
+       "--feed", "third-parties", "--kind", "third-parties",
+       "--client-env", "ALETHEIA_PALLAS"]
+
 # Nomos's inventory changes, as signals the discovery and update agents weigh:
 # by default the systems' own events (confirmed, retired, owner, attributes,
 # composition). ALETHEIA_NOMOS_CHANGE_TYPES widens or narrows that with
@@ -80,7 +96,15 @@ name = "kev"
 every = "1d"
 run = ["ingest", "kev", "--match", "${ALETHEIA_KEV_MATCH}"]
 
-# The supplier register screened against OFAC's list: a CSV the worker can read.
+# Pallas's third-party register screened against OFAC's list (DESIGN 10.8):
+# runs once Pallas is read.
+[[task]]
+name = "sanctions-register"
+every = "1d"
+needs = ["ALETHEIA_PALLAS_URL"]
+run = ["ingest", "sanctions"]
+
+# Without Pallas: a supplier register as CSV the worker can read.
 [[task]]
 name = "sanctions"
 every = "1d"

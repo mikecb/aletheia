@@ -133,8 +133,11 @@ control results and inventory changes every 15 minutes once `ALETHEIA_NOMOS_URL`
 the service client in [Reading Nomos](#reading-nomos)), Horae's readings
 every 15 minutes once `ALETHEIA_HORAE_URL` is set ([Reading
 Horae](#reading-horae)), CISA's known exploited
-vulnerabilities daily for the products in `ALETHEIA_KEV_MATCH`, the supplier
-register in `ALETHEIA_SUPPLIERS` against OFAC's list daily, and calibrates
+vulnerabilities daily for the products in `ALETHEIA_KEV_MATCH`, Pallas's
+expected controls, tiers and third parties once `ALETHEIA_PALLAS_URL` is set
+([Reading Pallas](#reading-pallas)), Pallas's third parties (or, without
+Pallas, the supplier register in `ALETHEIA_SUPPLIERS`) against OFAC's list
+daily, and calibrates
 every 30 days. A task whose settings are not there is skipped, and nothing
 runs until the company is bootstrapped. `worker --schedule PATH` (or
 `ALETHEIA_SCHEDULE`) uses your own file instead, and `none` turns it off. A
@@ -252,8 +255,8 @@ interface over HTTP is opt-in: set `ALETHEIA_MCP_URL` and run
 builds the image from this checkout instead.
 
 The worker's schedule (above) is set with `ALETHEIA_NOMOS_URL`,
-`ALETHEIA_HORAE_URL`, `ALETHEIA_KEV_MATCH` and `ALETHEIA_SUPPLIERS` (a path inside the container:
-mount the register).
+`ALETHEIA_HORAE_URL`, `ALETHEIA_PALLAS_URL`, `ALETHEIA_KEV_MATCH` and, only without Pallas,
+`ALETHEIA_SUPPLIERS` (a path inside the container: mount the register).
 
 The `agents` service runs the platform agents: every
 `ALETHEIA_AGENT_INTERVAL` seconds (900) it runs `plan-jobs`, then
@@ -295,7 +298,8 @@ allows.
 # what the outside world or your own systems saw
 uv run aletheia ingest kev --match "vendor-a,product-b"      # CISA known exploited vulnerabilities
 uv run aletheia ingest suppliers suppliers.csv               # the supplier register, as CSV
-uv run aletheia ingest sanctions --suppliers suppliers.csv  # suppliers screened against OFAC's list
+uv run aletheia ingest sanctions                            # Pallas's third parties against OFAC's list
+uv run aletheia ingest sanctions --suppliers suppliers.csv  # or a CSV register, without Pallas
 uv run aletheia ingest losses losses.csv                     # the internal loss-event log
 uv run aletheia ingest kris kris.csv                         # key risk indicators at amber or red
 uv run aletheia ingest findings findings.csv                 # audit and control-test findings
@@ -401,6 +405,17 @@ function where none does. One that Pallas says is excepted, or that Nomos
 shows deviating (`deviates`) or missing (`unbound`), becomes a signal of
 kind `obligation`, once for each time it reaches that state. Nothing creates
 a risk or a control by itself.
+
+The same client reads Pallas's `criticality-tiers` (what each tier means,
+daily) and `third-parties` (the register, every 15 minutes); grant it
+`reader:criticality-tiers` and `reader:third-parties`. `list_systems` shows
+each system's tier with its meaning and the third parties it depends on; a
+system with none recorded shows `null`, which is unknown, not "no
+suppliers". `ingest sanctions` without `--suppliers` screens the register's
+legal names against OFAC's list (the worker's `sanctions-register` task,
+daily), and a match names the systems that depend on the party. The CSV
+register (`--suppliers`, `ALETHEIA_SUPPLIERS`) is for a deployment with no
+Pallas.
 
 ### Reading Horae
 

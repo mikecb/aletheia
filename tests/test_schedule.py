@@ -56,10 +56,13 @@ def test_the_shipped_schedule_parses_and_runs_nothing_until_configured():
         "nomos-inventory-changes",
         "nomos-catalog",
         "pallas-expected-controls",
+        "pallas-criticality-tiers",
+        "pallas-third-parties",
         "horae-readings",
         "horae-anomalies",
         "kev",
         "sanctions",
+        "sanctions-register",
         "calibrate",
     }
     every = {t.name: t.every for t in shipped}
@@ -72,6 +75,12 @@ def test_the_shipped_schedule_parses_and_runs_nothing_until_configured():
     argv = nomos.argv({"ALETHEIA_NOMOS_URL": "https://nomos.internal"})
     assert argv[argv.index("--url") + 1] == "https://nomos.internal"
     assert "--client-env" in argv
+    register = next(t for t in shipped if t.name == "sanctions-register")
+    assert register.argv({"ALETHEIA_SUPPLIERS": "x.csv"}) is None
+    assert register.argv({"ALETHEIA_PALLAS_URL": "https://pallas.internal"}) == [
+        "ingest",
+        "sanctions",
+    ]
     horae = next(t for t in shipped if t.name == "horae-readings")
     argv = horae.argv({"ALETHEIA_HORAE_URL": "https://horae.internal"})
     assert argv[argv.index("--source") + 1] == "horae"

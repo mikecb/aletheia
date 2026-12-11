@@ -41,6 +41,8 @@ from .model import (
     Settings,
     Signal,
     System,
+    ThirdParty,
+    Tier,
 )
 
 
@@ -80,6 +82,9 @@ class RegisterState(Model):
     # Pallas's expected controls, by "<system>/<sub-control>", as its
     # expected-controls feed last said (DESIGN 10.8).
     obligations: dict[str, Obligation] = {}
+    # Pallas's criticality tiers, by tier, and its third parties, by id.
+    tiers: dict[str, Tier] = {}
+    third_parties: dict[str, ThirdParty] = {}
     scopes: dict[str, Scope] = {}
     drivers: dict[str, Driver] = {}
     conditions: dict[str, Condition] = {}
@@ -286,6 +291,22 @@ def apply(state: RegisterState, entry: Entry) -> None:
                 k = f"{raw['system']}/{raw['sub_control']}"
                 known = state.obligations.get(k)
                 state.obligations[k] = Obligation(
+                    **raw,
+                    known_from=known.known_from if known else entry.recorded_at,
+                    updated_at=entry.recorded_at,
+                )
+        case "tiers_read":
+            for raw in p["tiers"]:
+                known = state.tiers.get(raw["tier"])
+                state.tiers[raw["tier"]] = Tier(
+                    **raw,
+                    known_from=known.known_from if known else entry.recorded_at,
+                    updated_at=entry.recorded_at,
+                )
+        case "third_parties_read":
+            for raw in p["third_parties"]:
+                known = state.third_parties.get(raw["id"])
+                state.third_parties[raw["id"]] = ThirdParty(
                     **raw,
                     known_from=known.known_from if known else entry.recorded_at,
                     updated_at=entry.recorded_at,

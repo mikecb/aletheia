@@ -1228,7 +1228,13 @@ an obligation count as tests of the controls meeting it, beside
 `outside_ref`), `list_obligations`, the `meet_obligations` action (one per
 system, naming up to 20), and `obligation` signals (excepted from Pallas;
 deviating for `deviates`, missing for `unbound`, from Nomos's results).
-Steps 3 and 4 not built. Mike chose the
+Step 3 built: the `criticality-tiers` and `third-parties` readers
+(`tiers_read`, `third_parties_read`; schedule tasks
+`pallas-criticality-tiers`, `pallas-third-parties`), the tier's meaning and
+third parties on `list_systems`, and `ingest sanctions` screening the
+register when `--suppliers` is not given (task `sanctions-register`, run
+once `ALETHEIA_PALLAS_URL` is set: a schedule task may now list `needs`).
+Step 4 not built. Mike chose the
 four calls below by the platform's goal: one view of policy (Pallas),
 current state (Nomos), risk (here) and anomalies (Horae), joined by Nomos's
 system id.

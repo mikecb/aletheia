@@ -689,7 +689,9 @@ its evidence.
   names an unset or empty variable is not configured and is skipped, so one
   file serves every deployment; `${NAME:-default}` is an optional setting
   instead, which never skips the task (Horae's `ALETHEIA_HORAE_MIN_SCORE`
-  and `ALETHEIA_HORAE_IGNORE`). Only `ingest`, `calibrate` and `plan-jobs`
+  and `ALETHEIA_HORAE_IGNORE`). A task may also list `needs`, variables
+  that must be set although its command does not name them (2026-12-11:
+  `sanctions-register` needs `ALETHEIA_PALLAS_URL`). Only `ingest`, `calibrate` and `plan-jobs`
   may be scheduled and `--as` is refused: the worker is no one, so nothing
   that needs a person can be put on a timer. Every command is parsed when
   the worker starts, so a bad schedule stops it then rather than at 3 a.m.
