@@ -333,6 +333,12 @@ would fail on an empty snapshot. Findings and control results are Nomos's
 record shapes (Nomos FEEDS 4 and 5); another publisher of the same kinds
 would get its own parser.
 
+- **Pages** (2026-12-11, issue #75). Changes come a page at a time
+  (FEED-CONVENTION v0.3): the reader records each page with the cursor
+  its trailer names and asks again while `more` is true, all in one run.
+  A changes response with no trailer, from a publisher older than v0.3,
+  is read as the whole of it. `tests/feedcheck.py` is a copy of the
+  family's conformance kit, run against the reader.
 - **Cursors.** A feed of readings keeps its cursor by `--source`, as it
   always has. The other kinds keep theirs by source and feed, since one
   publisher serves several feeds and Nomos's cursors run through all of

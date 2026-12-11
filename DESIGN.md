@@ -1159,7 +1159,11 @@ The rest of phase 6:
   in the family's shape: the snapshot first, then the changes after the
   trailer's cursor, and after that each time from the last cursor read. The
   cursor is recorded in the ledger with the readings it covers, so a failed
-  run reads them again and a finished one never does. Lines may be the
+  run reads them again and a finished one never does. Changes are read a
+  page at a time while the publisher's trailer says `more`
+  (FEED-CONVENTION v0.3), each page recorded with its cursor, so a long
+  absence is caught up in bounded pieces rather than one download that
+  can pass the 64 MiB cap and fail for good. Lines may be the
   convention's envelope or the flat reading line a file uses.
 - **Nomos's feeds.** The same reader follows Nomos's `findings` and
   `control-results` (`--kind`). A finding becomes the signal a findings

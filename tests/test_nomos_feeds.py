@@ -30,6 +30,7 @@ class Publisher:
         self.snapshots: dict[str, list[dict]] = {}
         self.changes: dict[str, list[dict]] = {}
         self.seen: list[tuple[str, dict, str | None]] = []
+        self.page: int | None = None
         self.minted = 0
         self.forms: list[dict] = []
         publisher = self
@@ -61,6 +62,11 @@ class Publisher:
                 else:
                     after = int(query["after"][0])
                     rows = [x for x in publisher.changes.get(feed, []) if int(x["cursor"]) > after]
+                    if publisher.page:  # FEED-CONVENTION v0.3: a page, then a trailer
+                        rest, rows = rows, rows[: publisher.page]
+                        last = rows[-1]["cursor"] if rows else str(after)
+                        more = len(rest) > len(rows)
+                        rows = [*rows, trailer(feed, last, len(rows)) | {"more": more}]
                 self._send(200, "\n".join(json.dumps(r) for r in rows), "application/x-ndjson")
 
             def do_POST(self):
@@ -472,3 +478,45 @@ def test_inventory_changes_are_followed_from_nomos_as_signals(company, publisher
     assert sorted(signals) == ["nomos:evt_3", "nomos:evt_7"]
     assert signals["nomos:evt_7"].kind == "inventory"
     assert company.service.feed_cursor("nomos", "inventory-changes") == "7"
+
+
+def test_changes_are_read_a_page_at_a_time(company, publisher, capsys):
+    """Issue #75: the reader follows `more`, recording the cursor after each
+    page, so a long run of changes is read in bounded pieces."""
+    publisher.snapshots["findings"] = [trailer("findings", 12, 0)]
+    publisher.changes["findings"] = [finding(13 + i, f"fnd_{i}", "open") for i in range(5)]
+    publisher.page = 2
+    args = ["--url", publisher.url, "--feed", "findings", "--source", "nomos",
+            "--kind", "findings", "--scope", company.platform]  # fmt: skip
+    assert run(capsys, *args)["read"] == "snapshot"
+    second = run(capsys, *args)
+    assert second["received"] == 5 and second["new"] == 5 and second["pages"] == 3
+    assert second["cursor"] == "17"
+    afters = [q.get("after") for p, q, _ in publisher.seen if p.endswith("/changes")]
+    assert afters == [["12"], ["14"], ["16"]]
+    assert company.service.feed_cursor("nomos", "findings") == "17"
+    assert run(capsys, *args)["received"] == 0
+
+
+def test_the_reader_keeps_the_convention(company, publisher, capsys, monkeypatch):
+    """The family's conformance kit (tests/feedcheck.py, a copy of mikecb/pallas
+    conformance/): the reader takes the snapshot, follows the changes from its
+    cursor, keeps asking while there is more, and sends no other parameter."""
+    import feedcheck
+
+    fake = feedcheck.FakePublisher("readings")
+    for line in fake.change_lines:
+        line["record"] = {"indicator": line["key"]["id"], "value": line["record"]["value"],
+                          "at": line["recorded_at"]}  # fmt: skip
+
+    def fetch(base_url, feed, after=None, token=None, **_):
+        path = f"/feeds/v1/{feed}/" + ("snapshot" if after is None else "changes")
+        status, text = fake.get(path, {} if after is None else {"after": after})
+        assert status == 200
+        return text.splitlines()
+
+    monkeypatch.setattr(connectors, "fetch_feed", fetch)
+    args = ["--url", "http://x", "--feed", "readings", "--source", "fake", "--kind", "readings"]
+    run(capsys, *args)
+    run(capsys, *args)
+    assert fake.problems_with_reader() == []
