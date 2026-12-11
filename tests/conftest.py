@@ -48,10 +48,10 @@ def repeatable_ids(monkeypatch):
     number in a test the same on every run and on both stores."""
     import itertools
 
-    from aletheia import service
+    from aletheia import svcbase
 
     counter = itertools.count(1)
-    monkeypatch.setattr(service, "_new", lambda prefix: f"{prefix}_{next(counter):010d}")
+    monkeypatch.setattr(svcbase, "_new", lambda prefix: f"{prefix}_{next(counter):010d}")
 
 
 @pytest.fixture(params=["memory", "postgres"])

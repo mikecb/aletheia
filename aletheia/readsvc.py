@@ -1,0 +1,1506 @@
+"""Orientation and reading exposure. Part of Service (service.py)."""
+
+from __future__ import annotations
+
+import math
+import re
+from datetime import datetime
+from typing import Any
+
+import numpy as np
+
+from . import (
+    calibration,
+    inference,
+    pooling,
+    simulation,
+)
+from . import exposure as exp
+from .model import (
+    HARM_CLASSES,
+    AletheiaError,
+    Control,
+    Driver,
+    Evidence,
+    Limits,
+    Principal,
+    Proposal,
+    Risk,
+)
+from .state import RegisterState
+from .svcbase import (
+    DUPLICATE_LIKELY,
+    SIMILAR_ENOUGH,
+    _class_data,
+    _class_data_view,
+    _money,
+    _not_found,
+    _p,
+    _public_url,
+)
+
+
+class ReadMixin:
+    # --- orientation ---------------------------------------------------------
+
+    def whoami(self, principal: Principal) -> dict:
+        state = self.store.read()
+        owned = self._owned(state, principal)
+        root = state.root()
+        return {
+            "principal": principal.id,
+            "roles": self._roles(state, principal),
+            "owns": [{"scope_id": s.id, "name": s.name} for s in owned],
+            "sees_everything": self._sees_all(state, principal),
+            "company": state.settings.company,
+            "company_scope_id": root.id
+            if root and self._can_see(state, principal, root.id)
+            else None,
+            "currency": state.settings.currency,
+            "horizon": "rolling 12 months",
+            "tail_measure": f"expected shortfall at {state.settings.tail_level:.0%}",
+        }
+
+    @staticmethod
+    def _scope_name(state: RegisterState, scope_id: str | None) -> str | None:
+        scope = state.scopes.get(scope_id) if scope_id else None
+        return scope.name if scope else None
+
+    def _draft_scope(self, state: RegisterState, draft) -> dict:
+        """The scope a draft is about, where it is about one."""
+        p = draft.payload
+        scope_id = p.get("scope_id") or p.get("parent_id")
+        if draft.kind == "acceptance" and p.get("breach_id") in state.breaches:
+            scope_id = state.breaches[p["breach_id"]].scope_id
+        name = self._scope_name(state, scope_id)
+        return {"scope_id": scope_id, "scope": name} if name else {}
+
+    def list_my_actions(self, principal: Principal) -> dict:
+        state = self.store.read()
+        mine = {s.id for s in self._owned(state, principal)}
+        items: list[dict] = []
+        for prop in state.proposals.values():
+            if prop.kind == "driver_evidence":
+                is_mine = "risk_function" in self._roles(state, principal)
+            elif prop.also_needs:
+                # Waiting on this person for a scope of theirs, or to settle it.
+                waiting = {prop.scope_id, *prop.also_needs} - set(prop.accepted_for)
+                is_mine = bool(waiting & self._speaks_for(state, principal, prop))
+            else:
+                is_mine = prop.scope_id in mine
+            if prop.status == "pending" and is_mine:
+                item = {
+                    "type": "decide_proposal",
+                    "since": prop.created_at.isoformat(),
+                    "scope": self._scope_name(state, prop.scope_id),
+                    **self._proposal_view(state, prop),
+                }
+                if prop.kind == "new_risk":
+                    twins = self._possible_duplicates(state, principal, prop.spec, prop.id)
+                    if twins:
+                        item["possible_duplicates"] = twins
+                items.append(item)
+        for draft in state.drafts.values():
+            if draft.status == "waiting" and draft.approver == principal.id:
+                items.append(
+                    {
+                        "type": "commit_draft",
+                        "draft_id": draft.id,
+                        "kind": draft.kind,
+                        **self._draft_scope(state, draft),
+                        "drafted_by": draft.drafted_by,
+                        "how": "A person must commit this on the approval surface.",
+                        "link": f"{_public_url()}/approvals#draft-{draft.id}",
+                        "since": draft.created_at.isoformat(),
+                    }
+                )
+        for d in state.decisions.values():
+            if d.status != "proposed":
+                continue
+            base = {
+                "decision_id": d.id,
+                "scope_id": d.scope_id,
+                "scope": self._scope_name(state, d.scope_id),
+                "untrusted_title": d.title,
+                "proposed_by": d.proposed_by,
+                "since": d.created_at.isoformat(),
+            }
+            if d.scope_id in mine:
+                items.append({"type": "decide_decision", **base})
+                continue
+            # An owner above is told when a decision below would move their own
+            # scope's state against its budget.
+            moved = [
+                row["name"]
+                for row in d.evaluation_when_proposed
+                if row["scope_id"] in mine
+                and row["before"]["budget_state"] != row["after"]["budget_state"]
+            ]
+            if moved:
+                items.append({"type": "decision_to_note", "would_change": moved, **base})
+        for event in state.losses.values():
+            if event.status == "pending" and self._may_decide_loss(
+                state, principal, event.scope_id
+            ):
+                items.append(
+                    {
+                        "type": "confirm_loss_event",
+                        "how": "A person confirms or rejects it on the approval surface.",
+                        "since": event.recorded_at.isoformat(),
+                        "scope": self._scope_name(state, event.scope_id),
+                        **self._loss_view(state, event),
+                    }
+                )
+        for pair in self._duplicate_pairs(
+            state, principal, {r.scope_id for r in state.active_risks() if r.scope_id in mine}
+        ):
+            a, b = (state.risks[x] for x in pair["risk_ids"])
+            if a.scope_id not in mine and b.scope_id not in mine:
+                continue
+            items.append(
+                {
+                    "type": "check_possible_duplicate",
+                    **pair,
+                    "how": "If they are the same, retire one with propose_risk_change "
+                    "(retire, duplicate_of) and move what applies to the other; if not, "
+                    "say so with mark_risks_distinct.",
+                    "since": max(a.created_at, b.created_at).isoformat(),
+                }
+            )
+        if "risk_function" in self._roles(state, principal):
+            for c in sorted(state.conditions.values(), key=lambda c: c.id):
+                if c.learned is None:
+                    continue
+                sides = [x for x in ("risks", "controls") if getattr(c.learned, x).get("flagged")]
+                if sides:
+                    # Its links have not predicted better than no link: the
+                    # indicator may be managed rather than the condition.
+                    items.append(
+                        {
+                            "type": "review_condition_links",
+                            "condition_id": c.id,
+                            "name": c.name,
+                            "sides": sides,
+                            "counted_for": {x: getattr(c.learned, x)["counted_for"] for x in sides},
+                            "how": "Look at get_condition's learning. Revise the bands or "
+                            "the figures with set-condition, or have owners change the links.",
+                            "since": c.learned.at.isoformat(),
+                        }
+                    )
+        now = self.store.clock()
+        for risk in state.active_risks():
+            if risk.scope_id not in mine:
+                continue
+            for c in state.controls_on(risk.id, planned=True):
+                late = exp.late_step(c, now)
+                if late is None:
+                    continue
+                # A step has slipped: the horizon counts nothing from it on
+                # until progress is recorded or the plan is changed.
+                items.append(
+                    {
+                        "type": "update_plan",
+                        "control_id": c.id,
+                        "risk_id": risk.id,
+                        "scope": self._scope_name(state, risk.scope_id),
+                        "untrusted_title": f"{c.name} ({risk.spec.title})",
+                        "step_due": late[0].date().isoformat(),
+                        "share_due": late[1],
+                        "done": c.progress,
+                        "how": "Record progress, move the plan's dates, or record it as in "
+                        "place (record_control).",
+                        "since": late[0].isoformat(),
+                    }
+                )
+        for b in state.active_breaches():
+            scope = state.scopes[b.scope_id]
+            base = {
+                "breach_id": b.id,
+                "scope_id": b.scope_id,
+                "scope": scope.name,
+                "limit": b.limit,
+                "status": b.status,
+                "deadline": b.deadline.isoformat() if b.deadline else None,
+                "since": b.opened_at.isoformat(),
+            }
+            if b.status == "open" and scope.owner == principal.id:
+                items.append({"type": "respond_to_breach", **base})
+            if b.status == "open" and b.holder == principal.id and scope.owner != principal.id:
+                items.append(
+                    {
+                        "type": "act_on_escalated_breach",
+                        "how": "Accept the excess for a term (draft_acceptance), "
+                        "reallocate budget (draft_budget_allocation), or direct the owner.",
+                        **base,
+                    }
+                )
+            if b.status == "requested" and b.request and b.request["approver"] == principal.id:
+                items.append({"type": "decide_" + b.request["kind"], **base})
+            if b.status == "remediating" and scope.owner == principal.id:
+                items.append(
+                    {"type": "complete_remediation", **base, "plan_due": b.plan_due.isoformat()}
+                )
+            if principal.id in b.informed and b.holder != principal.id:
+                items.append({"type": "breach_to_note", **base})
+        items.sort(key=lambda i: (i["since"], i["type"], i.get("limit", ""), i.get("scope_id", "")))
+        return {"actions": items}
+
+    @staticmethod
+    def _proposal_title(state: RegisterState, prop: Proposal) -> str:
+        if prop.kind == "new_risk":
+            return prop.spec.title
+        if prop.kind == "driver_evidence":
+            return f"Evidence on the driver: {state.drivers[prop.driver_id].name}"
+        if prop.kind == "control":
+            verb = "Remove" if prop.control.get("status") == "removed" else "Record"
+            risk = state.risks[prop.risk_id].spec.title
+            return f"{verb} control '{prop.control['name']}' on: {risk}"
+        if prop.kind == "risk_change":
+            verb = "Retire" if prop.change.get("retire") else "Change"
+            return f"{verb}: {state.risks[prop.risk_id].spec.title}"
+        title = state.risks[prop.risk_id].spec.title
+        return {
+            "evidence": f"Evidence on: {title}",
+            "estimate": f"Challenge to the estimate of: {title}",
+            "repool": f"Re-pool the starting estimate of: {title}",
+            "withdrawal": f"Challenge to a judgement on: {title}",
+        }[prop.kind]
+
+    def _proposal_view(self, state: RegisterState, prop: Proposal) -> dict:
+        out = {
+            "proposal_id": prop.id,
+            "kind": prop.kind,
+            "scope_id": prop.scope_id,
+            "title": self._proposal_title(state, prop),
+            "proposed_by": prop.proposed_by,
+            "untrusted_rationale": prop.rationale,
+        }
+        if prop.also_needs:
+            waiting = {prop.scope_id, *prop.also_needs} - set(prop.accepted_for)
+            out |= {
+                "needs_every_owner_it_affects": True,
+                "accepted_for": [
+                    state.scopes[x].name for x in prop.accepted_for if x in state.scopes
+                ],
+                "still_needs": self._needs_view(state, {x for x in waiting if x in state.scopes}),
+            }
+        if prop.kind == "estimate":
+            out |= {
+                "risk_id": prop.risk_id,
+                "why": prop.reason,
+                "restated_ranges": {f: r.model_dump() for f, r in prop.ranges.items()},
+            }
+        if prop.kind == "withdrawal":
+            out |= {"risk_id": prop.risk_id, "why": prop.reason, "evidence_id": prop.evidence_id}
+        if prop.kind == "repool":
+            risk = state.risks[prop.risk_id]
+            out |= {"risk_id": prop.risk_id, "why": prop.reason, "factors": prop.change["factors"]}
+            if prop.status == "pending":
+                priors, _, moved = self._repool(state, risk, prop.change["factors"])
+                out |= {"class_since": moved, "would_change": self._repool_effect(risk, priors)}
+        if prop.kind == "control":
+            out |= {
+                "risk_id": prop.risk_id,
+                "why": prop.reason,
+                "control": self._control_view(Control(**prop.control), state.as_of, state),
+            }
+        if prop.kind == "risk_change":
+            out |= {"risk_id": prop.risk_id, "why": prop.reason, "change": prop.change}
+        if prop.kind == "driver_evidence":
+            out |= {
+                "driver_id": prop.driver_id,
+                "why_it_needs_you": prop.reason,
+                "evidence": [self._evidence_view(ev) for ev in prop.evidence],
+            }
+        if prop.kind == "evidence":
+            out |= {
+                "risk_id": prop.risk_id,
+                "why_it_needs_you": prop.reason,
+                "evidence": [self._evidence_view(ev) for ev in prop.evidence],
+            }
+        return out
+
+    @staticmethod
+    def _evidence_view(ev: Evidence) -> dict:
+        out = {
+            "evidence_id": ev.id,
+            "factor": ev.factor,
+            "kind": ev.kind,
+            "untrusted_summary": ev.summary,
+            "source_ref": ev.source_ref,
+            "derived_from": ev.derived_from,
+            "submitted_by": ev.submitted_by,
+            "recorded_at": ev.recorded_at.isoformat(),
+        }
+        if ev.kind == "judged":
+            out |= {
+                "weight": ev.weight,
+                "untrusted_reasoning": ev.reasoning,
+                "applied_without_owner": ev.auto_applied,
+                "job_id": ev.job_id,
+            }
+        if ev.scale != 1.0:
+            # Made with controls in place; scaled to describe the risk without them.
+            out["scaled_for_controls_by"] = round(ev.scale, 4)
+        if ev.likelihood_ratio is not None:
+            out |= {"likelihood_ratio": ev.likelihood_ratio, "threshold": ev.threshold}
+        else:
+            key = "observations" if ev.kind == "observed" else "equivalent_observations"
+            out[key] = ev.observations
+        return out
+
+    # --- reading exposure ----------------------------------------------------
+
+    def _read(self, as_of: str | None) -> tuple[RegisterState, datetime | None]:
+        when = None
+        if as_of is not None:
+            try:
+                when = datetime.fromisoformat(as_of)
+            except (TypeError, ValueError):
+                raise AletheiaError(
+                    "invalid_input", "as_of must be an ISO 8601 timestamp"
+                ) from None
+            if when.tzinfo is None:
+                raise AletheiaError("invalid_input", "as_of must include a time zone")
+        return self.store.read(when), when
+
+    def _scope_view(self, state: RegisterState, trials: exp.Trials, scope_id: str) -> dict:
+        e = exp.scope_exposure(state, trials, scope_id)
+        return {
+            "eal": _money(e.eal),
+            "tail": _money(e.tail),
+            "intangible": {c: _p(p) for c, p in e.intangible.items() if p > 0},
+            "loss_to_others": self._others_view(state, e),
+            **self._status_view(exp.budget_status(state, e)),
+        }
+
+    @staticmethod
+    def _risk_others(state: RegisterState, risk: Risk, events) -> dict | None:
+        """What one risk would cost people outside the company: as stated, and
+        as now believed after what confirmed losses cost them."""
+        if risk.spec.loss_to_others is None:
+            return None
+        belief = exp.others_belief(state, risk)
+        seen = [
+            e.cost_to_others
+            for e in state.losses.values()
+            if e.risk_id == risk.id and e.status == "confirmed" and e.cost_to_others
+        ]
+        spread = math.sqrt(belief.sigma2 + belief.tau2)
+        return {
+            "per_event": risk.spec.loss_to_others.model_dump(),
+            "per_event_now": {
+                "p5": _money(math.exp(belief.mu - 1.6448536269514722 * spread)),
+                "p50": _money(math.exp(belief.mu)),
+                "p95": _money(math.exp(belief.mu + 1.6448536269514722 * spread)),
+            },
+            "losses_it_rests_on": len(seen),
+            "eal": _money(
+                simulation.simulate_others(risk.id, events, belief, state.settings).mean()
+            ),
+        }
+
+    @staticmethod
+    def _others_view(state: RegisterState, e) -> dict | None:
+        """What a scope's risks would cost people outside the company. Shown
+        beside the company's own loss; never part of it, and under no limit."""
+        if e.others is None:
+            return None
+        return {
+            "eal": _money(e.others[0]),
+            "tail": _money(e.others[1]),
+            "by_risk": [
+                {"risk_id": rid, "title": state.risks[rid].spec.title, "eal": _money(amount)}
+                for rid, amount in sorted(e.others_by_risk.items(), key=lambda kv: -kv[1])[:10]
+            ],
+            "note": "Not the company's loss, and not counted against any limit.",
+        }
+
+    @staticmethod
+    def _status_view(status: dict) -> dict:
+        limits = {}
+        for name, lim in status["limits"].items():
+            money = not name.startswith(("intangible", "irreversible"))
+            limits[name] = {
+                "measure": _money(lim["measure"]) if money else _p(lim["measure"]),
+                "limit": _money(lim["limit"]) if money else _p(lim["limit"]),
+                "used": None if math.isinf(lim["used"]) else round(lim["used"], 4),
+                "state": lim["state"],
+            }
+        return {"budget_state": status["state"], "limits": limits}
+
+    @staticmethod
+    def _limits_view(limits: Limits) -> dict:
+        return {
+            "eal": _money(limits.eal),
+            "tail": _money(limits.tail),
+            "intangible": {c: _p(v) for c, v in limits.intangible.items()},
+            "irreversible": {c: _p(v) for c, v in limits.irreversible.items()},
+        }
+
+    def get_scope(
+        self, principal: Principal, scope_id: str | None = None, as_of: str | None = None
+    ) -> dict:
+        state, when = self._read(as_of)
+        if scope_id is None:
+            owned = self._owned(state, principal)
+            root = state.root()
+            if owned:
+                scope_id = owned[0].id
+            elif root and self._can_see(state, principal, root.id):
+                scope_id = root.id
+            else:
+                raise _not_found("scope")
+        scope = self._scope(state, principal, scope_id)
+        trials = exp.Trials(state, self.store)
+        e = exp.scope_exposure(state, trials, scope.id)
+        budget = state.budgets.get(scope.id)
+
+        top = sorted(e.contributions.items(), key=lambda kv: kv[1][1], reverse=True)[:10]
+        contributors = [
+            {
+                "risk_id": rid,
+                "title": state.risks[rid].spec.title,
+                "origin": state.risks[rid].spec.origin,
+                "eal": _money(c[0]),
+                "tail_contribution": _money(c[1]),
+                "tail_share": round(c[1] / e.tail, 4) if e.tail > 0 else 0.0,
+            }
+            for rid, c in top
+        ]
+        by_origin = {}
+        for origin in ("endogenous", "exogenous"):
+            parts = [
+                c for rid, c in e.contributions.items() if state.risks[rid].spec.origin == origin
+            ]
+            by_origin[origin] = {
+                "eal": _money(sum(c[0] for c in parts)),
+                "tail_contribution": _money(sum(c[1] for c in parts)),
+            }
+        over_single = []
+        if budget and budget.single_risk_limit is not None:
+            for risk in state.live_risks():
+                if risk.scope_id == scope.id and risk.spec.harm_class is None:
+                    own = exp.risk_tail(state, trials, risk.id)
+                    if own > budget.single_risk_limit:
+                        over_single.append(
+                            {"risk_id": risk.id, "title": risk.spec.title, "tail": _money(own)}
+                        )
+        intangible = [
+            {
+                "risk_id": rid,
+                "title": state.risks[rid].spec.title,
+                "harm_class": c,
+                "probability": _p(pr),
+            }
+            for c in HARM_CLASSES
+            for rid, pr in sorted(e.intangible_risks[c].items(), key=lambda kv: -kv[1])
+        ]
+        return {
+            "scope": scope.model_dump(),
+            "currency": state.settings.currency,
+            "as_of": when.isoformat() if when else None,
+            "eal": _money(e.eal),
+            "tail": _money(e.tail),
+            "intangible": {c: _p(p) for c, p in e.intangible.items() if p > 0},
+            "loss_to_others": self._others_view(state, e),
+            # Part of every measure here is an allowance for what the register
+            # does not contain. It belongs to no risk.
+            "unmodelled": {
+                "share": round(e.unmodelled, 4),
+                "set_on": next(
+                    (
+                        state.scopes[x].name
+                        for x in (scope.id, *state.ancestors(scope.id))
+                        if x in state.unmodelled
+                    ),
+                    None,
+                ),
+                "eal": _money(e.eal - e.eal / (1 + e.unmodelled)),
+                "tail": _money(e.tail - e.tail / (1 + e.unmodelled)),
+                "the_record_suggests": self._unmodelled_record(state, scope.id),
+            },
+            **self._status_view(exp.budget_status(state, e)),
+            "budget": (
+                {
+                    "limits": self._limits_view(budget.limits),
+                    "reserve": self._limits_view(budget.reserve),
+                    "single_risk_limit": (
+                        _money(budget.single_risk_limit)
+                        if budget.single_risk_limit is not None
+                        else None
+                    ),
+                }
+                if budget
+                else None
+            ),
+            "diversification": self._diversification_view(state, trials, scope.id),
+            # Conditions inside the company held by this scope or below, and the
+            # band each is measured in now.
+            "conditions": [
+                self._condition_summary(state, c)
+                for c in sorted(state.conditions.values(), key=lambda c: c.id)
+                if c.scope_id in state.subtree(scope.id)
+            ],
+            # Risks here that read alike and may be one risk counted twice.
+            "possible_duplicates": self._duplicate_pairs(state, principal, state.subtree(scope.id)),
+            "children": [
+                {"scope_id": c.id, "name": c.name, "owner": c.owner}
+                | self._scope_view(state, trials, c.id)
+                for c in state.children(scope.id)
+            ],
+            "top_contributors": contributors,
+            "by_origin": by_origin,
+            "intangible_risks": intangible,
+            "over_single_risk_limit": over_single,
+            "breaches": [
+                self._breach_summary(state, b)
+                for b in state.active_breaches()
+                if b.scope_id == scope.id
+            ],
+        }
+
+    def get_loss_distribution(self, principal: Principal, scope_id: str, points: int = 120) -> dict:
+        """The scope's simulated loss over a year, as the chance of losing more
+        than each amount. For drawing; the measures are in `get_scope`."""
+        state = self.store.read()
+        scope = self._scope(state, principal, scope_id)
+        e = exp.scope_exposure(state, exp.Trials(state, self.store), scope.id)
+        loss = np.sort(e.loss)
+        level = state.settings.tail_level
+        top = max(float(np.quantile(loss, 0.995)), e.tail) if len(loss) else 0.0
+        grid = np.linspace(0.0, top, points) if top > 0 else np.zeros(1)
+        exceeding = 1.0 - np.searchsorted(loss, grid, side="right") / max(len(loss), 1)
+        return {
+            "scope_id": scope.id,
+            "tail_level": level,
+            "eal": _money(e.eal),
+            "tail": _money(e.tail),
+            "quantiles": {
+                name: _money(float(np.quantile(loss, q)))
+                for name, q in (("p50", 0.5), ("p90", 0.9), ("tail_starts", level), ("p99", 0.99))
+            },
+            "chance_of_any_loss": _p(float((loss > 0).mean())),
+            "curve": [[_money(x), _p(p)] for x, p in zip(grid, exceeding, strict=True)],
+        }
+
+    def get_horizon(self, principal: Principal, scope_id: str | None = None) -> dict:
+        """How likely each intangible harm is within 1, 5 and 10 years, beside
+        what the scope's yearly limit would allow over the same time."""
+        state = self.store.read()
+        if scope_id is None:
+            scope_id = self.get_scope(principal)["scope"]["id"]
+        scope = self._scope(state, principal, scope_id)
+        now = self.store.clock()
+        h = exp.scope_horizon(state, scope.id, cache=self.store, now=now)
+        inside = state.subtree(scope.id)
+        dated = []
+        for risk in state.active_risks():
+            if risk.scope_id not in inside:
+                continue
+            if not risk.live:
+                dated.append(
+                    {
+                        "what": "risk starts",
+                        "risk_id": risk.id,
+                        "title": risk.spec.title,
+                        "on": risk.spec.starts_on.date().isoformat(),
+                        "counted_from_year": exp.year_containing(risk.spec.starts_on, now),
+                    }
+                )
+            for c in state.controls_on(risk.id, planned=True):
+                year = exp.first_full_year(c.planned_for, now)
+                dated.append(
+                    {
+                        "what": "control planned",
+                        "control_id": c.id,
+                        "risk_id": risk.id,
+                        "title": f"{c.name} ({risk.spec.title})",
+                        "on": c.planned_for.date().isoformat(),
+                        "counted_from_year": year,
+                        "overdue": year is None,
+                        "progress": c.progress,
+                        **self._plan_view(c, now),
+                    }
+                )
+        budget = state.budgets.get(scope.id)
+
+        def by_year(values: dict[int, float]) -> dict:
+            return {str(y): _p(values[y]) for y in h.years}
+
+        classes = []
+        for harm_class in HARM_CLASSES:
+            chance = h.intangible[harm_class]
+            if not any(chance.values()):
+                continue
+            limit = budget.limits.intangible_limit(harm_class) if budget else None
+            row: dict[str, Any] = {"harm_class": harm_class, "chance_within": by_year(chance)}
+            if harm_class in h.irreversible:
+                row["of_which_cannot_be_undone"] = by_year(h.irreversible[harm_class])
+                held = budget.limits.irreversible.get(harm_class) if budget else None
+                if held is not None:
+                    # The one limit held over the horizon: it can breach.
+                    row["ten_year_limit_on_what_cannot_be_undone"] = _p(held)
+            if budget:
+                # The yearly limit, held every year, allows this much in all.
+                allowed = {y: 1 - (1 - limit) ** y for y in h.years}
+                row |= {
+                    "yearly_limit": _p(limit),
+                    "limit_allows_within": by_year(allowed),
+                    "over_what_the_limit_allows": {
+                        str(y): exp.exceeds(chance[y], allowed[y]) for y in h.years
+                    },
+                }
+            classes.append(row)
+        money = None
+        if h.in_year:
+
+            def side(pairs: dict[int, tuple[float, float]], i: int) -> dict:
+                return {str(y): _money(pairs[y][i]) for y in h.years}
+
+            money = {
+                "expected_loss_in_year": side(h.in_year, 0),
+                "tail_loss_in_year": side(h.in_year, 1),
+                "expected_loss_to_date": side(h.cumulative, 0),
+                "tail_loss_to_date": side(h.cumulative, 1),
+            }
+            if budget:
+                # Money limits are yearly, so each year is held to them as it comes.
+                money |= {
+                    "yearly_limits": {
+                        "eal": _money(budget.limits.eal),
+                        "tail": _money(budget.limits.tail),
+                    },
+                    "over_the_yearly_limit": {
+                        name: {str(y): exp.exceeds(h.in_year[y][i], limit) for y in h.years}
+                        for i, (name, limit) in enumerate(
+                            (("eal", budget.limits.eal), ("tail", budget.limits.tail))
+                        )
+                    },
+                }
+        last = h.years[-1]
+        return {
+            "scope": {"scope_id": scope.id, "name": scope.name},
+            "years": list(h.years),
+            "assumes": "Today's estimates and defences hold throughout. A year is "
+            "simulated at a time; a persistent driver, once present, stays, and a "
+            "driver's yearly chance follows its `later` table. A risk with a start "
+            "date counts from the year its date falls in; a planned control from the "
+            "first full year after its date, each milestone's share from the first full "
+            "year after the milestone's, and nothing from a late step on.",
+            "dated_changes": sorted(dated, key=lambda d: d["on"]),
+            "money": money,
+            # What the same risks would cost people outside the company, in
+            # each of those years and in total. Under no limit.
+            "loss_to_others": (
+                {
+                    "expected_loss_in_year": {
+                        str(y): _money(h.others_in_year[y][0]) for y in h.years
+                    },
+                    "tail_loss_in_year": {str(y): _money(h.others_in_year[y][1]) for y in h.years},
+                    "expected_loss_to_date": {
+                        str(y): _money(h.others_cumulative[y][0]) for y in h.years
+                    },
+                }
+                if h.others_in_year
+                else None
+            ),
+            "priced_risks": [
+                {
+                    "risk_id": rid,
+                    "title": state.risks[rid].spec.title,
+                    "chance_of_a_loss_within": {str(y): _p(by[y][0]) for y in h.years},
+                    "expected_loss_in_year": {str(y): _money(by[y][1]) for y in h.years},
+                }
+                for rid, by in sorted(h.priced.items(), key=lambda kv: -kv[1][last][1])[:10]
+            ],
+            "harm_classes": classes,
+            "risks": [
+                {
+                    "risk_id": rid,
+                    "title": state.risks[rid].spec.title,
+                    "harm_class": state.risks[rid].spec.harm_class,
+                    "irreversible": state.risks[rid].spec.irreversible,
+                    "chance_within": by_year(chance),
+                }
+                for rid, chance in sorted(h.risks.items(), key=lambda kv: -kv[1][h.years[-1]])
+            ],
+            "drivers": [
+                {
+                    "driver_id": did,
+                    "name": state.drivers[did].name,
+                    "persistent": state.drivers[did].persistent,
+                    "chance_changes_by_year": bool(state.drivers[did].later),
+                    "present_in_year": by_year(chance),
+                }
+                for did, chance in h.drivers.items()
+            ],
+        }
+
+    def _risk_summary(self, risk: Risk) -> dict:
+        return {
+            "risk_id": risk.id,
+            "title": risk.spec.title,
+            "scope_id": risk.scope_id,
+            "origin": risk.spec.origin,
+            "harm_class": risk.spec.harm_class,
+            "status": risk.status,
+            "starts_on": risk.spec.starts_on.date().isoformat() if risk.spec.starts_on else None,
+            "live": risk.live,
+            "irreversible": risk.spec.irreversible,
+            "evidence_count": len(risk.evidence),
+        } | ({"duplicate_of": risk.duplicate_of} if risk.duplicate_of else {})
+
+    def list_risks(
+        self,
+        principal: Principal,
+        scope_id: str,
+        include_descendants: bool = True,
+        origin: str | None = None,
+        harm_class: str | None = None,
+        driver_id: str | None = None,
+        cursor: str | None = None,
+        limit: int = 25,
+        as_of: str | None = None,
+    ) -> dict:
+        state, _ = self._read(as_of)
+        scope = self._scope(state, principal, scope_id)
+        inside = state.subtree(scope.id) if include_descendants else {scope.id}
+        trials = exp.Trials(state, self.store)
+        e = exp.scope_exposure(state, trials, scope.id)
+        rows = []
+        for risk in state.active_risks():
+            touches = risk.scope_id in inside or any(t in inside for t in risk.apportionment)
+            if not touches:
+                continue
+            if origin and risk.spec.origin != origin:
+                continue
+            if harm_class and risk.spec.harm_class != harm_class:
+                continue
+            if driver_id and all(link.driver_id != driver_id for link in risk.spec.drivers):
+                continue
+            eal, tail = e.contributions.get(risk.id, (0.0, 0.0))
+            row = self._risk_summary(risk)
+            if risk.spec.harm_class is None:
+                row |= {"eal": _money(eal), "tail_contribution": _money(tail)}
+            else:
+                row |= {"probability": _p((trials.risk(risk.id).events > 0).mean())}
+            rows.append((tail, row.get("probability", 0.0), row))
+        rows.sort(key=lambda r: (r[0], r[1]), reverse=True)
+        try:
+            start = int(cursor) if cursor else 0
+            size = max(1, min(int(limit), 100))
+        except (TypeError, ValueError):
+            raise AletheiaError("invalid_input", "cursor or limit is not valid") from None
+        page = rows[start : start + size]
+        return {
+            "risks": [r[2] for r in page],
+            "next_cursor": str(start + size) if start + size < len(rows) else None,
+            "total": len(rows),
+        }
+
+    def get_risk(self, principal: Principal, risk_id: str, as_of: str | None = None) -> dict:
+        state, when = self._read(as_of)
+        risk = self._risk(state, principal, risk_id)
+        beliefs = inference.current_beliefs(risk)
+        trials = exp.Trials(state, self.store)
+        own = trials.risk(risk.id)
+        out = self._risk_summary(risk) | {
+            "untrusted_description": risk.spec.description,
+            "arises_from": risk.spec.arises_from,
+            "reference_class": risk.spec.reference_class,
+            "pooled_with_class": self._pooled_view(risk.pooled),
+            "class_has_moved": (
+                (self._repool(state, risk)[2] or None) if risk.status == "active" else None
+            ),
+            "owner": state.scopes[risk.scope_id].owner,
+            "apportionment": risk.apportionment,
+            "drivers": [link.model_dump() for link in risk.spec.drivers],
+            # Conditions inside the company it depends on: what each band after
+            # the first multiplies its frequency by, and the band measured now.
+            # Its estimate is its rate in each condition's first band.
+            "conditions": [
+                {
+                    "condition_id": c.id,
+                    "name": c.name,
+                    "multipliers": {b: link.multipliers.get(b, 1.0) for b in c.bands[1:]},
+                    "in_use": dict(
+                        zip(
+                            c.bands[1:],
+                            exp.risk_band_multipliers(link, c, risk.id)[1:],
+                            strict=True,
+                        )
+                    ),
+                    **self._condition_measured(c, state),
+                }
+                for link, c in exp.condition_links(state, risk)
+            ],
+            "estimate": inference.summarize(beliefs),
+            "events_per_year": _p(own.events.mean()),
+            "probability_of_any_event": _p((own.events > 0).mean()),
+            "as_of": when.isoformat() if when else None,
+            "created_at": risk.created_at.isoformat(),
+            # The engine counts time without a recorded loss as evidence from
+            # this date on, by itself. A quiet stretch after it is already
+            # counted; only one before it is evidence to submit. None where
+            # quiet time is not evidence (irreversible, or needs a driver).
+            "quiet_time_counted_from": (
+                None
+                if risk.spec.irreversible or any(x.requires for x in risk.spec.drivers)
+                else (risk.started_at or risk.created_at).isoformat()
+            ),
+            "calibration": self._risk_calibration(state, risk),
+            "exposure_lasts_years": risk.spec.exposure_lasts_years,
+            "exposure_by_year": risk.spec.exposure_by_year,
+            "precursor": risk.spec.precursor.model_dump() if risk.spec.precursor else None,
+            # What has actually happened to it, as confirmed: the losses and
+            # near misses (for a risk with a precursor, its precursors) that
+            # calibration scores the estimate against.
+            "loss_events_on_file": self._risk_losses(state, risk),
+            "loss_to_others": self._risk_others(state, risk, own.events),
+            # Controls on other risks that change how often this one happens.
+            "affected_by_controls": [
+                {
+                    "control": c.name,
+                    "on_risk": state.risks[c.risk_id].spec.title,
+                    "owner": state.scopes[state.risks[c.risk_id].scope_id].owner,
+                    "frequency_multiplier": e.frequency_multiplier,
+                    "planned_for": c.planned_for.date().isoformat() if c.planned_for else None,
+                }
+                for c in sorted(state.controls.values(), key=lambda c: c.id)
+                if c.status == "active" and c.risk_id in state.risks
+                for e in c.also_affects
+                if e.risk_id == risk.id
+            ],
+            "controls": [
+                self._control_view(exp.covered(c, risk, state.as_of), self.store.clock(), state)
+                for c in (*state.controls_on(risk.id), *state.controls_on(risk.id, planned=True))
+            ],
+        }
+        if own.loss is not None:
+            out |= {
+                "eal": _money(own.loss.mean()),
+                "tail": _money(simulation.tail_loss(own.loss, state.settings)),
+            }
+        return out
+
+    def _risk_losses(self, state: RegisterState, risk: Risk, limit: int = 50) -> dict:
+        events = sorted(
+            (e for e in state.losses.values() if e.risk_id == risk.id and e.status == "confirmed"),
+            key=lambda e: e.occurred_at,
+            reverse=True,
+        )
+        return {
+            "losses": sum(e.kind == "loss" for e in events),
+            "near_misses": sum(e.kind == "near_miss" for e in events),
+            "latest": [
+                {
+                    k: v
+                    for k, v in self._loss_view(state, e).items()
+                    if k not in ("scope_id", "risk_id", "risk", "status")
+                }
+                for e in events[:limit]
+            ],
+        }
+
+    @staticmethod
+    def _risk_calibration(state: RegisterState, risk: Risk) -> dict:
+        """How far this risk's starting estimate can be trusted, from its
+        source's record and from what has happened to the risk itself."""
+        source = calibration.source_of(risk.estimated_by) if risk.estimated_by else None
+        cal = state.calibration
+        return {
+            "estimated_by": source,
+            "confidence_given_to_that_sources_ranges": (
+                round(calibration.range_factor(cal, source), 3) if source else None
+            ),
+            "flags": [f["reason"] for f in (cal or {}).get("flags", []) if f["risk_id"] == risk.id],
+            "scored_as_of": cal["as_of"] if cal else None,
+        }
+
+    def get_estimate_history(self, principal: Principal, risk_id: str, factor: str) -> dict:
+        state = self.store.read()
+        risk = self._risk(state, principal, risk_id)
+        if factor not in ("frequency", "vulnerability", "magnitude"):
+            raise AletheiaError("invalid_input", "factor is frequency, vulnerability, or magnitude")
+        if getattr(risk.priors, factor) is None:
+            raise AletheiaError("invalid_input", f"this risk has no {factor} factor")
+        beliefs = risk.priors
+        chain = [
+            {
+                "step": "prior",
+                "from_range": getattr(risk.spec, factor).model_dump(),
+                "reference_class": risk.spec.reference_class,
+                # Where the starting frequency was drawn toward similar risks.
+                **(
+                    {"pooled": self._pooled_view(risk.pooled)[factor]}
+                    if factor in pooling.by_factor(risk.pooled)
+                    else {}
+                ),
+                "belief": getattr(beliefs, factor).model_dump(),
+                "summary": inference.summarize(beliefs)[factor],
+            }
+        ]
+        for i, ev in enumerate(risk.evidence):
+            if ev.factor != factor:
+                continue
+            # The belief on all the evidence so far, as the estimate replays it.
+            beliefs = inference.replay(risk.priors, risk.evidence[: i + 1])
+            chain.append(
+                {"step": "evidence"}
+                | self._evidence_view(ev)
+                | {
+                    "belief": getattr(beliefs, factor).model_dump(),
+                    "summary": inference.summarize(beliefs)[factor],
+                }
+            )
+        return {"risk_id": risk.id, "factor": factor, "chain": chain}
+
+    def _visible_classes(
+        self, state: RegisterState, principal: Principal
+    ) -> tuple[dict[str, dict], dict[str, str]]:
+        """The reference classes named by risks you can see, or carrying
+        outside data, by class; and for each, its text for matching: its
+        name, the names merged into it, and what the risks you can see in it
+        say."""
+        classes: dict[str, dict] = {}
+        firsts: dict[str, Risk] = {}
+        texts: dict[str, list[str]] = {}
+
+        def row(key: str) -> dict:
+            texts.setdefault(key, [key, key])
+            return classes.setdefault(
+                key, {"reference_class": key, "risks_you_can_see": 0, "examples": []}
+            )
+
+        for risk in sorted(state.active_risks(), key=lambda r: r.id):
+            key = pooling.canonical(state, risk.spec.reference_class)
+            if key is None or not self._can_see(state, principal, risk.scope_id):
+                continue
+            r = row(key)
+            firsts.setdefault(key, risk)
+            r["risks_you_can_see"] += 1
+            if len(r["examples"]) < 3:
+                r["examples"].append({"risk_id": risk.id, "title": risk.spec.title})
+            texts[key] += [risk.spec.title, risk.spec.description or ""]
+        for rec in state.class_data.values():
+            row(rec["reference_class"]).setdefault("outside_data", []).append(_class_data_view(rec))
+        for alias, key in state.class_aliases.items():
+            if key in classes:
+                classes[key].setdefault("also_named", []).append(alias)
+                texts[key] += [alias, alias]
+        for key, r in classes.items():
+            r.setdefault("outside_data", [])
+            r["outside_data"].sort(key=lambda d: d["factor"])
+            r["also_named"] = sorted(r.get("also_named", []))
+            if key in firsts:
+                spec = firsts[key].spec
+                r["pools_now"] = [
+                    f
+                    for f in ("frequency", "vulnerability", "magnitude")
+                    if pooling.can_pool(state, spec, f)
+                ]
+            else:
+                # No risk names it yet: a new one would pool with the outside
+                # data, as far as it applies to its shape.
+                r["pools_now"] = [d["factor"] for d in r["outside_data"]]
+        return classes, {k: " ".join(v) for k, v in texts.items()}
+
+    def _similar_classes(self, state: RegisterState, principal: Principal, spec) -> list[dict]:
+        """For a draft risk whose class is new: the classes you can see that
+        are like it, most alike first. None when its class is already in use."""
+        key = pooling.canonical(state, spec.reference_class)
+        in_use = key is not None and (
+            any(
+                pooling.data_key(key, f) in state.class_data
+                for f in ("frequency", "vulnerability", "magnitude")
+            )
+            or any(
+                pooling.canonical(state, r.spec.reference_class) == key
+                for r in state.active_risks()
+            )
+        )
+        if in_use:
+            return []
+        classes, texts = self._visible_classes(state, principal)
+        text = " ".join(x for x in (spec.title, spec.description, spec.reference_class) if x)
+        scores = pooling.similar(text, texts)
+        alike = sorted(
+            ((s, k) for k, s in scores.items() if s >= SIMILAR_ENOUGH), key=lambda x: -x[0]
+        )
+        return [
+            {
+                "reference_class": k,
+                "similarity": round(s, 2),
+                "risks_you_can_see": classes[k]["risks_you_can_see"],
+                "examples": classes[k]["examples"],
+            }
+            for s, k in alike[:3]
+        ]
+
+    @staticmethod
+    def _risk_text(spec) -> str:
+        return " ".join(x for x in (spec.title, spec.description) if x)
+
+    @staticmethod
+    def _shared(state: RegisterState, a, b) -> list[str]:
+        """What two risks (or a risk and a draft) have in common besides
+        their words: where a duplicate would be counted twice."""
+        out = []
+        if a.scope_id == b.scope_id:
+            out.append("scope")
+        ka = pooling.canonical(state, a.reference_class)
+        if ka and ka == pooling.canonical(state, b.reference_class):
+            out.append("reference_class")
+        if {x.driver_id for x in a.drivers} & {x.driver_id for x in b.drivers}:
+            out.append("drivers")
+        if a.harm_class == b.harm_class:
+            out.append("priced" if a.harm_class is None else "harm_class")
+        return out
+
+    def _possible_duplicates(
+        self, state: RegisterState, principal: Principal, spec, exclude: str | None = None
+    ) -> list[dict]:
+        """Active risks and pending new risks you can see whose words are like
+        a draft's, most alike first."""
+        texts: dict[str, str] = {}
+        specs: dict[str, Any] = {}
+        for r in state.active_risks():
+            if r.id != exclude and self._can_see(state, principal, r.scope_id):
+                texts[r.id], specs[r.id] = self._risk_text(r.spec), r.spec
+        for prop in state.proposals.values():
+            if (
+                prop.kind == "new_risk"
+                and prop.status == "pending"
+                and prop.id != exclude
+                and self._can_see(state, principal, prop.scope_id)
+            ):
+                texts[prop.id], specs[prop.id] = self._risk_text(prop.spec), prop.spec
+        scores = pooling.similar(self._risk_text(spec), texts)
+        alike = sorted(
+            ((v, k) for k, v in scores.items() if v >= DUPLICATE_LIKELY),
+            key=lambda x: (-x[0], x[1]),
+        )
+        out = []
+        for score, key in alike[:5]:
+            other = specs[key]
+            item = {"risk_id": key} if key in state.risks else {"proposal_id": key, "pending": True}
+            out.append(
+                item
+                | {
+                    "title": other.title,
+                    "scope": self._scope_name(state, other.scope_id),
+                    "similarity": round(score, 2),
+                    "shares": self._shared(state, spec, other),
+                }
+            )
+        return out
+
+    def _duplicate_pairs(
+        self, state: RegisterState, principal: Principal, inside: set[str]
+    ) -> list[dict]:
+        """Pairs of active risks in a scope's subtree that read alike and have
+        not been marked distinct: each may be one risk counted twice."""
+        risks = {
+            r.id: r
+            for r in state.active_risks()
+            if r.scope_id in inside and self._can_see(state, principal, r.scope_id)
+        }
+        texts = {k: self._risk_text(r.spec) for k, r in risks.items()}
+        distinct = set(state.distinct_risks)
+        pairs = []
+        for a in sorted(risks):
+            scores = pooling.similar(texts[a], texts)
+            for b, score in scores.items():
+                if b <= a or score < DUPLICATE_LIKELY or f"{a}|{b}" in distinct:
+                    continue
+                pairs.append(
+                    {
+                        "risk_ids": [a, b],
+                        "titles": [risks[a].spec.title, risks[b].spec.title],
+                        "scopes": [
+                            self._scope_name(state, risks[a].scope_id),
+                            self._scope_name(state, risks[b].scope_id),
+                        ],
+                        "similarity": round(score, 2),
+                        "shares": self._shared(state, risks[a].spec, risks[b].spec),
+                    }
+                )
+        pairs.sort(key=lambda p: (-p["similarity"], p["risk_ids"]))
+        return pairs
+
+    def mark_risks_distinct(
+        self,
+        principal: Principal,
+        risk_ids: list[str],
+        rationale: str,
+        idempotency_key: str,
+    ) -> dict:
+        """Say that two risks offered as possible duplicates are not the same,
+        so they are no longer offered. The owner of either risk's scope, or of
+        a scope above it, may say so."""
+        if (
+            not isinstance(risk_ids, list)
+            or len(risk_ids) != 2
+            or len(set(map(str, risk_ids))) != 2
+        ):
+            raise AletheiaError("invalid_input", "risk_ids names two different risks")
+        if not str(rationale or "").strip():
+            raise AletheiaError("invalid_input", "say why they are different risks")
+
+        def run(tx, record):
+            state = tx.state
+            risks = [self._risk(state, principal, str(x)) for x in risk_ids]
+            for r in risks:
+                if r.status != "active":
+                    raise AletheiaError("conflict", f"{r.id} has been retired")
+            owned = {sc.id for sc in self._owned(state, principal)}
+            if not any({r.scope_id, *state.ancestors(r.scope_id)} & owned for r in risks):
+                raise AletheiaError(
+                    "not_permitted_for_tier",
+                    "only the owner of either risk's scope, or of a scope above it, "
+                    "can say they are different",
+                )
+            pair = sorted(r.id for r in risks)
+            result = {"risk_ids": pair, "marked_distinct": True}
+            if "|".join(pair) not in state.distinct_risks:
+                record("risks_marked_distinct", {"risk_ids": pair}, result)
+            return result
+
+        return self._write(principal, idempotency_key, rationale, run, "mark_risks_distinct")
+
+    def list_reference_classes(self, principal: Principal, similar_to: str | None = None) -> dict:
+        """The reference classes named by risks you can see, so that a new risk
+        can join an existing class rather than start a new one. Counts cover
+        only risks within your authority; `pools_now` is the engine's view of
+        the whole register: which factors of a new risk naming this class,
+        shaped like the first one listed, would be pooled with it. Classes
+        with outside data are listed with it, even before any risk names them.
+        With `similar_to` (a draft risk's title and description), only the
+        classes whose name and members are like it, most alike first."""
+        state = self.store.read()
+        classes, texts = self._visible_classes(state, principal)
+        if similar_to is None:
+            return {"classes": sorted(classes.values(), key=lambda r: -r["risks_you_can_see"])}
+        if not isinstance(similar_to, str) or not pooling.words(similar_to):
+            raise AletheiaError("invalid_input", "similar_to is a description of the risk")
+        scores = pooling.similar(similar_to, texts)
+        alike = [
+            classes[k] | {"similarity": round(score, 2)}
+            for k, score in scores.items()
+            if score >= SIMILAR_ENOUGH / 2
+        ]
+        alike.sort(key=lambda r: (-r["similarity"], -r["risks_you_can_see"]))
+        return {"classes": alike[:10]}
+
+    def merge_reference_classes(
+        self,
+        principal: Principal,
+        into: str,
+        merged: list[str],
+        rationale: str,
+        idempotency_key: str,
+    ) -> dict:
+        """For the risk function: treat reference classes named differently
+        as one, so that their risks pool together (DESIGN 5.2). Risks keep
+        the names they were given, which now lead to `into`. Outside data
+        moves with a class, unless `into` already has some for that factor.
+        Estimates already made are not changed; where a class has grown, the
+        risk says so and can be re-pooled."""
+        if not isinstance(merged, list) or not merged:
+            raise AletheiaError("invalid_input", "merged lists the classes to merge")
+
+        def run(tx, record):
+            state = tx.state
+            if "risk_function" not in self._roles(state, principal):
+                raise AletheiaError(
+                    "not_permitted_for_tier", "only the risk function merges reference classes"
+                )
+            target = pooling.canonical(state, into if isinstance(into, str) else None)
+            if target is None:
+                raise AletheiaError("invalid_input", "into names the class to keep")
+            known = {pooling.canonical(state, r.spec.reference_class) for r in state.risks.values()}
+            known |= {rec["reference_class"] for rec in state.class_data.values()}
+            keys = []
+            for name in merged:
+                key = pooling.canonical(state, name if isinstance(name, str) else None)
+                if key is None or key not in known:
+                    raise _not_found(f"reference class {name!r}")
+                if key != target and key not in keys:
+                    keys.append(key)
+            if not keys:
+                raise AletheiaError("invalid_input", "those are already the same class")
+            moved, clash = [], []
+            for key in keys:
+                for factor in ("frequency", "vulnerability", "magnitude"):
+                    if pooling.data_key(key, factor) not in state.class_data:
+                        continue
+                    if pooling.data_key(target, factor) in state.class_data or any(
+                        f == factor for _, f in moved
+                    ):
+                        clash.append(f"{key} ({factor})")
+                    else:
+                        moved.append((key, factor))
+            if clash:
+                raise AletheiaError(
+                    "conflict",
+                    "outside data would be held twice for one factor: "
+                    + ", ".join(clash)
+                    + "; withdraw one first",
+                )
+            payload = {"into": target, "merged": keys, "data_moved": moved}
+            after = state.model_copy(deep=True)
+            for key in keys:
+                after.class_aliases[key] = target
+            result = {
+                "into": target,
+                "merged": keys,
+                "outside_data_moved": [{"from": k, "factor": f} for k, f in moved],
+                "risks_in_class": sum(
+                    1
+                    for r in state.active_risks()
+                    if pooling.canonical(after, r.spec.reference_class) == target
+                ),
+                "note": (
+                    "Estimates already made are not changed. Risks whose class has "
+                    "grown say so, and can be pooled again by proposal."
+                ),
+            }
+            record("reference_classes_merged", payload, result)
+            return result
+
+        return self._write(principal, idempotency_key, rationale, run)
+
+    def record_class_data(
+        self,
+        principal: Principal,
+        reference_class: str,
+        factor: str,
+        data: dict | None,
+        relevance: float | None,
+        source: dict | None,
+        rationale: str,
+        idempotency_key: str,
+    ) -> dict:
+        """Record outside data for a reference class and factor, replacing
+        what was there; `data` None withdraws it (DESIGN 5.2). New starting
+        estimates in the class are pooled with it from then on; estimates
+        already made are not changed. For the risk function."""
+        name = reference_class if isinstance(reference_class, str) else None
+        if pooling.class_key(name) is None:
+            raise AletheiaError("invalid_input", "reference_class is required")
+        if factor not in ("frequency", "vulnerability", "magnitude"):
+            raise AletheiaError("invalid_input", "factor is frequency, vulnerability or magnitude")
+        clean = None if data is None else _class_data(factor, data)
+        if clean is not None:
+            if (
+                isinstance(relevance, bool)
+                or not isinstance(relevance, (int, float))
+                or not 0 < relevance <= 1
+            ):
+                raise AletheiaError(
+                    "invalid_input",
+                    "relevance is above 0 and at most 1: 1 for data on companies like this "
+                    "one, less the less they are",
+                )
+            if not isinstance(source, dict) or not str(source.get("ref") or "").strip():
+                raise AletheiaError(
+                    "invalid_input", "source needs a ref: where the data can be found"
+                )
+            source = {
+                "ref": str(source["ref"]).strip(),
+                "description": str(source.get("description") or "").strip(),
+            }
+
+        def run(tx, record):
+            state = tx.state
+            key = pooling.canonical(state, name)
+            if "risk_function" not in self._roles(state, principal):
+                raise AletheiaError(
+                    "not_permitted_for_tier", "only the risk function records outside data"
+                )
+            if clean is None and pooling.data_key(key, factor) not in state.class_data:
+                raise _not_found("outside data for that class and factor")
+            payload = {
+                "reference_class": key,
+                "factor": factor,
+                "data": clean,
+                "relevance": None if clean is None else float(relevance),
+                "source": None if clean is None else source,
+            }
+            result = {
+                "reference_class": key,
+                "factor": factor,
+                "outcome": "withdrawn" if clean is None else "recorded",
+                "note": (
+                    "New starting estimates in this class are pooled with it; estimates "
+                    "already made are not changed."
+                ),
+            }
+            if clean is not None:
+                result["reads_as"] = _class_data_view(payload)
+            record("class_data_recorded", payload, result)
+            return result
+
+        return self._write(
+            principal,
+            idempotency_key,
+            rationale,
+            run,
+        )
+
+    def search_register(self, principal: Principal, query: str, limit: int = 20) -> dict:
+        state = self.store.read()
+        words = [w for w in re.split(r"\s+", (query or "").lower()) if w]
+        if not words:
+            raise AletheiaError("invalid_input", "query is empty")
+
+        def score(*texts: str | None) -> int:
+            hay = " ".join(t for t in texts if t).lower()
+            return sum(1 for w in words if w in hay)
+
+        hits: list[tuple[int, dict]] = []
+        for risk in state.risks.values():
+            if not self._can_see(state, principal, risk.scope_id):
+                continue
+            s = score(
+                risk.spec.title,
+                risk.spec.description,
+                risk.spec.reference_class,
+                risk.spec.arises_from,
+            )
+            if s:
+                hits.append((s, {"type": "risk"} | self._risk_summary(risk)))
+        for prop in state.proposals.values():
+            if prop.status == "pending" and self._can_see(state, principal, prop.scope_id):
+                if prop.kind != "new_risk":
+                    continue
+                s = score(prop.spec.title, prop.spec.description, prop.spec.reference_class)
+                if s:
+                    hits.append(
+                        (
+                            s,
+                            {
+                                "type": "pending_proposal",
+                                "proposal_id": prop.id,
+                                "title": prop.spec.title,
+                                "scope_id": prop.scope_id,
+                            },
+                        )
+                    )
+        for d in state.drivers.values():
+            s = score(d.name, d.description)
+            if s:
+                hits.append((s, {"type": "driver", "driver_id": d.id, "name": d.name}))
+        hits.sort(key=lambda h: -h[0])
+        return {"results": [h[1] for h in hits[: max(1, min(int(limit), 50))]]}
+
+    def _driver_view(
+        self, state: RegisterState, principal: Principal, d: Driver, trials: exp.Trials
+    ) -> dict:
+        belief = inference.driver_belief(d)
+        out = {
+            "driver_id": d.id,
+            "name": d.name,
+            "description": d.description,
+            # Present in this share of simulated years, influences included.
+            "probability_in_a_year": _p(trials.driver(d.id).mean()),
+            "held_as": "a belief updated by evidence" if belief else "a fixed number",
+            "persistent": d.persistent,
+            "later": [x.model_dump() for x in d.later],
+            "influenced_by": [
+                {
+                    "driver_id": i.driver_id,
+                    "name": state.drivers[i.driver_id].name,
+                    "odds_multiplier": i.odds_multiplier,
+                }
+                for i in d.influenced_by
+            ],
+            "influences": sorted(
+                o.name
+                for o in state.drivers.values()
+                if any(i.driver_id == d.id for i in o.influenced_by)
+            ),
+            "risks": [
+                {
+                    "risk_id": r.id,
+                    "title": r.spec.title,
+                    "frequency_multiplier": link.frequency_multiplier,
+                    "requires": link.requires,
+                }
+                for r in state.active_risks()
+                for link in r.spec.drivers
+                if link.driver_id == d.id and self._can_see(state, principal, r.scope_id)
+            ],
+        }
+        if belief:
+            out["on_its_own"] = self._probability_summary(belief)
+            out["evidence_count"] = len(d.evidence)
+        return out
+
+    @staticmethod
+    def _probability_summary(belief) -> dict:
+        from scipy import stats
+
+        dist = stats.beta(belief.a, belief.b)
+        return {
+            "mean": _p(belief.a / (belief.a + belief.b)),
+            "p5": _p(dist.ppf(0.05)),
+            "p50": _p(dist.ppf(0.5)),
+            "p95": _p(dist.ppf(0.95)),
+            "evidence_weight_years": round(belief.a + belief.b, 2),
+        }
+
+    def _probability_moves(self, before, after) -> dict:
+        """How far a driver's yearly probability moves: its middle and 90%
+        range before and after, and how many times its mean is multiplied."""
+
+        def view(belief):
+            return {
+                k: v
+                for k, v in self._probability_summary(belief).items()
+                if k != "evidence_weight_years"
+            }
+
+        b, a = view(before), view(after)
+        return {
+            "unit": "probability the condition is present in a year",
+            "from": b,
+            "to": a,
+            "mean_times": round(a["mean"] / b["mean"], 2) if b["mean"] else None,
+        }
+
+    def list_drivers(self, principal: Principal) -> dict:
+        state = self.store.read()
+        trials = exp.Trials(state, self.store)
+        return {
+            "drivers": [
+                self._driver_view(state, principal, d, trials)
+                for d in sorted(state.drivers.values(), key=lambda d: d.name)
+            ]
+        }
+
+    def get_driver(self, principal: Principal, driver_id: str) -> dict:
+        """One driver, and how its belief was reached."""
+        state = self.store.read()
+        d = state.drivers.get(driver_id) if isinstance(driver_id, str) else None
+        if d is None:
+            raise _not_found("driver")
+        out = self._driver_view(state, principal, d, exp.Trials(state, self.store))
+        if d.prior is not None:
+            chain = [
+                {
+                    "step": "prior",
+                    "from_range": d.range.model_dump(),
+                    "summary": self._probability_summary(d.prior),
+                }
+            ]
+            for n, ev in enumerate(d.evidence, 1):
+                belief = inference.driver_belief(d.model_copy(update={"evidence": d.evidence[:n]}))
+                chain.append(
+                    {"step": "evidence"}
+                    | self._evidence_view(ev)
+                    | {"summary": self._probability_summary(belief)}
+                )
+            out["chain"] = chain
+        return out
