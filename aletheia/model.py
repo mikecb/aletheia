@@ -1082,6 +1082,7 @@ EntryType = Literal[
     "obligations_read",
     "tiers_read",
     "third_parties_read",
+    "feed_granted",
     "control_results_counted",
     "evidence_applied",
     "draft_created",

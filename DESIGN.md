@@ -1234,7 +1234,14 @@ Step 3 built: the `criticality-tiers` and `third-parties` readers
 third parties on `list_systems`, and `ingest sanctions` screening the
 register when `--suppliers` is not given (task `sanctions-register`, run
 once `ALETHEIA_PALLAS_URL` is set: a schedule task may now list `needs`).
-Step 4 not built. Mike chose the
+Step 4 built in Aletheia: the `risk` feed (`riskfeed.py`, `feedsvc.py`),
+served by the web view at `/feeds/v1/risk/*` to service clients granted
+it (`grant-feed`, ledger entry `feed_granted`, risk function in person),
+money figures only with `risk-figures`. It is worked out by the schedule
+task `risk-feed` every 15 minutes rather than on every tick, since each
+met obligation costs a what-if; lines are kept in `published_lines`, and
+only the current view is held (no `as_of` before the last change). Its
+place in Pallas's four-service test is a Pallas change. Mike chose the
 four calls below by the platform's goal: one view of policy (Pallas),
 current state (Nomos), risk (here) and anomalies (Horae), joined by Nomos's
 system id.

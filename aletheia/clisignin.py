@@ -34,6 +34,7 @@ IN_PERSON = frozenset(
     {
         "bootstrap",
         "grant-role",
+        "grant-feed",
         "set-driver",
         "set-condition",
         "set-indicator",

@@ -237,6 +237,30 @@ class OidcVerifier:
             raise AuthError("the sign-in response does not match the request")
         return claims
 
+    def feed_reader(self, token: str) -> str:
+        """The service client a bearer token on a feed endpoint is for
+        (DESIGN 10.8). A service's token, got by the client-credentials
+        grant, is issued for the client that asked for it, as Pocket ID does:
+        it is accepted when signed, in date, naming that client as its
+        audience and as itself, and carrying no person. What the client may
+        read is what the risk function granted it."""
+        try:
+            unverified = jwt.decode(token, options={"verify_signature": False})
+        except jwt.PyJWTError:
+            raise AuthError("that is not a signed token") from None
+        client = unverified.get("client_id") or unverified.get("azp")
+        if not isinstance(client, str) or not client.strip():
+            raise AuthError("the token names no client")
+        claims = self.verify(token, audience=client)
+        if (claims.get("client_id") or claims.get("azp")) != client or claims.get("sub") not in (
+            client,
+            f"client-{client}",
+        ):
+            raise AuthError("the token is not a service client's own")
+        if claims.get("email_verified") or claims.get("act"):
+            raise AuthError("the token is not a service client's own")
+        return client
+
     def agent_token(self, token: str) -> tuple[dict, str, str | None]:
         """The claims of a token on the tool interface, the person it acts
         for, and the agent carrying it (STACK 8).

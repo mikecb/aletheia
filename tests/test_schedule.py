@@ -63,6 +63,7 @@ def test_the_shipped_schedule_parses_and_runs_nothing_until_configured():
         "kev",
         "sanctions",
         "sanctions-register",
+        "risk-feed",
         "calibrate",
     }
     every = {t.name: t.every for t in shipped}
@@ -70,7 +71,7 @@ def test_the_shipped_schedule_parses_and_runs_nothing_until_configured():
     assert every["kev"] == every["sanctions"] == timedelta(days=1)
     assert every["calibrate"] == timedelta(days=30)
     configured = [t.name for t in shipped if t.argv({}) is not None]
-    assert configured == ["calibrate"]
+    assert configured == ["risk-feed", "calibrate"]
     nomos = next(t for t in shipped if t.name == "nomos-findings")
     argv = nomos.argv({"ALETHEIA_NOMOS_URL": "https://nomos.internal"})
     assert argv[argv.index("--url") + 1] == "https://nomos.internal"

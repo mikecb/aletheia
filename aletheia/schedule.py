@@ -18,7 +18,7 @@ also list `needs = ["NAME", ...]`: variables that must be set for it to run
 although its command does not name them.
 
 Only commands that need no person may be scheduled: reading signals and
-feeds, calibration, and queueing agent jobs. Nothing that is done `--as`
+feeds, publishing Aletheia's own, calibration, and queueing agent jobs. Nothing that is done `--as`
 someone can be, since the worker is no one. When each task last ran is kept
 in the store, so a restart does not run them all again; a task that failed is
 tried again after an hour, or sooner if it runs more often than that."""
@@ -39,7 +39,7 @@ from .model import AletheiaError
 from .store import Store
 
 # The commands a schedule may run. None of them acts for a person.
-ALLOWED = ("ingest", "calibrate", "plan-jobs")
+ALLOWED = ("ingest", "calibrate", "plan-jobs", "publish-feeds")
 RETRY = timedelta(hours=1)
 _EVERY = re.compile(r"^\s*(\d+)\s*([mhd])\s*$")
 _UNITS = {"m": "minutes", "h": "hours", "d": "days"}

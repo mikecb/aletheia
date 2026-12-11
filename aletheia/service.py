@@ -14,6 +14,7 @@ from .conditionsvc import ConditionMixin
 from .controlsvc import ControlMixin
 from .decisionsvc import DecisionMixin
 from .driversvc import DriverMixin
+from .feedsvc import FeedMixin
 from .humansvc import HumanMixin
 from .notifysvc import NotifyMixin
 from .proposalsvc import ProposalMixin
@@ -44,6 +45,7 @@ class Service(
     DriverMixin,
     ControlMixin,
     NotifyMixin,
+    FeedMixin,
     ServiceBase,
 ):
     """Every operation Aletheia offers."""
