@@ -103,6 +103,71 @@ def test_the_later_posts_move_the_register_as_their_write_up_says(ai_out):
     assert ("Governments", "intangible:life_and_safety") in [tuple(b) for b in later["g_breaches"]]
 
 
+def test_the_newer_engine_holds_what_the_first_passes_entered_by_hand(ai_out):
+    later = ai_out["9_what_the_later_posts_change"]["f_when_tests_can_be_gamed"]
+    new = ai_out["10_with_the_newer_engine"]
+
+    # Loss of freedom is a class of its own, and naming it changes no figure.
+    classes = dict(tuple(c) for c in new["a_harm_classes"])
+    assert classes["loss_of_freedom"] == 3 and classes["integrity"] == 0
+    named = new["a_freedom_as_its_own_harm"]
+    assert "integrity" not in named["twelve_months"]
+    assert named["twelve_months"]["loss_of_freedom"] == later["twelve_months"]["integrity"]
+    assert named["ten_years"]["by_harm"]["loss_of_freedom"] == pytest.approx(
+        later["ten_years"]["by_harm"]["integrity"], abs=0.01
+    )
+    breaches = [tuple(b) for b in new["e_breaches"]]
+    assert ("Governments", "intangible:loss_of_freedom") in breaches
+    assert ("Civilisation", "irreversible:loss_of_freedom") in breaches
+    assert not [b for b in breaches if b[1].endswith(":integrity")]
+
+    # Displacement raises backlash and lock-in; their own rates are as entered.
+    assert new["b_displacement_waits_for"]["status"] == "accepted"
+    for got in new["b_rates_a_year"].values():
+        assert float(got["on_its_own"]) == pytest.approx(got["before"], abs=1e-6)
+        assert float(got["after"]) > 1.15 * got["before"]
+    raised = new["b_displacement_raises_them"]["ten_years"]
+    for title in (
+        "Backlash against AI turns to violence",
+        "Hypergrowth locks wealth and power in with those who own the AI",
+    ):
+        assert raised["by_risk"][title] > 1.3 * named["ten_years"]["by_risk"][title]
+    assert raised["by_harm"]["life_and_safety"] > named["ten_years"]["by_harm"]["life_and_safety"]
+
+    # Pacing moves the drivers: arrival later, an autocracy likelier, and it
+    # waits for the owner of the risks behind the driver it raises.
+    assert new["c_pacing_waits_for"]["status"] == "pending"
+    assert new["c_pacing_waits_for"]["still_needs"] == [{"scope": "Governments", "owner": "states"}]
+    arrival, lead = (new["c_drivers"][d] for d in ("drv_powerful_ai", "drv_autocracy_ahead"))
+    assert float(arrival["chance_in_a_year"]) < float(arrival["chance_in_a_year_without_pacing"])
+    assert float(lead["chance_in_a_year"]) > float(lead["chance_in_a_year_without_pacing"])
+    paced = new["c_pacing_delays_arrival"]["ten_years"]["powerful_ai_present_in_year"]
+    unpaced = raised["powerful_ai_present_in_year"]
+    assert paced["5"] < unpaced["5"] and paced["10"] > 0.9
+    rates = new["c_rates_a_year"]
+    none, by_hand, delay = (
+        rates[k] for k in ("with_no_pacing", "as_step_9_entered_it", "as_a_delay_to_arrival")
+    )
+    # Entered by hand it reached two risks and raised a third. Entered on the
+    # drivers it reaches the risks nobody named.
+    assert by_hand["labour"] == none["labour"] and by_hand["bio"] == none["bio"]
+    assert by_hand["power"] > none["power"]
+    for key in ("autonomy", "botnet", "bio", "labour", "backlash"):
+        assert delay[key] < none[key]
+
+    # Tests are gamed less often than the flat 40% before arrival and more after.
+    gamed = new["d_chance_tests_are_gamed"]
+    assert gamed["this_year"]["tests_gamed"] < 0.4
+    assert gamed["follows"][0]["chances_when_present"]["tests_gamed"] > 0.5
+    autonomy = "AI systems act against humanity at scale"
+    assert (
+        new["d_gamed_tests_follow_arrival"]["ten_years"]["by_risk"][autonomy]
+        >= new["c_pacing_delays_arrival"]["ten_years"]["by_risk"][autonomy]
+    )
+    top = dict(tuple(x) for x in new["e_money_view"]["top"])
+    assert int(top["Labour displacement faster than people can adapt"].rstrip("%")) > 60
+
+
 def test_the_quantum_stress_test_shows_what_its_write_up_claims():
     from examples import quantum_risk
 

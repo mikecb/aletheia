@@ -12,7 +12,9 @@ Interpretability" (April 2025) is about one defence. All three were read in
 full. A second pass (step 9 of the example, and "Four later posts" below)
 adds four shorter posts the first did not use: "On DeepSeek and Export
 Controls" (January 2025), "Policy on the AI Exponential" (June 2026), "We Must
-Pace the Frontier" (September 2026) and its Part 2 (November 2026).
+Pace the Frontier" (September 2026) and its Part 2 (November 2026). A third
+pass (step 10, and "Entered again with the newer engine" below) adds no
+source. It enters again four things the engine could not hold at the time.
 
 **Whose numbers.** The essays give structure, magnitudes, conditions and
 evidence. They give almost no probabilities: he writes that nothing in the risk
@@ -117,10 +119,10 @@ those choices. The register is `examples/ai_risk.py`; run it with
    and carried over the longer horizon. It is shown and not limited: the engine
    makes the externality visible to the people who own the risk, and holds
    nobody to it.
-7. **Harm classes** (since addressed: the risk function now defines them;
-   the example still uses the first three). There is no class for loss of freedom or for
-   concentration of power; integrity was the nearest fit and is not the same
-   thing.
+7. **Harm classes** (since addressed: the risk function now defines them,
+   and step 10 gives loss of freedom its own). There was no class for loss of
+   freedom or for concentration of power; integrity was the nearest fit and is
+   not the same thing.
 8. **Unknown unknowns** (since addressed). His fifth category could not be
    entered. The register was silent about it, and silence read as zero. A
    scope now carries a stated allowance for what the register does not
@@ -291,17 +293,102 @@ What each does here:
 
 Still missing, and shown by the posts:
 
-- **A control cannot move a driver** (it now can; see below). Pacing works by slowing arrival and costs
-  by letting an autocracy catch up. Both are changes to drivers. The register
-  can only enter it as a cut in two risks and a rise in a third.
-- **Risks still cannot cause risks** (gap 4; they now can, see below). Backlash and lock-in follow labour
-  displacement in his account; here they are independent.
-- **No harm class for loss of freedom** (gap 7; the engine can now be given
-  one, see below). Lock-in, seizure of power and domestic abuse all go to
-  integrity, which now carries most of what cannot be undone.
+- **A control cannot move a driver** (it now can; see the next section).
+  Pacing works by slowing arrival and costs by letting an autocracy catch up.
+  Both are changes to drivers. Step 9 could only enter it as a cut in two
+  risks and a rise in a third.
+- **Risks still cannot cause risks** (gap 4; they now can, see the next
+  section). Backlash and lock-in follow labour displacement in his account;
+  in step 9 they are independent.
+- **No harm class for loss of freedom** (gap 7; there now is one, see the
+  next section). In step 9 lock-in, seizure of power and domestic abuse all go
+  to integrity, which carries most of what cannot be undone.
 - **Arrival is still one driver.** The posts separate capability (models
   that can do the work) from self-improvement (models that build their
   successors). The register has one "powerful AI exists".
+
+## Entered again with the newer engine
+
+Step 10 adds nothing he said. It takes the register as step 9 left it and
+enters again the four things that step had to approximate, each with the
+feature built for it since. Steps 1 to 9 are untouched, so every figure above
+still stands. The new numbers are ours, as before.
+
+| What step 9 did | What step 10 does |
+|---|---|
+| Seizure of power, a democracy turning AI on its people and lock-in filed under integrity | A harm class of its own, loss of freedom, usually irreversible; the three risks moved to it and the limits held for it by name |
+| Backlash and lock-in independent of labour displacement | A displacement year makes backlash three times as frequent for the rest of that year and two more, and lock-in twice as frequent for five more |
+| Pacing as a cut to autonomy and the botnet and a 1.1 rise in seizure of power | One control that halves the odds of arrival in a year it holds, and multiplies by 1.5 the odds that an autocracy is at the frontier |
+| Tests gamed with a flat 40% chance a year | 15% in a year without powerful AI, with the odds multiplied by 8 once it exists (59%) |
+
+What the engine said, each row adding to the one above:
+
+| | Life and safety, 12 months | 10 years | Loss of freedom, 12 months | 10 years | of which cannot be undone |
+|---|---|---|---|---|---|
+| As step 9 left it (freedom read as integrity) | about 4.4% | about 49% | about 9.7% | about 84% | about 77% |
+| Loss of freedom as its own class | about 4.4% | about 49% | about 9.7% | about 84% | about 77% |
+| Displacement raises backlash and lock-in | about 5.5% | about 68% | about 10.2% | about 92% | about 86% |
+| Pacing as a delay to arrival | about 5.1% | about 66% | about 8.5% | about 87% | about 81% |
+| Gamed tests follow arrival | about 5.1% | about 67% | about 8.5% | about 87% | about 81% |
+
+- **Naming the harm changes no figure and changes what is asked.** The same
+  9.7% and 84% now stand against a limit for loss of freedom, the breaches
+  are opened in that name, and integrity holds no risk at all. A reader of
+  step 9 had to know that integrity was standing in for something else.
+- **The link from displacement moves the figures as much as anything in
+  the test.**
+  Displacement is frequent here (about 0.6 events a year), so backlash and
+  lock-in spend most years raised. Backlash goes from about 1.6% to 2.5% a
+  year and from 21% to 41% over ten; lock-in from 26% to 40% over ten. The
+  ten-year chance of a life-and-safety catastrophe rises by 19 points, about
+  what the later posts' evidence and new risks added. The rates step 9 entered are kept and
+  now read as the rate in a year with no displacement, so the size of the
+  rise is our choice. What the structure adds is that these harms now come in
+  the same years as displacement, and that anything which lowers displacement
+  lowers them.
+- **Entered on the drivers, pacing reaches every risk, and the sign on
+  seizure of power turns over.** Arrival this year falls from about 42% to
+  34%, and an autocracy at the frontier rises from about 18% to 21%. Rates a
+  year:
+
+  | | No pacing | As step 9 entered it | As a delay to arrival |
+  |---|---|---|---|
+  | Autonomy | 1.60% | 1.32% | 1.27% |
+  | Botnet | 7.1% | 5.9% | 6.2% |
+  | Biological attack | 0.81% | 0.81% | 0.73% |
+  | Seizure of power | 3.7% | 4.4% | 3.3% |
+  | Labour displacement | 63% | 63% | 58% |
+  | Backlash | 2.5% | 2.5% | 2.2% |
+
+  Step 9 told the engine that pacing raises seizure of power. Step 10 tells
+  it only what he said, that pacing lets an autocracy catch up, and the
+  engine works out the rest: seizure of power depends on arrival as well, and
+  with these numbers the later arrival outweighs the narrower lead. That is a
+  finding about the register and not about the world. It says the hand-entered
+  1.1 carried a conclusion the structure does not support unless the
+  autocracy multiplier is a good deal larger than the one we chose.
+- **Pacing buys months, not "an extra year or two".** Powerful AI is present
+  by the fifth year in 85% of trials against 91%, and by the tenth in 97%
+  against 99%. A control believed to hold 30% to 70% of the time, halving the
+  odds when it does, cannot do more against an arrival this likely. To get his
+  year or two the register would need pacing to be far more reliable than
+  "all it takes is the defection of one company" suggests.
+- **Raising a driver takes more signatures than raising a risk.** The pacing
+  control was held until the governments accepted it, as in step 9, but for a
+  different reason: it makes a driver likelier, so it waits for the owner of
+  every risk behind that driver.
+- **Gamed tests following arrival cost about what the flat 40% did.** The
+  chance this year is 30%, and 59% in a year powerful AI exists. Over ten
+  years autonomy rises from 15.1% to 15.6%. The cost does land in the years
+  the planned defences count, as predicted above, but autonomy is counted
+  once and most of its ten-year chance is already set by then.
+- **Money is unmoved.** Labour displacement is still 78% of the tail.
+
+What step 10 does not do. The multipliers on the new links are stated, not
+learned: nothing in the record updates them. A quiet year on backlash or
+lock-in is not scaled for whether displacement happened in it. And arrival is
+still one driver (see above), so pacing cannot slow self-improvement without
+also slowing capability.
 
 ## What would close the gaps
 
@@ -314,29 +401,26 @@ In rough order of value for the effort:
    linked controls, and a condition can now follow a driver
    (`set-condition --follows DRIVER:ODDS`), so the odds it is out of its
    usual band rise in the simulated years the driver is present and the
-   controls linked to it fail exactly then. The example has not been
-   re-entered with "models game their evaluations" following arrival, so its
-   figures still use the fixed 40% a year.
+   controls linked to it fail exactly then. Step 10 enters "models game their
+   evaluations" this way.
 5. **An "unmodelled" allowance.** Done: see gap 8 above.
 6. **More harm classes**, or let the risk function define them. Done: the
    risk function defines a class (`aletheia set-harm-class`), with whether its
    harm usually cannot be undone; risks and limits name only defined classes,
-   and a class is retired once its risks have moved. The example in this
-   document has not been re-entered with a class for loss of freedom, so its
-   figures still put those risks under integrity.
+   and a class is retired once its risks have moved. Step 10 defines loss of
+   freedom and moves three risks to it.
 7. **Controls that change a driver.** Pacing and export controls act on when
    powerful AI arrives and who has it first, not on any one risk. Done: a
    control names the drivers it moves (`moves_drivers`), with an odds
    multiplier applied in the years it works, and one that raises a driver
-   waits for the owners of the risks behind it. The example still enters
-   pacing as cuts to two risks and a rise in a third.
-
+   waits for the owners of the risks behind it. Step 10 enters pacing this
+   way.
 8. **Risks that cause other risks** (gap 4). Done: a risk names the risks it
    raises (`raises`), each with a frequency multiplier for the rest of the
    simulated year it happens in and a number of following years; the
    consequence keeps its own owner, controls and harm class, and its owner
-   sees what raises it. The example still enters backlash and lock-in as
-   independent of labour displacement.
+   sees what raises it. Step 10 has labour displacement raise backlash and
+   lock-in.
 
 The first two are also what the longer-horizon company risks would need:
 regulatory change, a technology shift, a slow loss of licence to operate.
