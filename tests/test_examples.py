@@ -9,8 +9,14 @@ def stays_all(out):
     return out["8_horizon"]["arrival_is_permanent"]["by_harm"]["life_and_safety"]
 
 
-def test_the_ai_risk_stress_test_shows_what_its_write_up_claims():
-    out = ai_risk.main()
+@pytest.fixture(scope="module")
+def ai_out():
+    # Slow: it simulates the ten-year horizon six times. Run it once.
+    return ai_risk.main()
+
+
+def test_the_ai_risk_stress_test_shows_what_its_write_up_claims(ai_out):
+    out = ai_out
     bare = out["1_before_defences"]["life_and_safety"]
     defended = out["2_with_defences_as_stated"]["life_and_safety"]
     evidenced = out["5_after_his_evidence"]["life_and_safety"]
@@ -49,6 +55,52 @@ def test_the_ai_risk_stress_test_shows_what_its_write_up_claims():
     assert allowed == pytest.approx(1.25 * evidenced, rel=0.001)
     assert fresh["1"] == stays["1"] == allowed
     assert stays["10"] > 1.5 * fresh["10"]
+
+
+def test_the_later_posts_move_the_register_as_their_write_up_says(ai_out):
+    out = ai_out
+    later = out["9_what_the_later_posts_change"]
+    january = out["8_horizon"]["arrival_is_permanent"]
+
+    def harm(step, when="twelve_months"):
+        got = later[step][when]
+        return got["by_harm"] if when == "ten_years" else got
+
+    # A shorter clock and what has been seen since raise both measures.
+    first = out["5b_with_an_allowance_for_the_unforeseen"]["life_and_safety"]
+    assert first < harm("b_after_the_clock_and_the_lead")["life_and_safety"]
+    assert 2 * first < harm("c_after_what_has_been_seen")["life_and_safety"]
+    assert (
+        january["by_harm"]["life_and_safety"]["10"]
+        < harm("c_after_what_has_been_seen", "ten_years")["life_and_safety"]
+    )
+    # Pacing waits for the owner of the risk it raises, then trades one for the other.
+    assert all(v["status"] == "pending" for v in later["d_pacing_waits_for"].values())
+    pacing = later["d_pacing"]
+    assert pacing["autonomy"]["after"] < pacing["autonomy"]["before"]
+    assert pacing["botnet"]["after"] < pacing["botnet"]["before"]
+    assert pacing["power"]["after"] > pacing["power"]["before"]
+    # Planned defences barely move the year and do move the decade.
+    seen, planned = "c_after_what_has_been_seen", "e_with_promised_defences"
+    assert harm(planned)["life_and_safety"] > 0.85 * harm(seen)["life_and_safety"]
+    assert (
+        harm(planned, "ten_years")["life_and_safety"]
+        < 0.9 * harm(seen, "ten_years")["life_and_safety"]
+    )
+    undone = later[planned]["ten_years"]["cannot_be_undone"]["life_and_safety"]
+    assert undone < 0.7 * later[seen]["ten_years"]["cannot_be_undone"]["life_and_safety"]
+    # Tests that can be gamed weaken the planned defences.
+    gamed = "f_when_tests_can_be_gamed"
+    assert (
+        harm(gamed, "ten_years")["life_and_safety"] > harm(planned, "ten_years")["life_and_safety"]
+    )
+    assert len(later["f_controls_weakened_when_tests_are_gamed"]) == 7
+    # The plans are dated, and the horizon lists them.
+    assert len(later["g_dated_changes"]) == 6
+    # The botnet is priced and still nearly invisible beside labour.
+    top = dict(later["g_money_view"]["top"])
+    assert int(top["Labour displacement faster than people can adapt"].rstrip("%")) > 60
+    assert ("Governments", "intangible:life_and_safety") in [tuple(b) for b in later["g_breaches"]]
 
 
 def test_the_quantum_stress_test_shows_what_its_write_up_claims():

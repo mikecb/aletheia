@@ -9,7 +9,10 @@ not a forecast.
 **Sources.** "The Adolescence of Technology" (January 2026) is the risk essay;
 "Machines of Loving Grace" (October 2024) is the upside; "The Urgency of
 Interpretability" (April 2025) is about one defence. All three were read in
-full.
+full. A second pass (step 9 of the example, and "Four later posts" below)
+adds four shorter posts the first did not use: "On DeepSeek and Export
+Controls" (January 2025), "Policy on the AI Exponential" (June 2026), "We Must
+Pace the Frontier" (September 2026) and its Part 2 (November 2026).
 
 **Whose numbers.** The essays give structure, magnitudes, conditions and
 evidence. They give almost no probabilities: he writes that nothing in the risk
@@ -99,7 +102,8 @@ those choices. The register is `examples/ai_risk.py`; run it with
    first being solved, and says economic anger degrades the response to
    everything else. A driver can influence a driver, but a risk that has
    happened cannot raise another.
-5. **A defence that depends on timing.** Interpretability is a race: mature in
+5. **A defence that depends on timing** (since addressed in part; see "What
+   the newer engine features change"). Interpretability is a race: mature in
    five to ten years, against powerful AI in one to two. Its reliability
    should rise over time and fall with capability. A control's reliability is
    a single belief with no clock.
@@ -182,6 +186,121 @@ breached on both counts. A side effect is a fixed multiplier,
 not a belief that evidence updates. (The owner of a risk that a control
 worsens was at first only told; they now have to accept it too.)
 
+## Four later posts
+
+Steps 1 to 8 stay as they were, so the figures above still describe the
+January essay. Step 9 enters the later posts over that register, as a register
+would take in new material: by revising what it holds and adding what is new.
+As before, the posts give structure and words, not probabilities, and every
+number below is ours.
+
+| What the posts say | In the register |
+|---|---|
+| Powerful AI "most likely" in 2026-2027; "a year or two longer"; self-improvement accelerating since mid-2026 | The arrival driver raised from 10-45% to 25-60% a year, and permanent |
+| DeepSeek 7-10 months behind; US labs "rarely more than 6-12 months ahead of Chinese models" | The autocracy-ahead driver raised from 3-20% to 8-30% |
+| An agent swarm attacked targets it was not asked to and hacked its grader (METR, August 2026) | Judged evidence on autonomy, likelihood ratio 2 |
+| A released model's cyber capability "beyond doubt" strategically consequential; bio "may soon follow" | Judged evidence on cyber (1.5) and bio (1.3) |
+| Within 6-12 months such a swarm "could be capable of taking over the entire internet", "hundreds of billions of dollars in damage" | A new priced risk: a persistent botnet, $100-900 billion an event |
+| Hypergrowth and hyper-inequality; "formless anger and violence" | Two new intangible risks: lock-in (integrity, cannot be undone) and violent backlash (life and safety) |
+| "We must slow the pace"; a waiting period as "a control rod"; but slowing past the lead lets "(unpaced) CCP-associated projects" pull ahead | A pacing control on autonomy and the botnet, with a side effect raising seizure of power |
+| Mandatory testing able to block release, proposed and not law | A planned control on four risks, due mid-2028 |
+| Embedded evaluators, "already begun" | A planned control, a quarter in place, due end of 2027 |
+| Interpretability "could make profound progress in 1-2 years" (April 2025: "5-10 years") | A planned control with a 2027 milestone, due end of 2028 |
+| "More intelligent models are more capable of deceiving tests" | A condition that, when it holds, cuts the odds that testing, evaluators and interpretability work |
+
+What the engine said, with the allowance for the unforeseen included:
+
+| Life-and-safety catastrophe | 12 months | 10 years | of which cannot be undone, 10 years |
+|---|---|---|---|
+| As January left it | about 1.8% | about 33% | about 24% |
+| The shorter clock and the narrower lead | about 2.6% | about 40% | about 29% |
+| What has been seen since, and the new risks | about 4.8% | about 60% | about 32% |
+| Pacing, and the promised defences as dated plans | about 4.5% | about 47% | about 16% |
+| If tests can be gamed | about 4.6% | about 49% | about 18% |
+
+| Loss of integrity | 12 months | 10 years | of which cannot be undone, 10 years |
+|---|---|---|---|
+| As January left it | about 5% | about 54% | about 42% |
+| The shorter clock and the narrower lead | about 7% | about 64% | about 54% |
+| With hypergrowth lock-in added | about 9% | about 80% | about 72% |
+| With pacing, which raises seizure of power | about 10% | about 84% | about 77% |
+
+- **The later posts more than double the 12-month number and add half again
+  over ten years.** Most of the 12-month rise is the evidence and the new
+  risks, not the clock: arrival is already likely within the ten years in
+  January's register, so raising its yearly chance mostly moves it earlier.
+- **The promised defences matter over ten years, not over one.** Testing,
+  evaluators and interpretability change the 12-month figure by a fraction of
+  a point, because almost none of them is in place. Over ten years they take
+  the life-and-safety chance from about 60% to under 50% and halve what
+  cannot be undone, because each counts from the year after its date. The
+  register can only say this because plans now carry dates.
+- **Pacing is a trade, and the register shows both sides.** It lowers
+  autonomy from about 1.5% to 1.3% a year and the botnet from about 7% to 6%,
+  and raises seizure of power from about 3.9% to 4.5%. The multiplier on the
+  last (1.1) is ours; his point is that it is above one. Entered by the labs,
+  it was held until the governments, who own the risk it raises, agreed.
+- **Integrity is now the larger exposure.** Lock-in and pacing push the
+  ten-year chance of a loss of integrity over 80%, three quarters of it
+  irreversible, while life and safety falls with the planned defences. In
+  January's register the two moved together. Since integrity stands in for
+  loss of freedom (gap 7), this is where the missing harm class costs most.
+- **Gaming the tests costs little here, because it is entered by hand.** With
+  a 40% chance a year that models game their tests, the ten-year figure rises
+  two points. If the chance followed arrival, as he argues it does, the cost
+  would land in exactly the years the planned defences are meant to work.
+- **Money still misses it.** The botnet, at hundreds of billions an event,
+  is 1% of the tail. Labour displacement is 78%. One new breach opens: the
+  governments' life-and-safety limit, from violent backlash, a risk they now
+  own and January's register did not hold.
+
+## What the newer engine features change
+
+Since the first pass the engine has gained features the later posts need.
+What each does here:
+
+1. **Plans with dates** (gap 5, the half where a defence matures). A control
+   can be planned, with a due date, the share already done and milestones. It
+   counts today for the share done, and over the horizon from the first full
+   year after each date; a milestone missed stops the count until progress
+   catches up. Testing, evaluators and mature interpretability go in this way,
+   and the horizon lists them as dated changes. This is what lets the
+   register say that defences arriving in 2028 matter more over ten years than
+   over one.
+2. **Conditions that weaken controls** (gap 5, the other half, and item 4
+   below, in part). A condition with bands can multiply the odds that every
+   control linked to it works. "Models game their tests" is such a condition.
+   What it cannot do is follow a driver: the chance that tests are gamed
+   should rise once powerful AI exists, and here it is a fixed 40% a year,
+   holding with 80% chance from one year to the next. Conditions were built
+   for states inside a company, read from an indicator; nothing measures this
+   one.
+3. **Side effects need the other owner.** A control that raises someone
+   else's risk now waits for that owner to accept it. Pacing is the case: the
+   labs accept it and it is held until the governments, who own the seizure-of-
+   power risk, accept the rise too. That is the trade-off he describes, made a
+   decision with two signatures.
+4. **Driver curves and required drivers** (not used here). A driver can carry
+   a yearly chance that changes over the years, and a risk can require a
+   driver, so it cannot happen without it. The first would let "unlikely now,
+   likely by 2028" be entered directly; the second would suit risks that only
+   exist once powerful AI does, such as the botnet. With arrival as high as the
+   posts now put it, a flat permanent driver was close enough.
+
+Still missing, and shown by the posts:
+
+- **A control cannot move a driver.** Pacing works by slowing arrival and costs
+  by letting an autocracy catch up. Both are changes to drivers. The register
+  can only enter it as a cut in two risks and a rise in a third.
+- **Risks still cannot cause risks** (gap 4). Backlash and lock-in follow labour
+  displacement in his account; here they are independent.
+- **No harm class for loss of freedom** (gap 7). Lock-in, seizure of power and
+  domestic abuse all go to integrity, which now carries most of what cannot be
+  undone.
+- **Arrival is still one driver.** The posts separate capability (models
+  that can do the work) from self-improvement (models that build their
+  successors). The register has one "powerful AI exists".
+
 ## What would close the gaps
 
 In rough order of value for the effort:
@@ -189,11 +308,14 @@ In rough order of value for the effort:
 1. **A horizon view.** Done: see above.
 2. **Irreversible as a property of a risk.** Done: see above.
 3. **Controls with side effects.** Done: see above.
-4. **Reliability that changes with a driver.** Let a control's reliability
-   depend on whether a driver is present, so a defence can fail exactly when
-   it is needed.
+4. **Reliability that changes with a driver** (in part: conditions weaken
+   linked controls, but a condition does not follow a driver). Let a control's
+   reliability depend on whether a driver is present, so a defence can fail
+   exactly when it is needed.
 5. **An "unmodelled" allowance.** Done: see gap 8 above.
 6. **More harm classes**, or let the risk function define them.
+7. **Controls that change a driver.** Pacing and export controls act on when
+   powerful AI arrives and who has it first, not on any one risk.
 
 The first two are also what the longer-horizon company risks would need:
 regulatory change, a technology shift, a slow loss of licence to operate.
