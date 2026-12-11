@@ -1218,7 +1218,10 @@ The rest of phase 6:
 
 ### 10.8 Systems, obligations and the risk feed
 
-Status: designed (2026-12-11, issues 73 and 74), not built. Mike chose the
+Status: designed (2026-12-11, issues 73 and 74). Step 1 built: the
+`catalog` reader (`--kind catalog`, schedule task `nomos-catalog`), the
+`systems_read` ledger entry, `systems` on risks and controls, and
+`list_systems`. Steps 2 to 4 not built. Mike chose the
 four calls below by the platform's goal: one view of policy (Pallas),
 current state (Nomos), risk (here) and anomalies (Horae), joined by Nomos's
 system id.

@@ -18,6 +18,14 @@ run = ["ingest", "feed", "--url", "${ALETHEIA_NOMOS_URL}", "--source", "nomos",
        "--feed", "control-results", "--kind", "control-results",
        "--client-env", "ALETHEIA_NOMOS"]
 
+# Nomos's catalog: the systems risks and controls name (DESIGN 10.8), with
+# each one's name, owner and criticality tier.
+[[task]]
+name = "nomos-catalog"
+every = "15m"
+run = ["ingest", "feed", "--url", "${ALETHEIA_NOMOS_URL}", "--source", "nomos",
+       "--feed", "catalog", "--kind", "catalog", "--client-env", "ALETHEIA_NOMOS"]
+
 # Nomos's inventory changes, as signals the discovery and update agents weigh:
 # by default the systems' own events (confirmed, retired, owner, attributes,
 # composition). ALETHEIA_NOMOS_CHANGE_TYPES widens or narrows that with

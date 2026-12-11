@@ -97,6 +97,7 @@ class ControlMixin:
             "also_affects",
             "conditions",
             "outside_ref",
+            "systems",
         }
         if set(raw) - allowed:
             raise AletheiaError(
@@ -117,6 +118,7 @@ class ControlMixin:
                 "also_affects": [x.model_dump() for x in existing.also_affects],
                 "conditions": [x.model_dump() for x in existing.conditions],
                 "outside_ref": existing.outside_ref,
+                "systems": list(existing.systems),
             }
             if existing
             else {"reliability": self.DEFAULT_RELIABILITY, "included_in_estimate": False}
@@ -229,8 +231,12 @@ class ControlMixin:
                     "<source>:<its control> or <source>:<system>/<its control>",
                 )
             outside_ref = outside_ref.strip()
+        systems = self._check_systems(
+            state, raw.get("systems") or [], existing.systems if existing else None, what
+        )
         unchanged = existing is not None and existing.progress == progress
         control = Control(
+            systems=systems,
             id=control_id,
             risk_id=risk.id,
             planned_for=planned_for,
@@ -427,6 +433,8 @@ class ControlMixin:
             # are recorded as tests, read from its control-results feed. When
             # that feed has not been read for long, the test count is stale.
             "outside_ref": c.outside_ref,
+            # The Nomos systems it protects (DESIGN 10.8).
+            "systems": self._systems_view(state, c.systems),
             **(
                 {
                     "outside_feed": self._feed_health(
@@ -600,6 +608,7 @@ class ControlMixin:
         "irreversible",
         "precursor",
         "loss_to_others",
+        "systems",
     )
 
     def propose_risk_change(
@@ -647,7 +656,7 @@ class ControlMixin:
                         "changed with challenge_estimate, and a risk is moved with its scope",
                     )
                 spec = _parse(RiskSpec, risk.spec.model_dump() | changes, "changes")
-                self._check_spec(state, principal, spec)
+                self._check_spec(state, principal, spec, risk.spec)
                 change = dict(changes)
                 after.risks[risk.id].spec = spec
             proposal = Proposal(

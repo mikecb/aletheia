@@ -41,6 +41,7 @@ ALL_TOOLS = {
     "list_conditions",
     "get_condition",
     "list_feeds",
+    "list_systems",
     "record_class_data",
     "merge_reference_classes",
     "propose_risk",
@@ -93,6 +94,7 @@ READ_TOOLS = {
     "list_conditions",
     "get_condition",
     "list_feeds",
+    "list_systems",
     "what_if",
     "get_calibration",
     "get_driver",
@@ -248,8 +250,10 @@ def build_server(
         cursor: str | None = None,
         limit: int = 25,
         as_of: str | None = None,
+        system_id: str | None = None,
     ) -> dict:
-        """Risks in a scope, largest contribution to the scope's tail first."""
+        """Risks in a scope, largest contribution to the scope's tail first;
+        with `system_id`, only those that name that Nomos system."""
         return call(
             service.list_risks,
             scope_id,
@@ -260,6 +264,7 @@ def build_server(
             cursor,
             limit,
             as_of,
+            system_id,
         )
 
     @server.tool()
@@ -367,6 +372,15 @@ def build_server(
         return call(service.list_feeds)
 
     @server.tool()
+    def list_systems(include_retired: bool = False) -> dict:
+        """The systems the company runs, from Nomos's catalog: each one's
+        Nomos system id, name, owner and criticality tier, and the active
+        risks and controls you can see that name it. A risk or control names
+        the systems it bears on by these ids (`systems`); a system is never a
+        scope. `catalog` says when the catalog was last read."""
+        return call(service.list_systems, include_retired)
+
+    @server.tool()
     def get_condition(condition_id: str) -> dict:
         """One condition inside the company: its bands, the band its indicator
         measures it in now, the risks that depend on it and what each band
@@ -403,7 +417,9 @@ def build_server(
         observable expected before the risk happens, and how often; record each
         one as a near miss on the risk, and estimates are scored on them),
         optional loss_to_others (a range: what one event costs people outside
-        the company; shown beside the company's own loss, never added to it). An
+        the company; shown beside the company's own loss, never added to it),
+        optional systems [Nomos system ids from `list_systems`: the systems it
+        bears on; a system is never a scope]. An
         intangible risk sets harm_class and has no magnitude. Each estimate is a calibrated range:
         {low, high, most_likely?, confidence (default 0.9)}."""
         return call(service.propose_risk, risk, rationale, idempotency_key)
@@ -663,7 +679,8 @@ def build_server(
     ) -> dict:
         """Propose a change to a risk other than to its estimate, for its
         owner to decide: `changes` may set title, description, reference_class,
-        arises_from, drivers, or apportionment; or set `retire` to propose
+        arises_from, drivers, apportionment, or systems (the Nomos system ids
+        it bears on, from `list_systems`); or set `retire` to propose
         that the risk no longer exists. With `retire`, `duplicate_of` names the
         active risk that already covers it, when it was the same risk counted
         twice; its evidence, controls and losses stay with it, and the result

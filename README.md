@@ -329,13 +329,13 @@ judgements are applied directly; anything material appears in the owner's
 
 ### Reading Nomos
 
-Nomos publishes its findings, control results and inventory changes as feeds. Aletheia reads
+Nomos publishes its catalog of systems, findings, control results and inventory changes as feeds. Aletheia reads
 them as a service client of the identity provider: register a client for it
 (in Pocket ID, an OIDC client with a secret), give its id and secret to
 Aletheia as `ALETHEIA_NOMOS_CLIENT_ID` and `ALETHEIA_NOMOS_CLIENT_SECRET`
 beside `ALETHEIA_OIDC_ISSUER`, and list the client in Nomos's
-`NOMOS_FEED_READERS` as `<client id>=findings,control-results,inventory-changes`. Set
-`ALETHEIA_NOMOS_URL` and the worker reads all three every 15 minutes; by hand, each
+`NOMOS_FEED_READERS` as `<client id>=catalog,findings,control-results,inventory-changes`. Set
+`ALETHEIA_NOMOS_URL` and the worker reads all four every 15 minutes; by hand, each
 run reads the snapshot the first time and the changes after the last cursor
 after that:
 
@@ -346,7 +346,16 @@ uv run aletheia ingest feed --url https://nomos.example.internal --source nomos 
     --feed control-results --kind control-results --client-env ALETHEIA_NOMOS
 uv run aletheia ingest feed --url https://nomos.example.internal --source nomos \
     --feed inventory-changes --kind inventory-changes --client-env ALETHEIA_NOMOS
+uv run aletheia ingest feed --url https://nomos.example.internal --source nomos \
+    --feed catalog --kind catalog --client-env ALETHEIA_NOMOS
 ```
+
+The catalog gives the systems the company runs, by Nomos's system id, with
+each one's name, owner and criticality tier. A risk names the systems it
+bears on, and a control the systems it protects, as `systems` (Nomos ids,
+listed by `list_systems`); a system is never a scope. Only a system in the
+catalog can be named, and one Nomos retires stays on what names it, shown
+as retired.
 
 An inventory change becomes a signal (kind `inventory`) for the discovery
 and update agents: a system confirmed or retired, its owner, attributes,

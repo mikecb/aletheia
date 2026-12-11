@@ -37,8 +37,17 @@ from .svcbase import (
 class ProposalMixin:
     # --- proposals -----------------------------------------------------------
 
-    def _check_spec(self, state: RegisterState, principal: Principal, spec: RiskSpec) -> None:
+    def _check_spec(
+        self,
+        state: RegisterState,
+        principal: Principal,
+        spec: RiskSpec,
+        before: RiskSpec | None = None,
+    ) -> None:
         self._scope(state, principal, spec.scope_id)
+        spec.systems = self._check_systems(
+            state, spec.systems, before.systems if before else None, "systems"
+        )
         for link in spec.drivers:
             if link.driver_id not in state.drivers:
                 raise AletheiaError("invalid_input", f"unknown driver {link.driver_id!r}")
@@ -260,8 +269,9 @@ class ProposalMixin:
                     raise AletheiaError(
                         "invalid_input", "an amendment cannot move the risk to another scope"
                     )
+                before = spec
                 spec = _parse(RiskSpec, spec.model_dump() | amendments, "amendments")
-                self._check_spec(state, principal, spec)
+                self._check_spec(state, principal, spec, before)
             # Ranges from a source that has been overconfident are widened.
             estimator = principal.id if amendments else proposal.proposed_by
             factor = calibration.range_factor(state.calibration, calibration.source_of(estimator))

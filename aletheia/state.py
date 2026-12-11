@@ -39,6 +39,7 @@ from .model import (
     Scope,
     Settings,
     Signal,
+    System,
 )
 
 
@@ -72,6 +73,9 @@ class RegisterState(Model):
     # start of the first week not yet counted.
     outside_results: dict[str, OutsideResult] = {}
     results_counted_to: dict[str, datetime] = {}
+    # Nomos's systems, by Nomos's system id, as its catalog feed last said
+    # (DESIGN 10.8). What risks and controls name in `systems`.
+    systems: dict[str, System] = {}
     scopes: dict[str, Scope] = {}
     drivers: dict[str, Driver] = {}
     conditions: dict[str, Condition] = {}
@@ -265,6 +269,14 @@ def apply(state: RegisterState, entry: Entry) -> None:
                 state.results_counted_to[source] = control_results.week_start(entry.recorded_at)
             for line in p["results"]:
                 control_results.take(state.outside_results, source, line, entry.recorded_at)
+        case "systems_read":
+            for raw in p["systems"]:
+                known = state.systems.get(raw["id"])
+                state.systems[raw["id"]] = System(
+                    **raw,
+                    known_from=known.known_from if known else entry.recorded_at,
+                    updated_at=entry.recorded_at,
+                )
         case "control_results_counted":
             through = datetime.fromisoformat(p["through"])
             state.results_counted_to[p["source"]] = through

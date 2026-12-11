@@ -9,7 +9,7 @@ each named for a task someone actually has.
 
 **Built so far (phases 1 to 4):** `whoami`, `list_my_actions`, `get_scope`,
 `list_risks`, `get_risk`, `get_estimate_history`, `search_register`,
-`list_reference_classes`, `list_drivers`, `list_conditions`, `get_condition`, `list_feeds`, `record_class_data`, `merge_reference_classes`, `propose_risk`, `submit_evidence` (observed evidence only),
+`list_reference_classes`, `list_drivers`, `list_conditions`, `get_condition`, `list_feeds`, `list_systems`, `record_class_data`, `merge_reference_classes`, `propose_risk`, `submit_evidence` (observed evidence only),
 `decide_proposal`, `draft_budget_allocation`, `draft_scope_change` (add, move
 or merge a scope, change an owner, move a risk), `get_approval`, `what_if`, `list_breaches`,
 `get_breach`, `respond_to_breach`, `draft_acceptance`, `draft_catalogue_change`,
@@ -107,7 +107,7 @@ most material item comes first.
 | Tool | Tier | Purpose |
 |---|---|---|
 | `get_scope` | Read | One scope: owner, budget limits, current measures, state against each limit, reserve, children with their states, the top contributors to the tail, the split between losses arising inside and outside the company, what the same risks would cost people outside the company (beside the company's own loss, never added to it), the allowance included for what the register does not contain, with what the scope's own loss record suggests it should be, and its children's diversification: their tail losses taken one by one and together, how much of their tail comes from risks linked to a driver, and the credit the scope may take and already takes on its tail limit. |
-| `list_risks` | Read | Risks in a scope and, optionally, its descendants. Filters: origin, harm class, driver, staleness, response status. Ordered by contribution to the scope's tail. |
+| `list_risks` | Read | Risks in a scope and, optionally, its descendants. Filters: origin, harm class, driver, Nomos system (`system_id`), staleness, response status. Ordered by contribution to the scope's tail. |
 | `get_risk` | Read | One risk in full: description, origin, owner, apportionment, factors with current estimates, drivers, controls, responses, linked decisions and loss events, how its starting estimate was pooled with its reference class, by factor, if it was, and whether the class has moved since; the conditions it depends on; and `quiet_time_counted_from`, the date from which the engine counts time without a loss by itself, so that a quiet stretch after it is not submitted again. |
 | `get_estimate_history` | Read | The chain for one factor of one risk: starting prior (with the class's belief and the estimator's where they were pooled), each piece of evidence with its source and likelihood, and each resulting posterior. |
 | `explain_change` | Read | Why a scope's measures moved between two times, split into the owner's decisions, outside changes, and new information, with the risks responsible. |
@@ -227,6 +227,7 @@ publisher's feed by cursor with `aletheia ingest feed`.
 |---|---|---|
 | `list_conditions` | Read | Conditions in scopes the caller can see, and the band each is measured in now; `stale` when the last reading is older than expected, or its feed has not been read for longer than `ALETHEIA_FEED_STALE_HOURS` (`feed`). |
 | `list_feeds` | Read | Each publisher's feed the register reads, when it was last read in full, and whether it is stale. A control's `outside_feed` and a condition's `feed` say the same for what came from one. |
+| `list_systems` | Read | Nomos's systems, from its catalog feed: id, name, owner, criticality tier, and the active risks and controls the caller can see that name each (DESIGN 10.8). Retired ones only with `include_retired`. A risk (`propose_risk`, `propose_risk_change`) or control (`record_control`) names systems by these ids in `systems`; anyone may read the list. |
 | `get_condition` | Read | One condition: its bands, the band measured now, its indicator and where each band begins, the risks that depend on it with their multipliers, its shared `control_odds` and the controls it weakens, its scope's 12-month measures with the condition held in each band, and `red_line`, the first band (and reading) at which the scope's budget state would change. |
 
 A platform agent makes its changes with the write tools above, under a service
