@@ -187,6 +187,7 @@ class ReadMixin:
                             "since": c.learned.at.isoformat(),
                         }
                     )
+        items += self._unmet_obligations(state, principal, mine)
         now = self.store.clock()
         for risk in state.active_risks():
             if risk.scope_id not in mine:
@@ -835,6 +836,128 @@ class ReadMixin:
         return {
             "systems": out,
             "catalog": self._feed_health(self._catalog_key(state)),
+        }
+
+    # How many of a system's unmet obligations an action names; the rest are
+    # counted, and listed by list_obligations.
+    UNMET_LISTED = 20
+
+    def _unmet_obligations(self, state, principal: Principal, mine: set[str]) -> list[dict]:
+        """One action per system with obligations no control in place meets
+        (DESIGN 10.8): for the owners of the scopes whose risks name the
+        system, or the risk function where no risk does."""
+        from . import obligations
+
+        risk_function = "risk_function" in self._roles(state, principal)
+        unmet: dict[str, list] = {}
+        for k in sorted(state.obligations):
+            ob = state.obligations[k]
+            if ob.status == "active" and not obligations.meeting(state, ob):
+                unmet.setdefault(ob.system, []).append(ob)
+        items = []
+        for system_id, obs in sorted(unmet.items()):
+            scopes = obligations.naming_scopes(state, system_id)
+            if not (set(scopes) & mine if scopes else risk_function):
+                continue
+            system = state.systems.get(system_id)
+            items.append(
+                {
+                    "type": "meet_obligations",
+                    "system": system_id,
+                    "system_name": system.name if system else None,
+                    "count": len(obs),
+                    "obligations": [
+                        {
+                            "sub_control": ob.sub_control,
+                            "untrusted_statement": ob.statement,
+                            "frameworks": ob.frameworks,
+                        }
+                        for ob in obs[: self.UNMET_LISTED]
+                    ],  # fmt: skip
+                    "how": "For each, name the control that meets it with record_control "
+                    "(meets); where none on the register does, propose the one that would. "
+                    + (
+                        "No risk names this system yet: propose one, or name the system on "
+                        "the risks it bears on."
+                        if not scopes
+                        else ""
+                    ),
+                    "since": max(ob.known_from for ob in obs).isoformat(),
+                }
+            )
+        return items
+
+    def list_obligations(
+        self,
+        principal: Principal,
+        system_id: str | None = None,
+        unmet_only: bool = False,
+        cursor: str | None = None,
+        limit: int = 50,
+    ) -> dict:
+        """Pallas's expected controls (DESIGN 10.8), each with its state:
+        the publishers' current result, any exception, the gaps it is in,
+        and the controls the caller can see that say they meet it. What is
+        expected of a system is the company's policy, so anyone may read it;
+        what the register says of its risks is not."""
+        from . import obligations
+
+        state = self.store.read()
+        rows = []
+        for k in sorted(state.obligations):
+            ob = state.obligations[k]
+            if ob.status != "active" or (system_id and ob.system != system_id):
+                continue
+            met = obligations.meeting(state, ob, planned=True)
+            in_place = [c for c in met if c.planned_for is None]
+            if unmet_only and in_place:
+                continue
+            result = obligations.current_result(state, ob.system, ob.sub_control)
+            system = state.systems.get(ob.system)
+            rows.append(
+                {
+                    "system": ob.system,
+                    "system_name": system.name if system else None,
+                    "sub_control": ob.sub_control,
+                    "untrusted_statement": ob.statement,
+                    "type": ob.type,
+                    "common_control": ob.common_control,
+                    "basis": ob.basis,
+                    "frameworks": ob.frameworks,
+                    "owner": (ob.owner or {}).get("email"),
+                    "effective_from": ob.effective_from,
+                    "provisional": ob.provisional,
+                    "exception": ob.exception,
+                    "result": result[0] if result else None,
+                    "result_since": result[1].isoformat() if result else None,
+                    "gaps": [g for g, _ in obligations.gaps(state, ob)],
+                    "met_by": [
+                        {
+                            "control_id": c.id,
+                            "risk_id": c.risk_id,
+                            "planned": c.planned_for is not None,
+                        }
+                        for c in met
+                        if self._can_see(state, principal, state.risks[c.risk_id].scope_id)
+                    ],
+                    "met": bool(in_place),
+                }
+            )
+        try:
+            start = int(cursor) if cursor else 0
+            size = max(1, min(int(limit), 200))
+        except (TypeError, ValueError):
+            raise AletheiaError("invalid_input", "cursor or limit is not valid") from None
+        return {
+            "obligations": rows[start : start + size],
+            "next_cursor": str(start + size) if start + size < len(rows) else None,
+            "total": len(rows),
+            "feed": self._feed_health(
+                next(
+                    (k for k in sorted(state.feed_cursors) if k.endswith("/expected-controls")),
+                    None,
+                )
+            ),
         }
 
     @staticmethod

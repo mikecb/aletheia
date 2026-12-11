@@ -42,6 +42,7 @@ def test_every_built_tool_is_listed_with_a_description(servers):
         "get_condition",
         "list_feeds",
         "list_systems",
+        "list_obligations",
         "record_class_data",
         "merge_reference_classes",
         "propose_risk",

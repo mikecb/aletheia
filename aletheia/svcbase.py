@@ -273,6 +273,61 @@ class ServiceBase:
                 )
         return names
 
+    @staticmethod
+    def _check_meets(state, raw, before, what: str) -> list[dict]:
+        """The obligations a control says it meets (DESIGN 10.8): each one
+        Pallas expects, as {system, sub_control}, named once. One Pallas no
+        longer expects may stay where it already was, but is never newly
+        named."""
+        if not isinstance(raw, list) or not all(
+            isinstance(m, dict)
+            and set(m) == {"system", "sub_control"}
+            and all(isinstance(v, str) and v.strip() for v in m.values())
+            for m in raw
+        ):
+            raise AletheiaError(
+                "invalid_input", f"{what}: meets is a list of {{system, sub_control}}"
+            )
+        out = [
+            {"system": m["system"].strip(), "sub_control": m["sub_control"].strip()} for m in raw
+        ]
+        keys = [f"{m['system']}/{m['sub_control']}" for m in out]
+        if len(set(keys)) != len(keys):
+            raise AletheiaError("invalid_input", f"{what}: meets names an obligation twice")
+        had = {f"{m.system}/{m.sub_control}" for m in before or []}
+        for k in keys:
+            ob = state.obligations.get(k)
+            if ob is None:
+                raise AletheiaError(
+                    "invalid_input",
+                    f"{what}: {k} is not an obligation Pallas expects"
+                    + ("" if state.obligations else "; no expected controls have been read yet"),
+                )
+            if ob.status == "retired" and k not in had:
+                raise AletheiaError("invalid_input", f"{what}: Pallas no longer expects {k}")
+        return out
+
+    def _meets_view(self, state, meets) -> list[dict]:
+        """The obligations a control meets, as Pallas and its publishers say."""
+        from . import obligations
+
+        out = []
+        for m in meets:
+            ob = state.obligations.get(f"{m.system}/{m.sub_control}") if state else None
+            result = obligations.current_result(state, m.system, m.sub_control) if state else None
+            out.append(
+                {
+                    "system": m.system,
+                    "sub_control": m.sub_control,
+                    "untrusted_statement": ob.statement if ob else None,
+                    "frameworks": ob.frameworks if ob else [],
+                    "excepted": bool(ob and ob.exception),
+                    "result": result[0] if result else None,
+                    "retired": bool(ob and ob.status == "retired"),
+                }
+            )
+        return out
+
     def _systems_view(self, state, names: list[str]) -> list[dict]:
         """The systems a risk or control names, as Nomos's catalog last said."""
         out = []

@@ -98,6 +98,7 @@ class ControlMixin:
             "conditions",
             "outside_ref",
             "systems",
+            "meets",
         }
         if set(raw) - allowed:
             raise AletheiaError(
@@ -119,6 +120,7 @@ class ControlMixin:
                 "conditions": [x.model_dump() for x in existing.conditions],
                 "outside_ref": existing.outside_ref,
                 "systems": list(existing.systems),
+                "meets": [m.model_dump() for m in existing.meets],
             }
             if existing
             else {"reliability": self.DEFAULT_RELIABILITY, "included_in_estimate": False}
@@ -234,9 +236,13 @@ class ControlMixin:
         systems = self._check_systems(
             state, raw.get("systems") or [], existing.systems if existing else None, what
         )
+        meets = self._check_meets(
+            state, raw.get("meets") or [], existing.meets if existing else None, what
+        )
         unchanged = existing is not None and existing.progress == progress
         control = Control(
             systems=systems,
+            meets=meets,
             id=control_id,
             risk_id=risk.id,
             planned_for=planned_for,
@@ -435,6 +441,9 @@ class ControlMixin:
             "outside_ref": c.outside_ref,
             # The Nomos systems it protects (DESIGN 10.8).
             "systems": self._systems_view(state, c.systems),
+            # The obligations it meets: Pallas's expected controls, whose
+            # results are recorded as its tests.
+            "meets": self._meets_view(state, c.meets),
             **(
                 {
                     "outside_feed": self._feed_health(

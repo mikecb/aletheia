@@ -9,7 +9,7 @@ each named for a task someone actually has.
 
 **Built so far (phases 1 to 4):** `whoami`, `list_my_actions`, `get_scope`,
 `list_risks`, `get_risk`, `get_estimate_history`, `search_register`,
-`list_reference_classes`, `list_drivers`, `list_conditions`, `get_condition`, `list_feeds`, `list_systems`, `record_class_data`, `merge_reference_classes`, `propose_risk`, `submit_evidence` (observed evidence only),
+`list_reference_classes`, `list_drivers`, `list_conditions`, `get_condition`, `list_feeds`, `list_systems`, `list_obligations`, `record_class_data`, `merge_reference_classes`, `propose_risk`, `submit_evidence` (observed evidence only),
 `decide_proposal`, `draft_budget_allocation`, `draft_scope_change` (add, move
 or merge a scope, change an owner, move a risk), `get_approval`, `what_if`, `list_breaches`,
 `get_breach`, `respond_to_breach`, `draft_acceptance`, `draft_catalogue_change`,
@@ -228,6 +228,7 @@ publisher's feed by cursor with `aletheia ingest feed`.
 | `list_conditions` | Read | Conditions in scopes the caller can see, and the band each is measured in now; `stale` when the last reading is older than expected, or its feed has not been read for longer than `ALETHEIA_FEED_STALE_HOURS` (`feed`). |
 | `list_feeds` | Read | Each publisher's feed the register reads, when it was last read in full, and whether it is stale. A control's `outside_feed` and a condition's `feed` say the same for what came from one. |
 | `list_systems` | Read | Nomos's systems, from its catalog feed: id, name, owner, criticality tier, and the active risks and controls the caller can see that name each (DESIGN 10.8). Retired ones only with `include_retired`. A risk (`propose_risk`, `propose_risk_change`) or control (`record_control`) names systems by these ids in `systems`; anyone may read the list. |
+| `list_obligations` | Read | Pallas's expected controls (DESIGN 10.8), optionally for one system or only those no control in place meets: statement, frameworks, owner, exception, the latest published result, gaps (missing, deviating, excepted), and the visible controls that meet each. A control names what it meets with `record_control` (`meets`). |
 | `get_condition` | Read | One condition: its bands, the band measured now, its indicator and where each band begins, the risks that depend on it with their multipliers, its shared `control_odds` and the controls it weakens, its scope's 12-month measures with the condition held in each band, and `red_line`, the first band (and reading) at which the scope's budget state would change. |
 
 A platform agent makes its changes with the write tools above, under a service

@@ -17,7 +17,11 @@ indicator, an audit finding, or an anomaly Horae saw in how a system was
 behaving. An anomaly is a departure from a forecast, observed and not tested:
 it says something unusual happened, never what caused it, and many are
 harmless. An anomaly that names a Nomos inventory event is the same change
-as the inventory signal with that event id: weigh the two as one. Read the risk before judging anything about it. `get_risk` shows the
+as the inventory signal with that event id: weigh the two as one. An
+obligation signal says a control Pallas expects of a system is excepted,
+deviating or missing; where a control meets it, its weekly results already
+count as that control's tests, so do not submit the same deviation again as
+evidence. Read the risk before judging anything about it. `get_risk` shows the
 current estimate and `get_estimate_history` shows what evidence already sits
 behind it, which matters because a source is only counted once. You may read
 the pages a signal links to, and search for corroboration.

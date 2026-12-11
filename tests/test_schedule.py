@@ -55,6 +55,7 @@ def test_the_shipped_schedule_parses_and_runs_nothing_until_configured():
         "nomos-control-results",
         "nomos-inventory-changes",
         "nomos-catalog",
+        "pallas-expected-controls",
         "horae-readings",
         "horae-anomalies",
         "kev",

@@ -375,6 +375,33 @@ no control names are counted in the output as `unmatched` and otherwise
 left alone. Without the client variables, `--token-env` (by default
 `ALETHEIA_FEED_TOKEN`) holds a static bearer token instead.
 
+### Reading Pallas
+
+Pallas publishes the controls it expects of each Nomos system as its
+`expected-controls` feed (Pallas FEEDS 2, served in the family's line as its
+schema 2). Aletheia keeps each as an obligation: the sub-control's
+statement, its owner, the frameworks behind it and any exception. Register a
+client for Aletheia at the identity provider, give it to Aletheia as
+`ALETHEIA_PALLAS_CLIENT_ID` and `ALETHEIA_PALLAS_CLIENT_SECRET`, grant it
+`reader:expected-controls` in Pallas, and set `ALETHEIA_PALLAS_URL`; the
+worker then reads it every 15 minutes. By hand:
+
+```sh
+uv run aletheia ingest feed --url https://pallas.example.internal --source pallas \
+    --feed expected-controls --kind expected-controls --client-env ALETHEIA_PALLAS
+```
+
+A control says which obligations it meets with `record_control`
+(`meets: [{system, sub_control}]`); Nomos's results for that system and
+sub-control are then counted as its tests, as `outside_ref` does, which
+stays for anything else. `list_obligations` shows each obligation's state.
+An obligation no control in place meets is an action (`meet_obligations`)
+for the owners of the scopes whose risks name its system, or for the risk
+function where none does. One that Pallas says is excepted, or that Nomos
+shows deviating (`deviates`) or missing (`unbound`), becomes a signal of
+kind `obligation`, once for each time it reaches that state. Nothing creates
+a risk or a control by itself.
+
 ### Reading Horae
 
 Horae, the eventing and anomaly engine, publishes a `readings` feed per site:

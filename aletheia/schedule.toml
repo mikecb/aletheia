@@ -26,6 +26,16 @@ every = "15m"
 run = ["ingest", "feed", "--url", "${ALETHEIA_NOMOS_URL}", "--source", "nomos",
        "--feed", "catalog", "--kind", "catalog", "--client-env", "ALETHEIA_NOMOS"]
 
+# Pallas's expected controls, as obligations controls can say they meet
+# (DESIGN 10.8), as Aletheia's own service client of Pallas
+# (ALETHEIA_PALLAS_CLIENT_ID and ALETHEIA_PALLAS_CLIENT_SECRET).
+[[task]]
+name = "pallas-expected-controls"
+every = "15m"
+run = ["ingest", "feed", "--url", "${ALETHEIA_PALLAS_URL}", "--source", "pallas",
+       "--feed", "expected-controls", "--kind", "expected-controls",
+       "--client-env", "ALETHEIA_PALLAS"]
+
 # Nomos's inventory changes, as signals the discovery and update agents weigh:
 # by default the systems' own events (confirmed, retired, owner, attributes,
 # composition). ALETHEIA_NOMOS_CHANGE_TYPES widens or narrows that with
