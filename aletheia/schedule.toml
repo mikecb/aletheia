@@ -110,6 +110,14 @@ name = "sanctions"
 every = "1d"
 run = ["ingest", "sanctions", "--suppliers", "${ALETHEIA_SUPPLIERS}"]
 
+# The risk feed Aletheia publishes (DESIGN 10.8): worked out from the register
+# and published where it changed. Does nothing until a reader is granted it
+# (`grant-feed`).
+[[task]]
+name = "risk-feed"
+every = "15m"
+run = ["publish-feeds"]
+
 # Score every source against outcomes, learn the links, and send surprised
 # estimates to the calibration agent.
 [[task]]

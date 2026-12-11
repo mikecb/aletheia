@@ -1067,6 +1067,40 @@ def create_app(
         done = urllib.parse.quote(f"{company} is set up, and owned by {who.id}")
         return RedirectResponse(f"/?done={done}", status_code=303)
 
+    # --- the feeds Aletheia publishes (DESIGN 10.8) ---
+
+    def feed_route(what: str):
+        allowed = {"snapshot": {"as_of"}, "changes": {"after", "limit"}}[what]
+
+        def handle(request: Request):
+            header = request.headers.get("authorization", "")
+            if not header.lower().startswith("bearer "):
+                return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+            try:
+                client = verifier.feed_reader(header[7:].strip())
+            except AuthError:
+                return Response(status_code=401, headers={"WWW-Authenticate": "Bearer"})
+            query = dict(request.query_params)
+            feed = request.path_params["feed"]
+            if set(query) - allowed:
+                return Response("unknown parameter", status_code=400)
+            try:
+                if what == "snapshot":
+                    lines = service.feed_snapshot(client, feed, query.get("as_of"))
+                else:
+                    if "after" not in query:
+                        return Response("changes need after", status_code=400)
+                    lines = service.feed_changes(client, feed, query["after"],
+                                                 query.get("limit"))  # fmt: skip
+            except AletheiaError as e:
+                status = 403 if e.code == "not_found" else 400
+                return Response(e.message, status_code=status)
+            body = "".join(json.dumps(x, separators=(",", ":")) + "\n" for x in lines)
+            return Response(body, media_type="application/x-ndjson",
+                            headers={"Cache-Control": "no-store"})  # fmt: skip
+
+        return handle
+
     async def stylesheet(request: Request):
         return Response(CSS, media_type="text/css", headers={"Cache-Control": "max-age=3600"})
 
@@ -1086,6 +1120,8 @@ def create_app(
             Route("/callback", callback),
             Route("/logout", logout),
             Route("/static/app.css", stylesheet),
+            Route("/feeds/v1/{feed}/snapshot", feed_route("snapshot")),
+            Route("/feeds/v1/{feed}/changes", feed_route("changes")),
         ]
     )
 

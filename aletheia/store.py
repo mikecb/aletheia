@@ -44,6 +44,14 @@ class Store(Protocol):
     def record_run(self, task: str, at: datetime, ok: bool, detail: str) -> None: ...
     def mark_feed_read(self, key: str, at: datetime) -> None: ...
     def feed_reads(self) -> dict[str, datetime]: ...
+    def publish(self, feed: str, lines: list[dict]) -> None: ...
+    def published(self, feed: str, after: int, limit: int) -> list[dict]: ...
+    def published_current(self, feed: str) -> tuple[dict[str, dict], int]: ...
+
+
+def _key_text(key: dict) -> str:
+    """A record's key as text, the same for the same key."""
+    return json.dumps(key, sort_keys=True, separators=(",", ":"))
 
 
 class ScheduledRun(NamedTuple):
@@ -111,6 +119,7 @@ class MemoryStore:
         self._trials: dict[str, bytes] = {}
         self._runs: dict[str, ScheduledRun] = {}
         self._reads: dict[str, datetime] = {}
+        self._published: list[dict] = []
 
     @contextmanager
     def transaction(self) -> Iterator[_MemoryTx]:
@@ -147,6 +156,33 @@ class MemoryStore:
 
     def feed_reads(self) -> dict[str, datetime]:
         return dict(self._reads)
+
+    # --- what Aletheia publishes (DESIGN 10.8) ---
+
+    def publish(self, feed: str, lines: list[dict]) -> None:
+        """Append lines to a feed Aletheia publishes, each given the next
+        cursor. A line is {op, key, record, recorded_at, effective_at}."""
+        if DRY_RUN.get():
+            return
+        for line in lines:
+            self._published.append(
+                {"cursor": len(self._published) + 1, "feed": feed}
+                | json.loads(json.dumps(line, default=str))
+            )
+
+    def published(self, feed: str, after: int, limit: int) -> list[dict]:
+        rows = [x for x in self._published if x["feed"] == feed and x["cursor"] > after]
+        return [dict(x) for x in rows[:limit]]
+
+    def published_current(self, feed: str) -> tuple[dict[str, dict], int]:
+        """The last line of each key still published (not retired), by the
+        key as JSON, and the last cursor of all."""
+        latest: dict[str, dict] = {}
+        for x in self._published:
+            if x["feed"] == feed:
+                latest[_key_text(x["key"])] = dict(x)
+        last = self._published[-1]["cursor"] if self._published else 0
+        return {k: v for k, v in latest.items() if v["op"] == "upsert"}, last
 
 
 # --- postgres ----------------------------------------------------------------
@@ -204,6 +240,18 @@ CREATE TABLE IF NOT EXISTS feed_reads (
     feed    text PRIMARY KEY,
     read_at timestamptz NOT NULL
 );
+
+-- The lines of the feeds Aletheia publishes (DESIGN 10.8), in one order:
+-- the cursor. Append-only, like the ledger; worked out from it, so it can
+-- be rebuilt.
+CREATE TABLE IF NOT EXISTS published_lines (
+    cursor       bigserial PRIMARY KEY,
+    feed         text NOT NULL,
+    key          text NOT NULL,
+    op           text NOT NULL,
+    line         jsonb NOT NULL
+);
+CREATE INDEX IF NOT EXISTS published_lines_feed ON published_lines (feed, cursor);
 """
 
 _LOCK = 4_715_001  # advisory lock: one writer at a time
@@ -348,3 +396,42 @@ class PostgresStore:
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute("SELECT feed, read_at FROM feed_reads")
             return dict(cur.fetchall())
+
+    def publish(self, feed: str, lines: list[dict]) -> None:
+        if DRY_RUN.get() or not lines:
+            return
+        from psycopg.types.json import Jsonb
+
+        with self._connect() as conn, conn.cursor() as cur:
+            # One publisher at a time, so cursors are handed out in order.
+            cur.execute("SELECT pg_advisory_xact_lock(%s)", (_LOCK + 1,))
+            for line in lines:
+                cur.execute(
+                    "INSERT INTO published_lines (feed, key, op, line) VALUES (%s, %s, %s, %s)",
+                    (feed, _key_text(line["key"]), line["op"],
+                     Jsonb(json.loads(json.dumps(line, default=str)))),
+                )  # fmt: skip
+
+    def published(self, feed: str, after: int, limit: int) -> list[dict]:
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT cursor, line FROM published_lines WHERE feed = %s AND cursor > %s"
+                " ORDER BY cursor LIMIT %s",
+                (feed, after, limit),
+            )
+            return [{"cursor": c, "feed": feed} | line for c, line in cur.fetchall()]
+
+    def published_current(self, feed: str) -> tuple[dict[str, dict], int]:
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT DISTINCT ON (key) key, cursor, op, line FROM published_lines"
+                " WHERE feed = %s ORDER BY key, cursor DESC",
+                (feed,),
+            )
+            current = {
+                k: {"cursor": c, "feed": feed} | line
+                for k, c, op, line in cur.fetchall()
+                if op == "upsert"
+            }
+            cur.execute("SELECT coalesce(max(cursor), 0) FROM published_lines")
+            return current, cur.fetchone()[0]

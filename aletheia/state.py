@@ -85,6 +85,9 @@ class RegisterState(Model):
     # Pallas's criticality tiers, by tier, and its third parties, by id.
     tiers: dict[str, Tier] = {}
     third_parties: dict[str, ThirdParty] = {}
+    # The feeds Aletheia publishes that each reader, a service client of the
+    # identity provider, may read (DESIGN 10.8): client id -> feeds.
+    feed_grants: dict[str, list[str]] = {}
     scopes: dict[str, Scope] = {}
     drivers: dict[str, Driver] = {}
     conditions: dict[str, Condition] = {}
@@ -311,6 +314,14 @@ def apply(state: RegisterState, entry: Entry) -> None:
                     known_from=known.known_from if known else entry.recorded_at,
                     updated_at=entry.recorded_at,
                 )
+        case "feed_granted":
+            feeds = [f for f in state.feed_grants.get(p["client"], []) if f != p["feed"]]
+            if p["granted"]:
+                feeds.append(p["feed"])
+            if feeds:
+                state.feed_grants[p["client"]] = sorted(feeds)
+            else:
+                state.feed_grants.pop(p["client"], None)
         case "control_results_counted":
             through = datetime.fromisoformat(p["through"])
             state.results_counted_to[p["source"]] = through

@@ -417,6 +417,35 @@ daily), and a match names the systems that depend on the party. The CSV
 register (`--suppliers`, `ALETHEIA_SUPPLIERS`) is for a deployment with no
 Pallas.
 
+### The risk feed
+
+Aletheia publishes one feed, `risk`, in the family's line (FEED-CONVENTION
+v0.3) at `/feeds/v1/risk/snapshot` and `/feeds/v1/risk/changes` on the web
+view. It holds a record per Nomos system (how many active risks name it,
+their scopes, its 12-month exposure as a band, and whether a breach is open)
+and one per obligation (whether a control in place meets it, and the band the
+system would be in if those controls failed). A band is the system's
+expected loss as a share of the expected-loss budgets of the scopes whose
+risks name it: low under a tenth, medium under a half, high under the whole,
+severe beyond.
+
+A reader signs in as a service client of the identity provider, and the
+risk function grants it, in person:
+
+```sh
+uv run aletheia grant-feed --as rita@example.com --client pallas-reader --feed risk
+uv run aletheia grant-feed --as rita@example.com --client pallas-reader --feed risk-figures
+```
+
+`risk-figures` adds the money figures (expected loss, the 95% expected
+shortfall, what a failed control would add), which are the company's own
+view of its losses; without it they are left out. `--revoke` takes a grant
+away. The worker works the feed out from the register every 15 minutes
+(task `risk-feed`, or `aletheia publish-feeds` by hand) and publishes a line
+only where a record changed; nothing is worked out until a reader is
+granted the feed. Only the current view is held, so a snapshot `as_of` a
+date before the last change is refused.
+
 ### Reading Horae
 
 Horae, the eventing and anomaly engine, publishes a `readings` feed per site:

@@ -343,6 +343,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--to", required=True)
     p.add_argument("--role", required=True)
 
+    p = sub.add_parser(
+        "grant-feed",
+        help="let a reader (a service client) read the risk feed, or its money figures "
+        "too (risk-figures); the risk function, in person",
+    )
+    p.add_argument("--as", dest="who", required=True)
+    p.add_argument("--client", required=True, help="the reader's client id at the provider")
+    p.add_argument("--feed", required=True, choices=["risk", "risk-figures"])
+    p.add_argument("--revoke", action="store_true", help="stop it reading the feed")
+
     p = sub.add_parser("set-driver", help="create or revise a shared driver")
     p.add_argument("--as", dest="who", required=True)
     p.add_argument("--id", required=True)
@@ -621,6 +631,10 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_parser("deliver", help="post waiting notifications to their webhooks")
 
     sub.add_parser("tick", help="apply the passage of time: breaches and quiet periods")
+    sub.add_parser(
+        "publish-feeds",
+        help="work out the risk feed from the register and publish what changed",
+    )
     p = sub.add_parser(
         "worker", help="run tick repeatedly, and the scheduled reads and calibration"
     )
@@ -701,6 +715,8 @@ def _run(args, service: Service, store: PostgresStore):
             return service.set_diversification(person(), args.scope, args.share, args.why)
         case "grant-role":
             return service.grant_role(person(), args.to, args.role)
+        case "grant-feed":
+            return service.grant_feed(person(), args.client, args.feed, args.revoke)
         case "set-driver":
             driver = {
                 "id": args.id,
@@ -901,6 +917,8 @@ def _run(args, service: Service, store: PostgresStore):
             return service.deliver()
         case "tick":
             return service.tick()
+        case "publish-feeds":
+            return service.publish_feeds()
         case "worker":
             import time
 
