@@ -1226,6 +1226,27 @@ The rest of phase 6:
   (`--types`, or the worker's `ALETHEIA_NOMOS_CHANGE_TYPES`), since each
   signal costs an agent a look. Members a system already had when it was
   confirmed are never signals.
+- **A condition can follow a driver** (2026-12-11). A condition's chances
+  were its own fixed figures, so a defence could not fail exactly when it is
+  needed: models gaming their evaluations once powerful AI exists, a team
+  stretched in the year of a recession. A condition now names the drivers it
+  follows (`follows`, each a driver and an odds multiplier, set with the
+  condition by the risk function). Its chances are then for a year in which
+  none of them is present; in a simulated year a driver is present, the odds
+  of every band after the first are multiplied, and the band is drawn in
+  that same year, after the driver. The draw is the same one against shifted
+  chances, so a trial without the driver is exactly as before and a larger
+  multiplier never moves a trial to a better band. Over the horizon a band
+  still holds with the chance it stays and is otherwise drawn with that
+  year's drivers, so a condition follows a driver that arrives and stays. A
+  condition that is measured is in its measured band this year whatever the
+  driver, and a decision's floor still holds. The reliability of every
+  control linked to the condition, and the frequency of every risk linked to
+  it, then move with the driver through the one shared figure; a control
+  does not link to a driver directly. The link is stated, not yet learned
+  from the record as the links to risks and controls are. `get_condition`
+  shows what it follows, its chances when each is present and the chances
+  that result this year; `get_driver` lists the conditions following it.
 
 ### 10.8 Systems, obligations and the risk feed
 

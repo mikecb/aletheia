@@ -135,14 +135,57 @@ def year_floor(state: RegisterState, condition, year: int = 1) -> int | None:
     return condition.floor(start, start + YEAR)
 
 
-def simulate_bands(state: RegisterState, year: int = 1, was: dict | None = None) -> dict:
-    """The band every condition is in, in each trial, in one simulated year."""
-    return {
-        cid: simulation.simulate_condition(
-            c, state.settings, year, (was or {}).get(cid), year_floor(state, c, year)
-        )
-        for cid, c in sorted(state.conditions.items())
-    }
+class World:
+    """The drivers and the conditions inside the company in one simulated
+    year, in each trial. Each is drawn after what it depends on: a driver
+    after the drivers that influence it, a condition after the drivers it
+    follows. `before` is the year before, for what stays or holds."""
+
+    def __init__(self, state: RegisterState, year: int = 1, before: World | None = None):
+        self.state = state
+        self.year = year
+        self._before = before
+        self.drivers: dict[str, np.ndarray] = {}
+        self.bands: dict[str, np.ndarray] = {}
+
+    def driver(self, driver_id: str) -> np.ndarray:
+        if driver_id not in self.drivers:
+            driver = self.state.drivers[driver_id]
+            self.drivers[driver_id] = simulation.simulate_driver(
+                driver,
+                {i.driver_id: self.driver(i.driver_id) for i in driver.influenced_by},
+                self.state.settings,
+                self.year,
+                self._before.driver(driver_id) if self._before else None,
+            )
+        return self.drivers[driver_id]
+
+    def band(self, condition_id: str) -> np.ndarray:
+        if condition_id not in self.bands:
+            c = self.state.conditions[condition_id]
+            shift = None
+            for follow in c.follows:
+                if follow.driver_id in self.state.drivers:
+                    on = np.where(self.driver(follow.driver_id), follow.odds_multiplier, 1.0)
+                    shift = on if shift is None else shift * on
+            self.bands[condition_id] = simulation.simulate_condition(
+                c,
+                self.state.settings,
+                self.year,
+                self._before.band(condition_id) if self._before else None,
+                year_floor(self.state, c, self.year),
+                shift,
+            )
+        return self.bands[condition_id]
+
+    def settle(self, driver_ids) -> None:
+        """Draw the year for the given drivers and every condition, and let go
+        of the year before."""
+        for driver_id in driver_ids:
+            self.driver(driver_id)
+        for condition_id in sorted(self.state.conditions):
+            self.band(condition_id)
+        self._before = None
 
 
 def risk_band_multipliers(link, condition, risk_id: str) -> list[float]:
@@ -160,7 +203,7 @@ def condition_key(state: RegisterState, risk, year: int = 1) -> list:
     return [
         [
             risk_band_multipliers(link, c, risk.id),
-            simulation.condition_signature(c),
+            simulation.condition_signature(c, state.drivers),
             year_floor(state, c, year),
         ]
         for link, c in condition_links(state, risk)
@@ -222,7 +265,7 @@ def controls_condition_key(state: RegisterState, controls, year: int = 1) -> lis
         [
             control.id,
             control_band_odds(link, c, control.id),
-            simulation.condition_signature(c),
+            simulation.condition_signature(c, state.drivers),
             year_floor(state, c, year),
         ]
         for control in controls
@@ -271,27 +314,14 @@ class Trials:
     def __init__(self, state: RegisterState, cache=None):
         self.state = state
         self._cache = cache
-        self._drivers: dict[str, np.ndarray] = {}
-        self._conditions: dict[str, np.ndarray] = {}
+        self._world = World(state)
         self._risks: dict[str, RiskTrials] = {}
 
     def condition(self, condition_id: str) -> np.ndarray:
-        if condition_id not in self._conditions:
-            c = self.state.conditions[condition_id]
-            self._conditions[condition_id] = simulation.simulate_condition(
-                c, self.state.settings, floor=year_floor(self.state, c)
-            )
-        return self._conditions[condition_id]
+        return self._world.band(condition_id)
 
     def driver(self, driver_id: str) -> np.ndarray:
-        if driver_id not in self._drivers:
-            driver = self.state.drivers[driver_id]
-            self._drivers[driver_id] = simulation.simulate_driver(
-                driver,
-                {i.driver_id: self.driver(i.driver_id) for i in driver.influenced_by},
-                self.state.settings,
-            )
-        return self._drivers[driver_id]
+        return self._world.driver(driver_id)
 
     def risk(self, risk_id: str) -> RiskTrials:
         if risk_id in self._risks:
@@ -544,6 +574,11 @@ def scope_horizon(
     for r in harms + [r for r, _ in priced]:
         for link in r.spec.drivers:
             need(link.driver_id)
+    shown = list(needed)  # the drivers these risks depend on, to report
+    for c in state.conditions.values():
+        for follow in c.follows:
+            if follow.driver_id in state.drivers:
+                need(follow.driver_id)
 
     everything = harms + [r for r, _ in priced]
     beliefs = {r.id: inference.current_beliefs(r) for r in everything}
@@ -553,7 +588,7 @@ def scope_horizon(
         for r in everything
     }
     plans = {r.id: state.controls_on(r.id, planned=True) for r in state.active_risks()}
-    today = now  # `now` is reused below for each year's drivers
+    today = now
 
     def controls(risk_id: str, year: int) -> tuple:
         risk = state.risks[risk_id]
@@ -572,7 +607,7 @@ def scope_horizon(
         years=years,
         intangible={c: {} for c in state.harm_class_ids()},
         risks={r.id: {} for r in harms},
-        drivers={d: {} for d in needed},
+        drivers={d: {} for d in shown},
         priced={r.id: {} for r, _ in priced},
     )
 
@@ -582,6 +617,7 @@ def scope_horizon(
     others_running = np.zeros(settings.trials)
     # The band each condition inside the company is in, in each trial, this year.
     bands: dict[str, np.ndarray] = {}
+    world: World | None = None
 
     def losses(risk, year: int):
         """One priced risk's trials for one year, cached by everything that
@@ -623,18 +659,9 @@ def scope_horizon(
         return trials
 
     for year in range(1, max(years) + 1):
-        bands = simulate_bands(state, year, bands)
-        now: dict[str, np.ndarray] = {}
-        for driver_id in needed:
-            driver = state.drivers[driver_id]
-            now[driver_id] = simulation.simulate_driver(
-                driver,
-                {i.driver_id: now[i.driver_id] for i in driver.influenced_by},
-                settings,
-                year,
-                present.get(driver_id),
-            )
-        present = now
+        world = World(state, year, world)
+        world.settle(needed)
+        present, bands = world.drivers, world.bands
         outside = np.zeros(settings.trials)
         for r in harms:
             if year < starts[r.id]:
@@ -706,7 +733,7 @@ def scope_horizon(
                     )
             for r in harms:
                 out.risks[r.id][year] = float(happened[r.id].mean())
-            for driver_id in needed:
+            for driver_id in shown:
                 out.drivers[driver_id][year] = float(present[driver_id].mean())
             if priced:
                 out.in_year[year] = (

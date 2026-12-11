@@ -417,6 +417,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="band=multiplier,...: what each band after the first multiplies the odds "
         "that linked controls work by",
     )
+    p.add_argument(
+        "--follows",
+        action="append",
+        default=None,
+        metavar="DRIVER:ODDS",
+        help="a driver that, in a year it is present, multiplies the odds of the "
+        "bands after the first",
+    )
     p.add_argument("--description", default="")
     p.add_argument("--rationale", required=True)
 
@@ -790,6 +798,14 @@ def _run(args, service: Service, store: PostgresStore):
                     band.strip(): float(x)
                     for band, x in (pair.split("=", 1) for pair in args.control_odds.split(","))
                 }
+            if args.follows is not None:
+                condition["follows"] = [
+                    {
+                        "driver_id": x.rsplit(":", 1)[0],
+                        "odds_multiplier": float(x.rsplit(":", 1)[1]),
+                    }
+                    for x in args.follows
+                ]
             return service.set_condition(
                 person(),
                 condition,

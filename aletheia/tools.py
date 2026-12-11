@@ -415,7 +415,9 @@ def build_server(
         the condition held in each band. `red_line` is the first band at which
         the scope's budget state would change, with the reading it begins at:
         worked out from the budget, not chosen. An indicator's readings set the
-        band; they are not evidence to submit on the risks."""
+        band; they are not evidence to submit on the risks. `follows` lists
+        the drivers that make its worse bands likelier in a year they are
+        present, and `chances_this_year` the chances that result."""
         return call(service.get_condition, condition_id)
 
     # --- changing the register ---
@@ -1037,11 +1039,14 @@ def build_server(
         indicator or harm_class; `spec` is what `list_drivers`,
         `get_condition` and `list_harm_classes` show for one: a driver's id,
         name and probability or range; a condition's id, name, scope_id,
-        bands, chances and stays; an indicator's id, name, condition_id,
-        source_ref, direction, thresholds, unit and cadence_days; a harm
-        class's id, name, description and irreversible, or status "retired"
-        to retire one no risk or limit uses. It is checked now and again when committed. `approver`
-        names the member; by default you, if you are one, or the only one."""
+        bands, chances and stays, and `follows` ([{driver_id,
+        odds_multiplier}]: drivers that, in a year they are present, multiply
+        the odds of the bands after the first); an indicator's id, name,
+        condition_id, source_ref, direction, thresholds, unit and
+        cadence_days; a harm class's id, name, description and irreversible,
+        or status "retired" to retire one no risk or limit uses. It is
+        checked now and again when committed. `approver` names the member; by
+        default you, if you are one, or the only one."""
         return call(
             service.draft_catalogue_change, what, spec, rationale, idempotency_key, approver
         )

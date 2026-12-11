@@ -84,27 +84,39 @@ def simulate_condition(
     year: int = 1,
     was: np.ndarray | None = None,
     floor: int | None = None,
+    shift: np.ndarray | None = None,
 ) -> np.ndarray:
     """The band a condition inside the company is in, in each trial. In the
     first year a measured condition is in its measured band in every trial;
     one that is not measured is drawn from its chances. In a later year each
     trial's band holds with the chance it `stays`, and otherwise is drawn
     afresh. `floor` is the band a decision taken holds it in at least, at
-    some time in the year."""
-    band = _condition_band(condition, settings, year, was)
+    some time in the year. `shift` is what the drivers it follows multiply
+    the odds of the bands after the first by, in each trial."""
+    band = _condition_band(condition, settings, year, was, shift)
     return band if floor is None else np.maximum(band, floor)
 
 
 def _condition_band(
-    condition: Condition, settings: Settings, year: int, was: np.ndarray | None
+    condition: Condition,
+    settings: Settings,
+    year: int,
+    was: np.ndarray | None,
+    shift: np.ndarray | None = None,
 ) -> np.ndarray:
     n = settings.trials
     last = len(condition.bands) - 1
-    edges = np.cumsum(condition.chances)
-    drawn = np.minimum(
-        np.searchsorted(edges, _uniform(settings, "condition", condition.id, "band", *_year(year))),
-        last,
-    )
+    u = _uniform(settings, "condition", condition.id, "band", *_year(year))
+    if shift is None:
+        drawn = np.minimum(np.searchsorted(np.cumsum(condition.chances), u), last)
+    else:
+        # The same draw against each trial's own chances: a larger shift
+        # never puts a trial in a lower band.
+        weights = np.asarray(condition.chances)[None, :] * np.column_stack(
+            [np.ones(n)] + [shift] * last
+        )
+        edges = np.cumsum(weights, axis=1) / weights.sum(axis=1, keepdims=True)
+        drawn = np.minimum((edges < u[:, None]).sum(axis=1), last)
     if was is None:
         if condition.state is not None:
             return np.full(n, condition.state)
@@ -113,15 +125,28 @@ def _condition_band(
     return np.where(holds, was, drawn)
 
 
-def condition_signature(condition: Condition) -> list:
+def condition_signature(condition: Condition, drivers: dict[str, Driver] | None = None) -> list:
     """Everything that determines a condition's trials, for cache keys."""
-    return [
+    out = [
         condition.id,
         len(condition.bands),
         [round(c, 9) for c in condition.chances],
         condition.stays,
         condition.state,
     ]
+    if condition.follows and drivers is not None:
+        out.append(
+            [
+                [
+                    driver_signature(drivers, f.driver_id),
+                    horizon_signature(drivers, f.driver_id),
+                    f.odds_multiplier,
+                ]
+                for f in condition.follows
+                if f.driver_id in drivers
+            ]
+        )
+    return out
 
 
 def _shifted(stated: float, p, driver: Driver):

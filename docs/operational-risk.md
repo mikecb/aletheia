@@ -86,6 +86,11 @@ uv run aletheia set-indicator --as rita --id ind_ops_vacancy \
     --cadence-days 31 --rationale "Monthly HR report"
 ```
 
+A condition can follow a shared driver: `--follows drv_recession:2` doubles
+the odds of every band after the first in a simulated year the driver is
+present, so the controls and risks linked to the condition move with it. Its
+`--chances` are then for a year without the driver.
+
 A reading's time is the end of its period (a date, a month such as
 `2026-11`, or a quarter such as `2026-Q4`). Readings from any other
 publisher are read in the family's feed shape, one JSON object per line,

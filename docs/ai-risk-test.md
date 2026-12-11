@@ -309,10 +309,13 @@ In rough order of value for the effort:
 1. **A horizon view.** Done: see above.
 2. **Irreversible as a property of a risk.** Done: see above.
 3. **Controls with side effects.** Done: see above.
-4. **Reliability that changes with a driver** (in part: conditions weaken
-   linked controls, but a condition does not follow a driver). Let a control's
-   reliability depend on whether a driver is present, so a defence can fail
-   exactly when it is needed.
+4. **Reliability that changes with a driver.** Done: conditions weaken
+   linked controls, and a condition can now follow a driver
+   (`set-condition --follows DRIVER:ODDS`), so the odds it is out of its
+   usual band rise in the simulated years the driver is present and the
+   controls linked to it fail exactly then. The example has not been
+   re-entered with "models game their evaluations" following arrival, so its
+   figures still use the fixed 40% a year.
 5. **An "unmodelled" allowance.** Done: see gap 8 above.
 6. **More harm classes**, or let the risk function define them. Done: the
    risk function defines a class (`aletheia set-harm-class`), with whether its

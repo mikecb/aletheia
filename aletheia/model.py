@@ -509,6 +509,16 @@ class ConditionSetting(Model):
     _utc = field_validator("start", "until")(_in_utc)
 
 
+class ConditionDriver(Model):
+    """A driver a condition follows: in a simulated year in which the driver
+    is present, the odds of each band after the first are multiplied, so the
+    condition is likelier (above 1) or less likely (below 1) to be out of its
+    usual state in exactly those years."""
+
+    driver_id: str
+    odds_multiplier: float = Field(gt=0)
+
+
 class Condition(Model):
     """A condition inside the company that several risks share: a major
     migration in flight, a team below strength, a backlog nobody is clearing
@@ -533,6 +543,10 @@ class Condition(Model):
     # works in a year by: one figure per band, shared by every control linked
     # to the condition unless a control gives its own. Below 1 weakens them.
     control_odds: dict[str, float] = {}
+    # Drivers it follows. Its chances are then for a year in which none of
+    # them is present; each one present multiplies the odds of the bands
+    # after the first, drawn in the same simulated year as the driver.
+    follows: list[ConditionDriver] = []
     # What decisions taken have set it to, and for how long.
     decided: list[ConditionSetting] = []
     # The bands it has been measured in, in time order: what a loss is
@@ -566,6 +580,8 @@ class Condition(Model):
             raise ValueError("an odds multiplier is positive")
         if any(s.band >= len(self.bands) for s in self.decided):
             raise ValueError("a decision sets one of the bands")
+        if len({f.driver_id for f in self.follows}) != len(self.follows):
+            raise ValueError("follows names each driver once")
         return self
 
     def floor(self, start: datetime | None, end: datetime | None) -> int | None:

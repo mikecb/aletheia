@@ -1624,6 +1624,16 @@ class ReadMixin:
                 if link.driver_id == d.id and self._can_see(state, principal, r.scope_id)
             ],
         }
+        followed_by = [
+            {"condition_id": c.id, "name": c.name, "odds_multiplier": f.odds_multiplier}
+            for c in sorted(state.conditions.values(), key=lambda c: c.name)
+            for f in c.follows
+            if f.driver_id == d.id and self._can_see(state, principal, c.scope_id)
+        ]
+        if followed_by:
+            # Conditions inside the company that are likelier to be out of
+            # their usual state in a year it is present.
+            out["conditions_following_it"] = followed_by
         if belief:
             out["on_its_own"] = self._probability_summary(belief)
             out["evidence_count"] = len(d.evidence)
