@@ -1216,6 +1216,89 @@ The rest of phase 6:
   signal costs an agent a look. Members a system already had when it was
   confirmed are never signals.
 
+### 10.8 Systems, obligations and the risk feed
+
+Status: designed (2026-12-11, issues 73 and 74), not built. Mike chose the
+four calls below by the platform's goal: one view of policy (Pallas),
+current state (Nomos), risk (here) and anomalies (Horae), joined by Nomos's
+system id.
+
+**A system is something a risk or control names, never a scope.** Scopes
+own budgets and are people's units (4.1); a system is a thing those people
+run. A risk may name the systems it bears on (`systems`), and a control the
+systems it protects. The names are Nomos system ids, read from Nomos's
+`catalog` feed, which also gives each system's name, owner and criticality
+tier. Naming a system is a change to the register like any other: proposed
+by an agent or a person, decided by the scope's owner or the risk function.
+Exposure can then be added up per system, across the scopes whose risks
+name it, without giving a system a budget nobody set. A system that leaves
+Nomos's catalog is shown as retired on the risks that name it, and nothing
+is removed.
+
+**An expected control is an obligation a control says it meets.** Aletheia
+reads Pallas's `expected-controls` feed and keeps each record, keyed by
+system and sub-control, as an obligation: its statement, owner, result,
+exception and the framework behind it. A control may say which obligations
+it meets (`meets: [{system, sub_control}]`). That replaces the hand-written
+`outside_ref` (`nomos:<control>`): Nomos's `control-results` are keyed by the
+same system and sub-control, so a control's tests come from the results of
+the obligations it meets, and its view names the obligation and the
+framework behind it when it explains exposure. `outside_ref` stays for a
+control checked by anything else.
+
+Gaps are signals, never automatic changes:
+
+- An obligation no control meets is shown to the owners of the scopes whose
+  risks name its system, and to the risk function where none does
+  (`list_my_actions`), with what it would take: name a control as meeting
+  it, or say why none on the register does.
+- An obligation that Pallas or Nomos says is missing, deviating or excepted
+  becomes a signal of kind `obligation` for the discovery and update
+  agents, once for each state it reaches, as findings are.
+- Nothing creates a risk or a control by itself. A person or an agent's
+  proposal does, as now.
+
+**The tiers.** Aletheia reads Pallas's `criticality-tiers` and the tier each
+system has in Nomos's catalog, and shows them beside a system. Pricing an
+outage by tier, and saying when outages show that a tier is wrong, stays an
+idea for later (3), now with the data it needs.
+
+**Third parties.** Aletheia reads Pallas's `third-parties` feed. Sanctions
+screening (`ingest sanctions`) screens the register's legal names, and a
+third party with a supplier link names the systems it serves, so a hit
+reaches the risks that name those systems. The supplier CSV
+(`ALETHEIA_SUPPLIERS`) is kept only for a deployment with no Pallas.
+
+**The risk feed.** Aletheia publishes one feed, `risk`, in the family's shape
+(FEED-CONVENTION v0.3), read by Pallas (shown on an exception request, so an
+approver sees what the gap costs) and by Nomos (to order findings by what is
+at stake). Two kinds of record:
+
+- per system (key `system_id`): how many active risks name it, the scopes
+  they belong to, its exposure as a band, and any breach open on those
+  scopes;
+- per obligation (key `system_id`, `sub_control`): the band of what the
+  system's exposure would become if the controls meeting it failed, worked
+  out as a what-if (5.4) against the current register, and whether any
+  control meets it at all.
+
+A band is the system's 12-month expected loss as a share of the budgets of
+the scopes whose risks name it: low under a tenth, medium under a half, high
+under the whole, severe beyond. Money figures (expected loss, the 95%
+expected shortfall, and the what-if's change) are carried only to a reader
+granted `risk-figures` as well as `risk`, since they are the company's view
+of its own losses. Grants are kept in the ledger and made by the risk
+function, in person, as roles are; a reader signs in as a service client of
+the identity provider, as Aletheia does with Nomos. The feed is recomputed
+on the worker's tick and a line is published only when a record changes.
+
+**Build order.** (1) Read Nomos's `catalog`; let risks and controls name
+systems. (2) Read Pallas's `expected-controls`; obligations and `meets`;
+Nomos results by obligation; the gap actions and signals. (3) Read
+`criticality-tiers` and `third-parties`; sanctions from the register. (4)
+Publish `risk`, with its grants, and add it to the four-service test in
+Pallas (`platform/`). Each step is its own pull request.
+
 ## 11. Phasing
 
 1. **Core.** Scope tree, register, ledger, simulation, roll-up, budgets and
@@ -1274,6 +1357,10 @@ The rest of phase 6:
 | Levels of a condition | Bands, a handful at most; a continuous effect only if a band proves too coarse |
 | A condition's effect on controls | One change in odds per band, shared by the controls it touches; a control may be given its own range, and departs from the shared one as far as its own tests show |
 | Key risk indicators | Measurements of a condition's state, not risk measures; where red begins is derived from the budget; scored through the condition's links |
+| Systems | Named by risks and controls by Nomos system id; never a scope (10.8) |
+| Pallas's expected controls | Obligations a control says it meets; gaps are signals and actions, never automatic changes (10.8) |
+| What the risk feed shows | Bands by default; money figures only under a separate grant (10.8) |
+| Sanctions screening | Pallas's third-party register; the supplier CSV only without Pallas (10.8) |
 
 ## 13. Open questions
 
@@ -1292,13 +1379,14 @@ Not decided; recorded so they are not lost.
 2. **A wider world model.** Extend the world model (10.6) to more drivers,
    to operational conditions, and to third parties.
 3. **Operational risk from tiers and checks.** Price an outage or a failed
-   operational check by the system's criticality tier from Pallas, so a
+   operational check by the system's criticality tier from Pallas (read
+   once 10.8 is built), so a
    tier-1 outage counts for more. The reverse matters too: real outages can
    show that a tier is wrong, where a system has quietly become more central
    than its tier says. How Aletheia would say so, and to whom, is open.
-4. **Third parties as entities.** Once Pallas registers third parties as
-   legal entities, read them as the subjects of third-party risk, joined to
-   the third-party posture Nomos holds.
+4. **Third parties as entities.** Pallas's register is read for sanctions
+   (10.8); the idea is to go further and make them the subjects of
+   third-party risk, joined to the third-party posture Nomos holds.
 
 ## 14. References
 
