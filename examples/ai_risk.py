@@ -7,7 +7,11 @@ in January 2026. Step 9 then enters four posts that the first run did not use
 ("On DeepSeek and Export Controls", January 2025; "Policy on the AI
 Exponential", June 2026; "We Must Pace the Frontier", September 2026, and its
 Part 2, November 2026), as a register would take in new material: by revising
-what it already holds and adding what is new. Every probability below is therefore
+what it already holds and adding what is new. Step 10 enters again the four
+things the engine could not hold when steps 1 to 9 were written and now can: a
+harm class of its own for loss of freedom, pacing as something that delays
+arrival, tests that are gamed more once powerful AI exists, and displacement
+bringing backlash and lock-in with it. Every probability below is therefore
 this file's, chosen to respect his ordering of words ("decent chance", "serious
 risk", "far from a certainty"), and marked MINE. Numbers that are his are
 marked HIS with where they come from.
@@ -117,7 +121,8 @@ def build():
         ),
         # 3. "The odious apparatus". HIS: irreversible; to be worried about
         # "likely substantially more" than small-actor destruction. The engine
-        # has no harm class for loss of freedom; integrity is the nearest.
+        # had no harm class for loss of freedom; integrity was the nearest
+        # (step 10 gives it one).
         "power": risk(
             "power",
             "Governments",
@@ -435,6 +440,7 @@ def main():
     out["8_horizon"] = horizon
 
     out["9_what_the_later_posts_change"] = later_posts(s, store, scopes, risks)
+    out["10_with_the_newer_engine"] = newer_engine(s, scopes, risks)
 
     print(json.dumps(out, indent=2, default=str))
     return out
@@ -759,6 +765,236 @@ def later_posts(s, store, scopes, risks):
     out["g_dated_changes"] = [
         (d["title"], d["on"], d.get("counted_from_year")) for d in last["view"]["dated_changes"]
     ]
+    return out
+
+
+def newer_engine(s, scopes, risks):
+    """Step 10: the four things steps 1 to 9 had to enter by hand or leave out,
+    entered again with what the engine has since learned to hold. Nothing he
+    said is new here; each part changes how one thing is held and records what
+    that does to the figures."""
+    root = scopes["Civilisation"]
+    out: dict = {}
+
+    def harm():
+        return p_harm(s, "nobody", root)[0]
+
+    def rate(key, who="labs"):
+        return s.get_risk(agent(who), risks[key])["events_per_year"]
+
+    def ten_years():
+        view = s.get_horizon(agent("nobody"), root)
+        return {
+            "by_harm": {c["harm_class"]: c["chance_within"]["10"] for c in view["harm_classes"]},
+            "cannot_be_undone": {
+                c["harm_class"]: c["of_which_cannot_be_undone"]["10"]
+                for c in view["harm_classes"]
+                if "of_which_cannot_be_undone" in c
+            },
+            "by_risk": {r["title"]: r["chance_within"]["10"] for r in view["risks"]},
+            "powerful_ai_present_in_year": next(
+                d["present_in_year"] for d in view["drivers"] if d["driver_id"] == "drv_powerful_ai"
+            ),
+        }
+
+    def both():
+        return {"twelve_months": harm(), "ten_years": ten_years()}
+
+    def change(key, owner, changes, why):
+        got = s.propose_risk_change(agent(owner), risks[key], why, f"rc10:{key}", changes=changes)
+        done = s.decide_proposal(agent(owner), got["proposal_id"], "accept", "ok", f"rca10:{key}")
+        return {"status": done["status"], "still_needs": done.get("still_needs")}
+
+    # --- a. loss of freedom as a harm of its own --------------------------------
+    # HIS: seizing power, a democracy turning AI on its people, and wealth
+    # locking in are one family of harm, and the one he fears is permanent.
+    # Steps 1 to 9 filed them under integrity, the nearest class there was.
+    # MINE: the limits, the same figures integrity was given.
+    s.set_harm_class(
+        person("analyst"),
+        {
+            "id": "loss_of_freedom",
+            "name": "Loss of freedom",
+            "description": "People lose the means to choose or remove those who hold power "
+            "over them.",
+            "irreversible": True,
+        },
+        "the essays' own category; integrity was only the nearest",
+        "hc10:freedom",
+    )
+    for key in ("power", "domestic", "lockin"):
+        change(key, "states", {"harm_class": "loss_of_freedom"}, "its own harm class")
+    d = s.draft_budget_allocation(
+        agent("nobody"),
+        root,
+        "The same tolerances, held for loss of freedom by name. MINE.",
+        "budget10",
+        limits={
+            "eal": 5e12,
+            "tail": 2e13,
+            "intangible": {"life_and_safety": 0.001, "loss_of_freedom": 0.005},
+            "irreversible": {"life_and_safety": 0.01, "loss_of_freedom": 0.01},
+        },
+        allocations={
+            scopes["Frontier AI developers"]: {
+                "eal": 1e12,
+                "tail": 5e12,
+                "intangible": {"life_and_safety": 0.001},
+            },
+            scopes["Governments"]: {
+                "eal": 4e12,
+                "tail": 1.5e13,
+                "intangible": {"loss_of_freedom": 0.005},
+            },
+        },
+    )
+    s.commit_draft(person("nobody"), d["draft_id"])
+    out["a_harm_classes"] = [
+        (c["id"], c["active_risks"])
+        for c in s.list_harm_classes(agent("nobody"))["harm_classes"]
+        if c["status"] == "active"
+    ]
+    out["a_freedom_as_its_own_harm"] = both()
+
+    # --- b. displacement brings backlash and lock-in with it -------------------
+    # HIS (EXPONENTIAL): the anger is at lost work, and the lock-in comes from
+    # "returns to capital" outrunning labour: both follow displacement rather
+    # than merely sharing arrival with it. The rates entered in step 9 now read
+    # as the rates in a year with no displacement. MINE: both multipliers and
+    # how long each lasts.
+    before = {k: rate(k, "states") for k in ("backlash", "lockin")}
+    out["b_displacement_waits_for"] = change(
+        "labour",
+        "states",
+        {
+            "raises": [
+                {"risk_id": risks["backlash"], "frequency_multiplier": 3, "years": 2},
+                {"risk_id": risks["lockin"], "frequency_multiplier": 2, "years": 5},
+            ]
+        },
+        "displacement makes backlash and lock-in likelier",
+    )
+    raised = {}
+    for key in ("backlash", "lockin"):
+        view = s.get_risk(agent("states"), risks[key])
+        raised[key] = {
+            "before": round(before[key], 6),
+            "on_its_own": view["events_per_year_on_its_own"],
+            "after": view["events_per_year"],
+        }
+    out["b_rates_a_year"] = raised
+    out["b_displacement_raises_them"] = both()
+
+    # --- c. pacing as a delay to arrival ---------------------------------------
+    # HIS (PACE_1): pacing buys "an extra year or two", and lets unpaced
+    # projects pull ahead. Step 9 could only enter that as cuts to two risks
+    # and a rise in a third. Those two controls come off, and one control says
+    # what he said: arrival is less likely in a year it holds, an autocracy at
+    # the frontier more likely. Every risk behind either driver moves with it.
+    # MINE: both odds, and a small direct effect for the time safety work gains.
+    def rates():
+        mine = {"power": "states", "labour": "states", "backlash": "states"}
+        return {
+            k: round(rate(k, mine.get(k, "labs")), 6)
+            for k in ("autonomy", "botnet", "bio", "power", "labour", "backlash")
+        }
+
+    pacing = {"as_step_9_entered_it": rates()}
+    for key in ("autonomy", "botnet"):
+        view = s.get_risk(agent("labs"), risks[key])
+        old = next(c for c in view["controls"] if c["name"].startswith("Pace the frontier"))
+        got = s.record_control(
+            agent("labs"),
+            risks[key],
+            "entered again as a delay to arrival",
+            f"c10:unpace:{key}",
+            control_id=old["control_id"],
+            remove=True,
+        )
+        if got.get("proposal_id"):
+            mid = s.decide_proposal(
+                agent("labs"), got["proposal_id"], "accept", "ok", f"cu10:{key}"
+            )
+            if mid["status"] == "pending":
+                s.decide_proposal(
+                    agent("states"), got["proposal_id"], "accept", "ok", f"cv10:{key}"
+                )
+    pacing["with_no_pacing"] = rates()
+    got = s.record_control(
+        agent("labs"),
+        risks["autonomy"],
+        "from the later posts, entered on the drivers",
+        "c10:pace",
+        control={
+            "name": "Pace the frontier: waiting periods before a model improves its successor",
+            "factor": "frequency",
+            "reduction": {"low": 0.05, "high": 0.2},
+            "reliability": {"low": 0.3, "high": 0.7},
+            "moves_drivers": [
+                {"driver_id": "drv_powerful_ai", "odds_multiplier": 0.5},
+                {"driver_id": "drv_autocracy_ahead", "odds_multiplier": 1.5},
+            ],
+        },
+    )
+    # It makes a driver likelier, so it waits for the owner of every risk
+    # behind that driver, not only for the labs.
+    mid = s.decide_proposal(agent("labs"), got["proposal_id"], "accept", "ok", "ca10:pace")
+    out["c_pacing_waits_for"] = {"status": mid["status"], "still_needs": mid.get("still_needs")}
+    if mid["status"] == "pending":
+        s.decide_proposal(agent("states"), got["proposal_id"], "accept", "ok", "cs10:pace")
+    moved = {}
+    for driver_id in ("drv_powerful_ai", "drv_autocracy_ahead"):
+        view = s.get_driver(agent("nobody"), driver_id)
+        moved[driver_id] = {
+            "chance_in_a_year_without_pacing": view.get("probability_in_a_year_without_them"),
+            "chance_in_a_year": view["probability_in_a_year"],
+        }
+    out["c_drivers"] = moved
+    pacing["as_a_delay_to_arrival"] = rates()
+    out["c_rates_a_year"] = pacing
+    out["c_pacing_delays_arrival"] = both()
+
+    # --- d. tests are gamed more once powerful AI exists -----------------------
+    # HIS (PACE_1): "More intelligent models are more capable of deceiving
+    # tests". Step 9 entered a flat 40% a year. Now the condition follows the
+    # driver: unlikely before arrival, likely after. MINE: both numbers.
+    s.set_condition(
+        person("analyst"),
+        {
+            "id": "cond_tests_gamed",
+            "name": "Frontier models recognise and game their evaluations",
+            "scope_id": scopes["Frontier AI developers"],
+            "bands": ["tests_hold", "tests_gamed"],
+            "chances": [0.85, 0.15],
+            "stays": 0.8,
+            "control_odds": {"tests_gamed": 0.3},
+            "follows": [{"driver_id": "drv_powerful_ai", "odds_multiplier": 8}],
+        },
+        "cleverer models deceive tests, so it follows arrival",
+        "cond10:gamed",
+    )
+    view = s.get_condition(agent("labs"), "cond_tests_gamed")
+    out["d_chance_tests_are_gamed"] = {
+        "follows": view["follows"],
+        "this_year": view["chances_this_year"],
+    }
+    out["d_gamed_tests_follow_arrival"] = both()
+
+    # --- e. the budget once more ------------------------------------------------
+    s.tick()
+    out["e_breaches"] = sorted(
+        {
+            (b["scope"], b["limit"])
+            for b in s.list_breaches(agent("nobody"))["breaches"]
+            if b["status"] == "open"
+        }
+    )
+    view = s.get_scope(agent("nobody"), root)
+    out["e_money_view"] = {
+        "expected_annual_loss": view["eal"],
+        "tail_loss": view["tail"],
+        "top": [(r["title"], f"{r['tail_share']:.0%}") for r in view["top_contributors"]],
+    }
     return out
 
 
