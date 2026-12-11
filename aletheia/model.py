@@ -714,6 +714,17 @@ class DriverLink(Model):
         return self
 
 
+class RiskRaise(Model):
+    """A risk this one makes more likely when it happens: a breach brings
+    regulatory action, an outage brings customer loss. In a simulated year in
+    which this risk happens, the other's frequency is multiplied for the rest
+    of that year, and for `years` whole years after it."""
+
+    risk_id: str
+    frequency_multiplier: float = Field(gt=0)
+    years: int = Field(default=0, ge=0, le=50)
+
+
 class Precursor(Model):
     """Something observable that would be expected before a risk happens, and
     how often: a model caught deceiving its evaluators, a factoring record.
@@ -740,6 +751,10 @@ class RiskSpec(Model):
     drivers: list[DriverLink] = []
     # Conditions inside the company it depends on (DESIGN 10.7).
     conditions: list[ConditionLink] = []
+    # Risks it makes more (or less) likely when it happens. The other risk
+    # keeps its own owner, controls and harm class; nothing may, through
+    # others, raise itself.
+    raises: list[RiskRaise] = []
     apportionment: dict[str, float] | None = None
     # The Nomos systems it bears on, by Nomos's system id, read from Nomos's
     # catalog (DESIGN 10.8). A system is something people in a scope run;
@@ -785,6 +800,8 @@ class RiskSpec(Model):
 
     @model_validator(mode="after")
     def _consistent(self) -> RiskSpec:
+        if len({x.risk_id for x in self.raises}) != len(self.raises):
+            raise ValueError("raises names each risk once")
         if self.harm_class is None and self.magnitude is None:
             raise ValueError("a priced risk needs a magnitude range")
         if self.harm_class is not None and self.magnitude is not None:

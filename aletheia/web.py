@@ -292,6 +292,14 @@ and <a href="/risk/{{ d.risk_ids[1] }}">{{ d.titles[1] }}</a> ({{ d.scopes[1] }}
 <td class="n">{{ "%.0f"|format(c.expected_share_removed * 100) }}%</td></tr>{% endfor %}</table></div>
 <p class="muted">"Works" is the chance it works in a year, after {{ r.controls|sum(attribute="reliability.tests_recorded")|int }} recorded test(s).
  "Removes" is the share of its factor it is expected to remove today.</p>{% endif %}
+{% if r.raised_by %}<h2>Raised by</h2><ul>
+{% for a in r.raised_by %}<li>{% if a.title %}<a href="/risk/{{ a.risk_id }}">{{ a.title }}</a>{% else %}A risk{% endif %} (owner {{ a.owner }}), when it happens, makes this
+ {{ "%g"|format(a.frequency_multiplier) }} times as frequent for the rest of that year{% if a.following_years %} and the {{ a.following_years }} after{% endif %}.
+ It happens in {{ "%.1f"|format(a.happens_in_a_year * 100) }}% of years.</li>{% endfor %}</ul>
+<p class="muted">On its own this risk would happen {{ r.events_per_year_on_its_own }} times a year; with them, {{ r.events_per_year }}.</p>{% endif %}
+{% if r.raises %}<h2>Raises</h2><ul>
+{% for a in r.raises %}<li>When this happens, {% if a.title %}<a href="/risk/{{ a.risk_id }}">{{ a.title }}</a>{% else %}a risk{% endif %} (owner {{ a.owner }}) becomes
+ {{ "%g"|format(a.frequency_multiplier) }} times as frequent for the rest of that year{% if a.following_years %} and the {{ a.following_years }} after{% endif %}.</li>{% endfor %}</ul>{% endif %}
 {% if r.drivers_moved_by_controls %}<h2>Controls that move what it depends on</h2><ul>
 {% for a in r.drivers_moved_by_controls %}<li>{{ a.control }} (on {{ a.on_risk }}, owner {{ a.owner }}) multiplies the odds of
  {{ a.driver }} by {{ "%g"|format(a.odds_multiplier) }} in the years it works{% if a.planned_for %}, once in place (planned for {{ a.planned_for }}){% endif %}.</li>{% endfor %}</ul>{% endif %}

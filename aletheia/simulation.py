@@ -210,6 +210,7 @@ def simulate_events(
     once: bool = False,
     condition_factor: np.ndarray | None = None,
     control_odds: dict[str, np.ndarray] | None = None,
+    raised: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Loss events in each trial for one year, and what its controls multiply
     each loss by. Parameters are drawn from current belief once per trial and
@@ -223,7 +224,8 @@ def simulate_events(
     `control_odds` gives, for a control linked to conditions inside the
     company, what the odds it works are multiplied by in each trial. The
     bands are shared across risks, so controls a condition weakens fail
-    together in the same trials."""
+    together in the same trials. `raised` is what other risks that happened
+    multiply its frequency by in each trial (`raise_factor`)."""
     n = settings.trials
     f = beliefs.frequency
     rate = stats.gamma.ppf(_uniform(settings, "risk", risk_id, "rate"), f.shape, scale=1 / f.rate)
@@ -249,6 +251,8 @@ def simulate_events(
     if condition_factor is not None:
         # The bands that conditions inside the company are in, in each trial.
         rate = rate * condition_factor
+    if raised is not None:
+        rate = rate * raised
     events = stats.poisson.ppf(_uniform(settings, "risk", risk_id, "count", *_year(year)), rate)
     events = np.nan_to_num(events, nan=0.0).astype(np.int32)
     if once:
@@ -269,6 +273,7 @@ def simulate_risk(
     once: bool = False,
     condition_factor: np.ndarray | None = None,
     control_odds: dict[str, np.ndarray] | None = None,
+    raised: np.ndarray | None = None,
 ) -> RiskTrials:
     """Simulate one risk over one year: the next 12 months unless `year` says
     a later one. Parameters are drawn from current belief in every trial, so
@@ -288,6 +293,7 @@ def simulate_risk(
         once,
         condition_factor,
         control_odds,
+        raised,
     )
 
     if beliefs.magnitude is None:
@@ -310,6 +316,27 @@ def simulate_risk(
         z = _stream(settings, "risk", risk_id, "size", str(k), *_year(year)).standard_normal(n)
         loss += np.where(events > k, np.exp(centre + sigma * z), 0.0)
     return RiskTrials(events=events, loss=loss * cost_factor)
+
+
+def raise_factor(
+    source_id: str,
+    events: np.ndarray,
+    multiplier: float,
+    settings: Settings,
+    year: int = 1,
+    carried: np.ndarray | None = None,
+) -> np.ndarray:
+    """What a risk that happened multiplies another's frequency by, in each
+    trial, in one simulated year. Where the source happens this year the
+    other is raised for the rest of the year: the first of n events falls at
+    the least of n moments spread evenly over the year, and the multiplier
+    applies to the share of the year left after it. `carried` marks the
+    trials still raised from an earlier year, for the whole of this one.
+    The moment is the source's own draw, shared by everything it raises."""
+    u = _uniform(settings, "risk", source_id, "raises", "when", *_year(year))
+    left = np.where(events > 0, u ** (1.0 / np.maximum(events, 1)), 0.0)
+    factor = 1 + (multiplier - 1) * left
+    return factor if carried is None else np.where(carried, multiplier, factor)
 
 
 def simulate_others(

@@ -494,6 +494,65 @@ def band_multiplier(state: RegisterState, risk) -> float:
     return factor
 
 
+def raisers(state: RegisterState) -> dict[str, list]:
+    """For each risk, the active risks that make it more (or less) likely
+    when they happen, each with its link, in a fixed order."""
+    out: dict[str, list] = {}
+    for source in sorted(state.active_risks(), key=lambda r: r.id):
+        for link in source.spec.raises:
+            target = state.risks.get(link.risk_id)
+            if target is not None and target.status == "active" and target.id != source.id:
+                out.setdefault(target.id, []).append((source, link))
+    return out
+
+
+def raise_circle(state: RegisterState) -> str | None:
+    """A circle among the risks that raise one another, described, or None.
+    A risk is simulated after the risks that raise it, so none may, through
+    others, raise itself."""
+    by_target = raisers(state)
+    done: set[str] = set()
+
+    def walk(risk_id: str, path: list[str]) -> str | None:
+        if risk_id in path:
+            circle = [*path[path.index(risk_id) :], risk_id]
+            return " is raised by ".join(state.risks[r].spec.title for r in circle)
+        if risk_id in done:
+            return None
+        for source, _ in by_target.get(risk_id, []):
+            found = walk(source.id, [*path, risk_id])
+            if found:
+                return found
+        done.add(risk_id)
+        return None
+
+    for risk_id in sorted(by_target):
+        found = walk(risk_id, [])
+        if found:
+            return found
+    return None
+
+
+def raise_order(state: RegisterState, wanted: list) -> list:
+    """The given risks and every risk that, directly or through others,
+    raises one of them, each after the risks that raise it."""
+    by_target = raisers(state)
+    out: list = []
+    seen: set[str] = set()
+
+    def place(risk) -> None:
+        if risk.id in seen:
+            return
+        seen.add(risk.id)
+        for source, _ in by_target.get(risk.id, []):
+            place(source)
+        out.append(risk)
+
+    for risk in wanted:
+        place(risk)
+    return out
+
+
 class Trials:
     """Trial vectors for every active risk in a register, computed on demand
     and cached by content, so only risks that changed are re-simulated."""
@@ -504,6 +563,9 @@ class Trials:
         self._controls_on = lambda rid: working_controls(state, state.risks[rid])
         self._world = World(state, controls_on=self._controls_on)
         self._risks: dict[str, RiskTrials] = {}
+        self._keys: dict[str, str] = {}
+        self._simulating: set[str] = set()
+        self._raisers = raisers(state)
 
     def condition(self, condition_id: str) -> np.ndarray:
         return self._world.band(condition_id)
@@ -514,12 +576,28 @@ class Trials:
     def risk(self, risk_id: str) -> RiskTrials:
         if risk_id in self._risks:
             return self._risks[risk_id]
+        if risk_id in self._simulating:
+            # Writes are checked for circles (`raise_circle`).
+            raise AletheiaError(
+                "conflict", f"risk {risk_id} raises itself through the risks it raises"
+            )
+        self._simulating.add(risk_id)
         risk = self.state.risks[risk_id]
         beliefs = inference.current_beliefs(risk)
         links = risk.spec.drivers
         controls = working_controls(self.state, risk)
         pushed = spillover(self.state, risk_id, self._controls_on)
         once = risk.spec.irreversible
+        # Risks that make this one likelier when they happen, simulated first.
+        sources = [(src, link) for src, link in self._raisers.get(risk_id, []) if src.live]
+        raised, raised_key = None, []
+        for src, link in sources:
+            events = self.risk(src.id).events
+            by = simulation.raise_factor(
+                src.id, events, link.frequency_multiplier, self.state.settings
+            )
+            raised = by if raised is None else raised * by
+            raised_key.append(["raised_by", self._keys[src.id], link.frequency_multiplier])
         key = simulation.cache_key(
             risk_id,
             beliefs,
@@ -531,7 +609,8 @@ class Trials:
             once,
             condition_key(self.state, risk)
             + controls_condition_key(self.state, controls)
-            + reach(self.state, risk, controls, self._controls_on),
+            + reach(self.state, risk, controls, self._controls_on)
+            + raised_key,
         )
         trials = self._cache.get_trials(key) if self._cache else None
         if trials is None:
@@ -546,10 +625,13 @@ class Trials:
                 once=once,
                 condition_factor=condition_factor(self.state, risk, self.condition),
                 control_odds=control_odds(self.state, controls, self.condition),
+                raised=raised,
             )
             if self._cache:
                 self._cache.put_trials(key, trials)
         self._risks[risk_id] = trials
+        self._keys[risk_id] = key
+        self._simulating.discard(risk_id)
         return trials
 
 
@@ -759,7 +841,8 @@ def scope_horizon(
                 need(influence.driver_id)
             needed.append(driver_id)  # after whatever influences it
 
-    for r in harms + [r for r, _ in priced]:
+    in_scope = harms + [r for r, _ in priced]
+    for r in in_scope:
         for link in r.spec.drivers:
             need(link.driver_id)
     shown = list(needed)  # the drivers these risks depend on, to report
@@ -767,8 +850,14 @@ def scope_horizon(
         for follow in c.follows:
             if follow.driver_id in state.drivers:
                 need(follow.driver_id)
-
-    everything = harms + [r for r, _ in priced]
+    # These risks and, from anywhere, the risks that raise them when they
+    # happen, each after the risks that raise it.
+    by_target = raisers(state)
+    everything = raise_order(state, in_scope)
+    for r in everything:
+        for link in r.spec.drivers:
+            need(link.driver_id)
+    shares = {r.id: share for r, share in priced}
     beliefs = {r.id: inference.current_beliefs(r) for r in everything}
     # The year each risk can first happen in, and each plan first counts in.
     starts = {
@@ -799,20 +888,51 @@ def scope_horizon(
         priced={r.id: {} for r, _ in priced},
     )
 
-    theirs = {
-        r.id: others_belief(state, r) for r in everything if r.spec.loss_to_others is not None
-    }
+    theirs = {r.id: others_belief(state, r) for r in in_scope if r.spec.loss_to_others is not None}
     others_running = np.zeros(settings.trials)
     # The band each condition inside the company is in, in each trial, this year.
     bands: dict[str, np.ndarray] = {}
     world: World | None = None
 
-    def losses(risk, year: int):
-        """One priced risk's trials for one year, cached by everything that
-        determines them."""
+    # Whether each risk has happened in an earlier year, the year it last
+    # did, its events this year, and its cache key in each year.
+    occurred = {r.id: np.zeros(settings.trials, dtype=bool) for r in everything}
+    last = {r.id: np.zeros(settings.trials, dtype=np.int32) for r in everything}
+    events_now: dict[str, np.ndarray] = {}
+    keys: dict[tuple[str, int], str] = {}
+
+    def raised(risk, year: int) -> tuple[np.ndarray | None, list]:
+        """What the risks that raise this one multiply its frequency by this
+        year, in each trial, and what that adds to its cache key."""
+        factor, key = None, []
+        for source, link in by_target.get(risk.id, []):
+            events = events_now.get(source.id)
+            if events is None:
+                continue
+            carried = None
+            if link.years:
+                carried = (last[source.id] > 0) & (year - last[source.id] <= link.years)
+            by = simulation.raise_factor(
+                source.id, events, link.frequency_multiplier, settings, year, carried
+            )
+            factor = by if factor is None else factor * by
+            key.append(
+                [
+                    "raised_by",
+                    [keys[source.id, y] for y in range(1, year + 1) if (source.id, y) in keys],
+                    link.frequency_multiplier,
+                    link.years,
+                ]
+            )
+        return factor, key
+
+    def simulate(risk, year: int, with_loss: bool):
+        """One risk's trials for one year. The losses of a priced risk are
+        cached by everything that determines them."""
         links, in_place = risk.spec.drivers, controls(risk.id, year)
         pushed = spillover(state, risk.id, lambda rid: controls(rid, year))
         once = risk.spec.irreversible
+        factor, raised_key = raised(risk, year)
         key = simulation.cache_key(
             risk.id,
             beliefs[risk.id],
@@ -824,7 +944,8 @@ def scope_horizon(
             once,
             condition_key(state, risk, year)
             + controls_condition_key(state, in_place, year)
-            + reach(state, risk, in_place, lambda rid: controls(rid, year), year),
+            + reach(state, risk, in_place, lambda rid: controls(rid, year), year)
+            + raised_key,
         )
         if year > 1:
             later = [simulation.horizon_signature(state.drivers, x.driver_id) for x in links]
@@ -836,21 +957,27 @@ def scope_horizon(
             if any(earlier):
                 later.append(earlier)
             key = hashlib.sha256(f"{key}:{year}:{json.dumps(later)}".encode()).hexdigest()
+        keys[risk.id, year] = key
+        args = (
+            risk.id,
+            beliefs[risk.id],
+            links,
+            {link.driver_id: present[link.driver_id] for link in links},
+            settings,
+            in_place,
+            year,
+            pushed,
+            once,
+            condition_factor(state, risk, lambda cid: bands[cid]),
+            control_odds(state, in_place, lambda cid: bands[cid]),
+            factor,
+        )
+        if not with_loss:
+            events, _ = simulation.simulate_events(*args)
+            return RiskTrials(events=events, loss=None)
         trials = cache.get_trials(key) if cache else None
         if trials is None:
-            trials = simulation.simulate_risk(
-                risk.id,
-                beliefs[risk.id],
-                links,
-                {link.driver_id: present[link.driver_id] for link in links},
-                settings,
-                in_place,
-                year,
-                pushed,
-                once,
-                condition_factor(state, risk, lambda cid: bands[cid]),
-                control_odds(state, in_place, lambda cid: bands[cid]),
-            )
+            trials = simulation.simulate_risk(*args)
             if cache:
                 cache.put_trials(key, trials)
         return trials
@@ -859,26 +986,23 @@ def scope_horizon(
         world = World(state, year, world, lambda rid, year=year: controls(rid, year))
         world.settle(needed)
         present, bands = world.drivers, world.bands
+        # Every risk's year, each after the risks that raise it.
+        events_now, results = {}, {}
+        for r in everything:
+            if year < starts[r.id]:
+                events_now[r.id] = np.zeros(settings.trials, dtype=np.int32)
+                continue
+            results[r.id] = simulate(r, year, r.id in shares)
+            events = results[r.id].events
+            if r.spec.irreversible:
+                # Once it has happened in a trial it does not happen again.
+                events = np.where(occurred[r.id], 0, events)
+            events_now[r.id] = events
         outside = np.zeros(settings.trials)
         for r in harms:
             if year < starts[r.id]:
                 continue
-            on_it = controls(r.id, year)
-            events, _ = simulation.simulate_events(
-                r.id,
-                beliefs[r.id],
-                r.spec.drivers,
-                {link.driver_id: present[link.driver_id] for link in r.spec.drivers},
-                settings,
-                on_it,
-                year,
-                spillover(state, r.id, lambda rid, year=year: controls(rid, year)),
-                r.spec.irreversible,
-                condition_factor(state, r, lambda cid, bands=bands: bands[cid]),
-                control_odds(state, on_it, lambda cid, bands=bands: bands[cid]),
-            )
-            if r.spec.irreversible:
-                events = np.where(happened[r.id], 0, events)
+            events = events_now[r.id]
             if r.id in theirs:
                 outside += simulation.simulate_others(r.id, events, theirs[r.id], settings, year)
             happened[r.id] |= events > 0
@@ -888,12 +1012,9 @@ def scope_horizon(
             if year < starts[r.id]:
                 this_year[r.id] = 0.0
                 continue
-            trials_now = losses(r, year)
-            loss, events = trials_now.loss * share, trials_now.events
+            loss, events = results[r.id].loss * share, events_now[r.id]
             if r.spec.irreversible:
-                # Once it has happened in a trial it does not happen again.
                 loss = np.where(lost[r.id], 0.0, loss)
-                events = np.where(lost[r.id], 0, events)
             if r.id in theirs:
                 outside += share * simulation.simulate_others(
                     r.id, events, theirs[r.id], settings, year
@@ -901,6 +1022,9 @@ def scope_horizon(
             lost[r.id] |= loss > 0
             this_year[r.id] = float(loss.mean())
             total += loss
+        for r in everything:
+            occurred[r.id] |= events_now[r.id] > 0
+            last[r.id] = np.where(events_now[r.id] > 0, year, last[r.id])
         running += total
         others_running += outside
         if year in years:

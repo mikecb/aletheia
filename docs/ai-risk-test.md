@@ -98,7 +98,8 @@ those choices. The register is `examples/ai_risk.py`; run it with
    development trades against the race with autocracies. Arming democracies
    raises the risk of abuse at home. Surveillance against bio attacks leads
    toward a surveillance state. A control only reduced one factor of one risk.
-4. **Risks that cause other risks.** He conditions risks two to five on the
+4. **Risks that cause other risks** (since addressed; see "What would close
+   the gaps"). He conditions risks two to five on the
    first being solved, and says economic anger degrades the response to
    everything else. A driver can influence a driver, but a risk that has
    happened cannot raise another.
@@ -293,7 +294,7 @@ Still missing, and shown by the posts:
 - **A control cannot move a driver** (it now can; see below). Pacing works by slowing arrival and costs
   by letting an autocracy catch up. Both are changes to drivers. The register
   can only enter it as a cut in two risks and a rise in a third.
-- **Risks still cannot cause risks** (gap 4). Backlash and lock-in follow labour
+- **Risks still cannot cause risks** (gap 4; they now can, see below). Backlash and lock-in follow labour
   displacement in his account; here they are independent.
 - **No harm class for loss of freedom** (gap 7; the engine can now be given
   one, see below). Lock-in, seizure of power and domestic abuse all go to
@@ -329,6 +330,13 @@ In rough order of value for the effort:
    multiplier applied in the years it works, and one that raises a driver
    waits for the owners of the risks behind it. The example still enters
    pacing as cuts to two risks and a rise in a third.
+
+8. **Risks that cause other risks** (gap 4). Done: a risk names the risks it
+   raises (`raises`), each with a frequency multiplier for the rest of the
+   simulated year it happens in and a number of following years; the
+   consequence keeps its own owner, controls and harm class, and its owner
+   sees what raises it. The example still enters backlash and lock-in as
+   independent of labour displacement.
 
 The first two are also what the longer-horizon company risks would need:
 regulatory change, a technology shift, a slow loss of licence to operate.

@@ -36,6 +36,7 @@ from .svcbase import (
     _not_found,
     _p,
     _public_url,
+    _ReadThrough,
 )
 
 
@@ -724,6 +725,29 @@ class ReadMixin:
                 }
                 for rid, by in sorted(h.priced.items(), key=lambda kv: -kv[1][last][1])[:10]
             ],
+            # Risks here that another risk makes more likely when it happens:
+            # their figures above include it, in the years it does.
+            "consequences": [
+                {
+                    "risk_id": target_id,
+                    "title": state.risks[target_id].spec.title,
+                    "raised_by": [
+                        {"risk_id": source.id, "owner": state.scopes[source.scope_id].owner}
+                        | (
+                            {"title": source.spec.title}
+                            if self._can_see(state, principal, source.scope_id)
+                            else {}
+                        )
+                        | {
+                            "frequency_multiplier": link.frequency_multiplier,
+                            "following_years": link.years,
+                        }
+                        for source, link in sources
+                    ],
+                }
+                for target_id, sources in sorted(exp.raisers(state).items())
+                if state.risks[target_id].scope_id in inside
+            ],
             "harm_classes": classes,
             "risks": [
                 {
@@ -746,6 +770,67 @@ class ReadMixin:
                 for did, chance in h.drivers.items()
             ],
         }
+
+    def _raises_view(self, state: RegisterState, principal: Principal, risk: Risk, own) -> dict:
+        """The risks this one makes more likely when it happens, and the
+        risks that do that to it, with how much of its frequency comes from
+        them. A risk in a scope the caller cannot see is named by its owner
+        only."""
+
+        def other(r: Risk) -> dict:
+            out = {"risk_id": r.id, "owner": state.scopes[r.scope_id].owner}
+            if self._can_see(state, principal, r.scope_id):
+                out["title"] = r.spec.title
+            return out
+
+        raises = [
+            other(state.risks[link.risk_id])
+            | {"frequency_multiplier": link.frequency_multiplier, "following_years": link.years}
+            for link in risk.spec.raises
+            if link.risk_id in state.risks and state.risks[link.risk_id].status == "active"
+        ]
+        sources = exp.raisers(state).get(risk.id, [])
+        out: dict[str, Any] = {"raises": raises, "raised_by": []}
+        if not sources:
+            return out
+        trials = exp.Trials(state, self.store)
+        out["raised_by"] = [
+            other(source)
+            | {
+                "frequency_multiplier": link.frequency_multiplier,
+                "following_years": link.years,
+                # How often the cause itself happens in a year.
+                "happens_in_a_year": _p(float((trials.risk(source.id).events > 0).mean()))
+                if source.live
+                else 0.0,
+            }
+            for source, link in sources
+        ]
+        # What it would be if none of them raised it: the rest is theirs.
+        alone = state.model_copy(
+            update={
+                "risks": state.risks
+                | {
+                    source.id: source.model_copy(
+                        update={
+                            "spec": source.spec.model_copy(
+                                update={
+                                    "raises": [
+                                        x for x in source.spec.raises if x.risk_id != risk.id
+                                    ]
+                                }
+                            )
+                        }
+                    )
+                    for source, _ in sources
+                }
+            }
+        )
+        without = exp.Trials(alone, _ReadThrough(self.store)).risk(risk.id)
+        out["events_per_year_on_its_own"] = _p(without.events.mean())
+        if own.loss is not None and without.loss is not None:
+            out["eal_on_its_own"] = _money(without.loss.mean())
+        return out
 
     @staticmethod
     def _movers_view(state: RegisterState, risk: Risk | None = None, driver=None) -> list[dict]:
@@ -1081,6 +1166,7 @@ class ReadMixin:
             # calibration scores the estimate against.
             "loss_events_on_file": self._risk_losses(state, risk),
             "loss_to_others": self._risk_others(state, risk, own.events),
+            **self._raises_view(state, principal, risk, own),
             # Controls, on any risk, that move a driver this one depends on.
             "drivers_moved_by_controls": self._movers_view(state, risk=risk),
             # Controls on other risks that change how often this one happens.

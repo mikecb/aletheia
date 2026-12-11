@@ -448,8 +448,14 @@ def build_server(
         optional loss_to_others (a range: what one event costs people outside
         the company; shown beside the company's own loss, never added to it),
         optional systems [Nomos system ids from `list_systems`: the systems it
-        bears on; a system is never a scope]. An
-        intangible risk sets harm_class and has no magnitude. Each estimate is a calibrated range:
+        bears on; a system is never a scope], optional raises [{risk_id,
+        frequency_multiplier, years?}: other risks it makes more likely when
+        it happens, for the rest of that simulated year and `years` whole
+        years after; a consequence with its own owner, controls or harm class
+        is a risk of its own, raised by this one, and raising a risk in
+        another scope needs that owner's agreement too]. An intangible risk
+        sets harm_class (an id from `list_harm_classes`) and has no
+        magnitude. Each estimate is a calibrated range:
         {low, high, most_likely?, confidence (default 0.9)}."""
         return call(service.propose_risk, risk, rationale, idempotency_key)
 
@@ -716,8 +722,12 @@ def build_server(
     ) -> dict:
         """Propose a change to a risk other than to its estimate, for its
         owner to decide: `changes` may set title, description, reference_class,
-        arises_from, drivers, apportionment, or systems (the Nomos system ids
-        it bears on, from `list_systems`); or set `retire` to propose
+        arises_from, drivers, apportionment, systems (the Nomos system ids
+        it bears on, from `list_systems`), harm_class (an intangible risk's,
+        to another id from `list_harm_classes`), or raises ([{risk_id,
+        frequency_multiplier, years?}]: the risks it makes more likely when
+        it happens; raising a risk in another scope waits for that scope's
+        owner too); or set `retire` to propose
         that the risk no longer exists. With `retire`, `duplicate_of` names the
         active risk that already covers it, when it was the same risk counted
         twice; its evidence, controls and losses stay with it, and the result

@@ -43,8 +43,10 @@ class ProposalMixin:
         principal: Principal,
         spec: RiskSpec,
         before: RiskSpec | None = None,
+        risk_id: str | None = None,
     ) -> None:
         self._scope(state, principal, spec.scope_id)
+        self._check_raises(state, spec, risk_id)
         spec.systems = self._check_systems(
             state, spec.systems, before.systems if before else None, "systems"
         )
@@ -71,6 +73,43 @@ class ProposalMixin:
         for target in spec.apportionment or {}:
             if target not in state.scopes:
                 raise AletheiaError("invalid_input", f"unknown scope {target!r} in apportionment")
+
+    @staticmethod
+    def _check_raises(state: RegisterState, spec: RiskSpec, risk_id: str | None) -> None:
+        """The risks a risk says it raises are other active risks, and none
+        would, through the others, raise itself."""
+        for link in spec.raises:
+            other = state.risks.get(link.risk_id)
+            if other is None or other.status != "active" or other.id == risk_id:
+                raise AletheiaError(
+                    "invalid_input",
+                    f"raises names another active risk; {link.risk_id!r} is not one",
+                )
+        if risk_id is not None and spec.raises:
+            trial = state.model_copy(
+                update={
+                    "risks": state.risks
+                    | {risk_id: state.risks[risk_id].model_copy(update={"spec": spec})}
+                }
+            )
+            found = exp.raise_circle(trial)
+            if found:
+                raise AletheiaError("invalid_input", f"raises runs in a circle: {found}")
+
+    @staticmethod
+    def _raised_scopes(state: RegisterState, spec: RiskSpec, before: RiskSpec | None) -> list[str]:
+        """The other scopes whose owners must agree to what a risk raises:
+        those of each risk it would make likelier than it does now."""
+        was = {x.risk_id: x for x in (before.raises if before else [])}
+        out = set()
+        for link in spec.raises:
+            old = was.get(link.risk_id)
+            more = old is None or (
+                link.frequency_multiplier > old.frequency_multiplier or link.years > old.years
+            )
+            if link.frequency_multiplier > 1 and more and link.risk_id in state.risks:
+                out.add(state.risks[link.risk_id].scope_id)
+        return sorted(out - {spec.scope_id})
 
     @staticmethod
     def _check_harm_class(state: RegisterState, harm_class: str) -> None:
@@ -167,6 +206,8 @@ class ProposalMixin:
                 kind="new_risk",
                 scope_id=spec.scope_id,
                 spec=spec,
+                # Raising someone else's risk needs their agreement as well.
+                also_needs=self._raised_scopes(tx.state, spec, None),
                 proposed_by=principal.id,
                 rationale=rationale,
                 created_at=self.store.clock(),
@@ -178,6 +219,8 @@ class ProposalMixin:
                 "proposal_id": proposal.id,
                 "awaiting": owner,
             }
+            if proposal.also_needs:
+                result["also_awaiting"] = self._needs_view(tx.state, proposal.also_needs)
             twins = self._possible_duplicates(tx.state, principal, spec)
             if twins:
                 result["possible_duplicates"] = twins

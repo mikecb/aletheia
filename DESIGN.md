@@ -322,6 +322,43 @@ every level of the roll-up.
 Trials use fixed seeds so that a re-run with unchanged inputs gives an unchanged
 answer, and a changed input changes only what depends on it.
 
+*Built since (2026-12-11):* dependence also runs from one risk to another.
+Many risks follow others: a breach brings regulatory action, an outage brings
+customer loss, labour displacement brings backlash. Folding the consequence
+into the first risk's magnitude loses its owner, its controls and its harm
+class, so it stays a risk of its own and the first risk says it raises it
+(`raises`: the other risk, a frequency multiplier, and how many following
+years it lasts).
+
+- **In the trials where it happens.** A risk is simulated after the risks
+  that raise it. In a trial where a cause happens, the consequence's
+  frequency is multiplied for the rest of that simulated year: the first of
+  the cause's events falls at a moment drawn for it, and the multiplier
+  applies to the share of the year left. In a trial where the cause does not
+  happen, the consequence is exactly as it was. Over the horizon it stays
+  raised, for whole years, for as many following years as the link states.
+  A cause that is irreversible, or has not started, raises nothing in the
+  years it cannot happen.
+- **No circles.** Nothing may, through the risks it raises, raise itself;
+  such a link is refused when proposed and again when decided.
+- **Whose decision.** The link is part of the cause, so it is changed like
+  any other part of that risk, by its owner. Making another owner's risk
+  likelier needs that owner's acceptance too, as a control's side effect
+  does; lowering or ending it does not.
+- **What each owner sees.** The consequence's owner sees what raises it, who
+  owns that, how often it happens, and what their risk would be on its own
+  (`get_risk`: `raised_by`, `events_per_year_on_its_own`), without being
+  shown a risk in a scope they cannot see. The horizon lists the
+  consequences among a scope's risks.
+- **Not yet.** A quiet year on a consequence is not scaled for whether its
+  cause happened, as it is for controls and conditions, and the multiplier
+  is stated, not learned from the record.
+
+The order of a simulated year is now: the drivers, each after the drivers
+that influence it and the controls that move it (10.6); the conditions inside
+the company, each after the drivers it follows (10.7); then the risks, each
+after the risks that raise it.
+
 ### 5.4 Measures
 
 Two measures are taken from each scope's exposure:

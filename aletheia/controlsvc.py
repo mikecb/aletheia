@@ -724,6 +724,8 @@ class ControlMixin:
         "systems",
         # For an intangible risk: the harm class it is in, to another defined one.
         "harm_class",
+        # Other risks it makes more likely when it happens.
+        "raises",
     )
 
     def propose_risk_change(
@@ -752,6 +754,7 @@ class ControlMixin:
                 raise AletheiaError("conflict", "this risk has been retired")
             after = state.model_copy(deep=True)
             left: dict[str, Any] = {}
+            also: list[str] = []
             if retire:
                 change: dict[str, Any] = {"retire": True}
                 if duplicate_of is not None:
@@ -772,8 +775,9 @@ class ControlMixin:
                         "changed with challenge_estimate, and a risk is moved with its scope",
                     )
                 spec = _parse(RiskSpec, risk.spec.model_dump() | changes, "changes")
-                self._check_spec(state, principal, spec, risk.spec)
+                self._check_spec(state, principal, spec, risk.spec, risk.id)
                 change = dict(changes)
+                also = self._raised_scopes(state, spec, risk.spec)
                 after.risks[risk.id].spec = spec
             proposal = Proposal(
                 id=svcbase._new("prop"),
@@ -781,6 +785,8 @@ class ControlMixin:
                 scope_id=risk.scope_id,
                 risk_id=risk.id,
                 change=change,
+                # Raising someone else's risk needs their agreement as well.
+                also_needs=also,
                 reason=rationale,
                 proposed_by=principal.id,
                 rationale=rationale,
@@ -794,6 +800,18 @@ class ControlMixin:
                 "effect": self._effect_on(state, after, risk.scope_id)
                 | {"note": "what it would do if the owner accepts"},
             }
+            if also:
+                result["also_awaiting"] = self._needs_view(state, also)
+                # What it would do to the scopes whose risks it raises.
+                result["effect_elsewhere"] = [
+                    self._effect_on(state, after, scope_id)
+                    if self._can_see(state, principal, scope_id)
+                    else {
+                        "scope_id": scope_id,
+                        "note": "a scope you cannot see; its owner sees the effect",
+                    }
+                    for scope_id in also
+                ]
             if left:
                 # Nothing moves by itself: what applies is submitted to the
                 # risk that stays, so it is weighed there and not counted twice.
@@ -867,6 +885,13 @@ class ControlMixin:
                 if link.driver_id not in state.drivers:
                     raise AletheiaError("conflict", f"driver {link.driver_id!r} no longer exists")
             after.risks[risk.id].spec = spec
+            found = exp.raise_circle(after) if spec.raises else None
+            if found:
+                raise AletheiaError(
+                    "conflict",
+                    f"the register has changed since this was proposed: raises runs in a "
+                    f"circle: {found}",
+                )
             payload["spec"] = spec.model_dump(mode="json")
         result = {
             "proposal_id": proposal.id,
