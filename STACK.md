@@ -42,8 +42,19 @@ aletheia/
 ```
 
 These begin as single modules (`aletheia/inference.py` and so on) and become
-packages as they grow. In phase 1 the business rules sit in one module,
+packages as they grow. The business rules sit behind one class, `Service` in
 `service.py`, which is the only thing `tools.py` and the command line call.
+Since 2026-12-11 (issue 77) it is made of one part per concern, each a mixin
+in its own `*svc.py` module: `adminsvc` (people-only administration and the
+eval bar), `readsvc` (orientation and exposure), `conditionsvc`,
+`proposalsvc` (proposals and evidence), `humansvc` (human-only actions),
+`breachsvc` (breaches, attribution, what-if), `signalsvc` (signals, feeds and
+jobs), `calibrationsvc` (losses, calibration, re-pooling), `decisionsvc`,
+`driversvc` (the world model), `controlsvc` and `notifysvc` (notifications
+and integrity). What they share, the constants, helpers, authority checks
+and the one way a change is written, is in `svcbase.py`. A new operation goes
+in the part for its concern; a part never writes except through
+`ServiceBase`.
 
 `tools/` and `web/` contain no business rules. Everything they can do is a call
 into a module that enforces authority and writes to the ledger, so the two
