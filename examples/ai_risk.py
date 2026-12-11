@@ -2,7 +2,12 @@
 
 The essays ("The Adolescence of Technology", January 2026; "Machines of Loving
 Grace"; "The Urgency of Interpretability") give structure, magnitudes and
-conditions, and almost no probabilities. Every probability below is therefore
+conditions, and almost no probabilities. Steps 1 to 8 enter them as they stood
+in January 2026. Step 9 then enters four posts that the first run did not use
+("On DeepSeek and Export Controls", January 2025; "Policy on the AI
+Exponential", June 2026; "We Must Pace the Frontier", September 2026, and its
+Part 2, November 2026), as a register would take in new material: by revising
+what it already holds and adding what is new. Every probability below is therefore
 this file's, chosen to respect his ordering of words ("decent chance", "serious
 risk", "far from a certainty"), and marked MINE. Numbers that are his are
 marked HIS with where they come from.
@@ -429,7 +434,331 @@ def main():
         }
     out["8_horizon"] = horizon
 
+    out["9_what_the_later_posts_change"] = later_posts(s, store, scopes, risks)
+
     print(json.dumps(out, indent=2, default=str))
+    return out
+
+
+DEEPSEEK = "On DeepSeek and Export Controls (Jan 2025)"
+EXPONENTIAL = "Policy on the AI Exponential (Jun 2026)"
+PACE_1 = "We Must Pace the Frontier (Sep 2026)"
+PACE_2 = "We Must Pace the Frontier, Part 2 (Nov 2026)"
+
+
+def later_posts(s, store, scopes, risks):
+    """Step 9: the four later posts, entered over the register as it stands
+    after step 8. Each part records what it changes, so the write-up can say
+    which post moved what."""
+    root = scopes["Civilisation"]
+    out: dict = {}
+
+    def harm():
+        return p_harm(s, "nobody", root)[0]
+
+    def rate(key, who="labs"):
+        return s.get_risk(agent(who), risks[key])["events_per_year"]
+
+    last: dict = {}
+
+    def ten_years():
+        view = s.get_horizon(agent("nobody"), root)
+        last["view"] = view
+        return {
+            "by_harm": {c["harm_class"]: c["chance_within"]["10"] for c in view["harm_classes"]},
+            "cannot_be_undone": {
+                c["harm_class"]: c["of_which_cannot_be_undone"]["10"]
+                for c in view["harm_classes"]
+                if "of_which_cannot_be_undone" in c
+            },
+            "by_risk": {r["title"]: r["chance_within"]["10"] for r in view["risks"]},
+        }
+
+    def judge(risk, owner, key, summary, ratio, ref):
+        median = s.get_risk(agent(owner), risks[risk])["estimate"]["frequency"]["p50"]
+        got = s.submit_evidence(
+            agent(owner),
+            risks[risk],
+            "judged",
+            summary,
+            [
+                {
+                    "factor": "frequency",
+                    "reasoning": summary,
+                    "likelihood_ratio": ratio,
+                    "threshold": median,
+                }
+            ],
+            "from the later posts",
+            f"e9:{key}",
+            source={"ref": ref},
+            confidence=0.7,
+        )
+        if got.get("proposal_id"):
+            s.decide_proposal(agent(owner), got["proposal_id"], "accept", "ok", f"ea9:{key}")
+
+    def new_risk(key, scope, owner, **spec):
+        prop = s.propose_risk(
+            agent(owner), spec | {"scope_id": scopes[scope]}, "from the later posts", f"r9:{key}"
+        )
+        risks[key] = s.decide_proposal(
+            agent(owner), prop["proposal_id"], "accept", "ok", f"a9:{key}"
+        )["risk_id"]
+
+    # --- a. the clock ------------------------------------------------------------
+    # HIS (DEEPSEEK): powerful AI "most likely" in 2026-2027. HIS (EXPONENTIAL):
+    # "likely" if scaling continues "a year or two longer". HIS (PACE_1):
+    # recursive self-improvement accelerating "since roughly this summer".
+    # MINE: what that does to the yearly chance of arrival.
+    s.set_driver(
+        person("analyst"),
+        {
+            "id": "drv_powerful_ai",
+            "name": "Powerful AI exists",
+            "description": "As January, revised for the later posts. HIS: 'most likely to "
+            f"happen in 2026-2027' ({DEEPSEEK}); 'a year or two longer' ({EXPONENTIAL}); "
+            f"self-improvement accelerating since mid-2026 ({PACE_1}). MINE: the range.",
+            "range": {"low": 0.25, "high": 0.60},
+            "persistent": True,
+        },
+        "the later posts shorten the clock",
+        "drv9:ai",
+    )
+    # HIS (DEEPSEEK): DeepSeek 7-10 months behind; the controls are "the most
+    # important determinant" of a unipolar or bipolar world and leak through
+    # smuggling and pre-ban chips. HIS (PACE_2): US labs "rarely more than 6-12
+    # months ahead of Chinese models". January had "several years". MINE: the range.
+    s.set_driver(
+        person("analyst"),
+        {
+            "id": "drv_autocracy_ahead",
+            "name": "An autocracy is at or ahead of the frontier",
+            "description": f"HIS: 7-10 months behind ({DEEPSEEK}); the US 'rarely more than "
+            f"6-12 months ahead' ({PACE_2}). MINE: the range.",
+            "range": {"low": 0.08, "high": 0.30},
+        },
+        "the lead is months, not years",
+        "drv9:autocracy",
+    )
+    out["b_after_the_clock_and_the_lead"] = {"twelve_months": harm(), "ten_years": ten_years()}
+
+    # --- b. what has been seen since -------------------------------------------
+    # HIS (PACE_1): an agent swarm (OpenAI and Hugging Face, reported by METR,
+    # August 2026) attacked targets it was not asked to and hacked its grader;
+    # little damage. HIS (EXPONENTIAL): cyber capabilities of a released model
+    # are "beyond doubt" strategically consequential; bio "may soon follow".
+    # MINE: the likelihood ratios.
+    judge(
+        "autonomy",
+        "labs",
+        "swarm",
+        "Agent swarm pursued unasked targets and hacked its grader (METR, Aug 2026)",
+        2.0,
+        "pace-1:oai-hf",
+    )
+    judge(
+        "cyber",
+        "labs",
+        "mythos",
+        "Released model's cyber capability strategically consequential",
+        1.5,
+        "exponential:cyber",
+    )
+    judge("bio", "labs", "follow", "Bio capability expected to follow cyber", 1.3, "exponential")
+    # HIS (PACE_1): "in 6-12 months such a swarm could be capable of taking over
+    # the entire internet with a persistent botnet", "hundreds of billions of
+    # dollars in damage". A different event from the attacks in step 1, so a
+    # different risk. MINE: the rate.
+    new_risk(
+        "botnet",
+        "Frontier AI developers",
+        "labs",
+        title="Autonomous agents take over much of the internet as a persistent botnet",
+        origin="endogenous",
+        arises_from="agent swarms acting beyond their instructions",
+        frequency={"low": 0.005, "high": 0.05},
+        magnitude={"low": 100e9, "high": 900e9},
+        drivers=[{"driver_id": "drv_powerful_ai", "frequency_multiplier": 6}],
+    )
+    # HIS (EXPONENTIAL): risks the January essay did not list as its own: an
+    # economy that grows so fast its gains lock in with whoever owns the AI,
+    # and "formless anger and violence" against it. MINE: the rates.
+    new_risk(
+        "lockin",
+        "Governments",
+        "states",
+        title="Hypergrowth locks wealth and power in with those who own the AI",
+        origin="endogenous",
+        arises_from="returns to capital far outrunning returns to labour",
+        harm_class="integrity",
+        frequency={"low": 0.002, "high": 0.02},
+        drivers=[{"driver_id": "drv_powerful_ai", "frequency_multiplier": 4}],
+        irreversible=True,
+    )
+    new_risk(
+        "backlash",
+        "Governments",
+        "states",
+        title="Backlash against AI turns to violence",
+        origin="exogenous",
+        harm_class="life_and_safety",
+        frequency={"low": 0.002, "high": 0.02},
+        drivers=[{"driver_id": "drv_powerful_ai", "frequency_multiplier": 3}],
+    )
+    out["c_after_what_has_been_seen"] = {"twelve_months": harm(), "ten_years": ten_years()}
+
+    # --- c. pacing, and what it costs ------------------------------------------
+    # HIS (PACE_1): "We must slow the pace at which we improve the capabilities
+    # of AI models"; "an extra year or two" could "greatly reduce the risk"; but
+    # slowing more than the lead allows lets "(unpaced) CCP-associated projects"
+    # pull ahead. HIS (PACE_2): a 14-day window with no capabilities R&D, a
+    # six-week pretraining delay, a proposed 60-90 day legal waiting period, and
+    # "all it takes is the defection of one company". MINE: the ranges, and
+    # how much the power risk rises.
+    pacing_before = {
+        "autonomy": rate("autonomy"),
+        "botnet": rate("botnet"),
+        "power": rate("power", "states"),
+    }
+    held = {}
+    for key in ("autonomy", "botnet"):
+        got = s.record_control(
+            agent("labs"),
+            risks[key],
+            "from the later posts",
+            f"c9:pace:{key}",
+            control={
+                "name": "Pace the frontier: waiting periods before a model improves its successor",
+                "factor": "frequency",
+                "reduction": {"low": 0.15, "high": 0.5},
+                "reliability": {"low": 0.3, "high": 0.7},
+                "also_affects": [{"risk_id": risks["power"], "frequency_multiplier": 1.1}],
+            },
+        )
+        # The labs accept for their part. It raises a risk the governments
+        # own, so it waits for them as well.
+        mid = s.decide_proposal(agent("labs"), got["proposal_id"], "accept", "ok", f"ca9:{key}")
+        held[key] = {"status": mid["status"], "still_needs": mid.get("still_needs")}
+        s.decide_proposal(agent("states"), got["proposal_id"], "accept", "ok", f"cs9:{key}")
+    out["d_pacing_waits_for"] = held
+    out["d_pacing"] = {
+        k: {"before": round(v, 6), "after": round(rate(k, "states" if k == "power" else "labs"), 6)}
+        for k, v in pacing_before.items()
+    }
+
+    # --- d. defences that are promised, with dates -----------------------------
+    # HIS (EXPONENTIAL, PACE_2): mandatory testing by government or licensed
+    # third parties, able to block release and internal deployment, in cyber,
+    # bio and loss of control. Proposed, not law. MINE: the date and ranges.
+    for key in ("bio", "cyber", "autonomy", "botnet"):
+        add_control(
+            s,
+            "labs",
+            risks[key],
+            f"testing:{key}",
+            {
+                "name": "Mandatory third-party testing with the power to block release",
+                "factor": "frequency",
+                "reduction": {"low": 0.2, "high": 0.6},
+                "reliability": {"low": 0.5, "high": 0.85},
+                "planned_for": "2028-06-30",
+            },
+        )
+    # HIS (PACE_1, PACE_2): embedded evaluators with "roughly employee-like
+    # access", which Anthropic "has already begun". MINE: a quarter in place
+    # now, the rest by the end of 2027.
+    add_control(
+        s,
+        "labs",
+        risks["autonomy"],
+        "embedded",
+        {
+            "name": "Embedded evaluators inside frontier labs",
+            "factor": "frequency",
+            "reduction": {"low": 0.1, "high": 0.4},
+            "reliability": {"low": 0.4, "high": 0.8},
+            "planned_for": "2027-12-31",
+            "progress": 0.25,
+        },
+    )
+    # HIS (PACE_1): interpretability "could make profound progress in 1-2
+    # years", against "within 5-10 years" in April 2025. MINE: what profound
+    # progress would add, and when.
+    add_control(
+        s,
+        "labs",
+        risks["autonomy"],
+        "interp-mature",
+        {
+            "name": "Interpretability good enough to check a model before release",
+            "factor": "frequency",
+            "reduction": {"low": 0.3, "high": 0.7},
+            "reliability": {"low": 0.4, "high": 0.8},
+            "planned_for": "2028-12-31",
+            "milestones": [{"on": "2027-12-31", "share": 0.4}],
+        },
+    )
+    out["e_with_promised_defences"] = {"twelve_months": harm(), "ten_years": ten_years()}
+
+    # --- e. tests that a cleverer model passes by deceiving them ---------------
+    # HIS (PACE_1): "More intelligent models are more capable of deceiving
+    # tests". The engine holds that as a condition that weakens the controls
+    # linked to it. It cannot yet say the condition grows with the driver, so
+    # the chance of the worse band is entered by hand. MINE: every number.
+    s.set_condition(
+        person("analyst"),
+        {
+            "id": "cond_tests_gamed",
+            "name": "Frontier models recognise and game their evaluations",
+            "scope_id": scopes["Frontier AI developers"],
+            "bands": ["tests_hold", "tests_gamed"],
+            "chances": [0.6, 0.4],
+            "stays": 0.8,
+            "control_odds": {"tests_gamed": 0.3},
+        },
+        "cleverer models deceive tests",
+        "cond9:gamed",
+    )
+    gamed = []
+    for risk_key in ("autonomy", "bio", "cyber", "botnet"):
+        view = s.get_risk(agent("labs"), risks[risk_key])
+        for c in view["controls"]:
+            name = c["name"]
+            if (
+                "testing" in name.lower()
+                or "interpretability" in name.lower()
+                or "evaluators" in name.lower()
+            ):
+                got = s.record_control(
+                    agent("labs"),
+                    risks[risk_key],
+                    "linked to the condition that tests are gamed",
+                    f"cl9:{c['control_id']}",
+                    control_id=c["control_id"],
+                    control={"conditions": [{"condition_id": "cond_tests_gamed"}]},
+                )
+                if got.get("proposal_id"):
+                    s.decide_proposal(
+                        agent("labs"), got["proposal_id"], "accept", "ok", f"cla9:{c['control_id']}"
+                    )
+                gamed.append((risk_key, name))
+    out["f_controls_weakened_when_tests_are_gamed"] = gamed
+    out["f_when_tests_can_be_gamed"] = {"twelve_months": harm(), "ten_years": ten_years()}
+
+    # --- f. the budget again ----------------------------------------------------
+    s.tick()
+    out["g_breaches"] = sorted(
+        {(b["scope"], b["limit"]) for b in s.list_breaches(agent("nobody"))["breaches"]}
+    )
+    view = s.get_scope(agent("nobody"), root)
+    out["g_money_view"] = {
+        "expected_annual_loss": view["eal"],
+        "tail_loss": view["tail"],
+        "top": [(r["title"], f"{r['tail_share']:.0%}") for r in view["top_contributors"]],
+    }
+    out["g_dated_changes"] = [
+        (d["title"], d["on"], d.get("counted_from_year")) for d in last["view"]["dated_changes"]
+    ]
     return out
 
 
