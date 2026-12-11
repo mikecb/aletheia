@@ -333,6 +333,12 @@ would fail on an empty snapshot. Findings and control results are Nomos's
 record shapes (Nomos FEEDS 4 and 5); another publisher of the same kinds
 would get its own parser.
 
+- **Pages** (2026-12-11, issue #75). Changes come a page at a time
+  (FEED-CONVENTION v0.3): the reader records each page with the cursor
+  its trailer names and asks again while `more` is true, all in one run.
+  A changes response with no trailer, from a publisher older than v0.3,
+  is read as the whole of it. `tests/feedcheck.py` is a copy of the
+  family's conformance kit, run against the reader.
 - **Cursors.** A feed of readings keeps its cursor by `--source`, as it
   always has. The other kinds keep theirs by source and feed, since one
   publisher serves several feeds and Nomos's cursors run through all of
@@ -682,6 +688,16 @@ its evidence.
   again after an hour or its own period, whichever is shorter, and does not
   stop the others. Nothing runs before the company is bootstrapped. What a
   task reads is idempotent as before: feeds by cursor, signals by id.
+- **Stale feeds** (2026-12-11, issue 76). Every full read of a publisher's
+  feed, whether or not it brought anything new, notes the time in
+  `feed_reads` beside the ledger. A feed not read for longer than
+  `ALETHEIA_FEED_STALE_HOURS` (26 by default, to cover the daily tasks) is
+  stale: the publisher down, a grant removed, or the identity provider not
+  reached. `list_feeds` shows each feed; a condition measured from a feed
+  carries `feed` and is `stale` with it, however recent its reading; a
+  control checked outside carries `outside_feed`, the health of that
+  publisher's `control-results` feed. Nothing is changed in the register by
+  staleness: it is shown, so that nobody rests a judgement on it unawares.
 - **The agents loop** (2026-12-08). The compose `agents` service loops
   `plan-jobs` then `run-jobs` on `ALETHEIA_AGENT_BACKEND`, by default
   `managed-agents` with the deployment's own `ANTHROPIC_API_KEY`: each job a

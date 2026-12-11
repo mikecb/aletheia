@@ -934,6 +934,16 @@ usually share the same one. The world model is the company's beliefs about
 those conditions. Conditions inside the company are held the same way, with
 the differences set out in 10.7.
 
+*Not Horae's world model.* Horae, the platform's anomaly engine, also has a
+"world model": a learned model of one site's physical dynamics that predicts
+what a change to the site would do, for planning a schedule. The two share a
+name and nothing else. This one holds beliefs about drivers of risk, on the
+scale of years, and feeds the risk simulation; Horae's predicts readings, on
+the scale of hours, and feeds Horae's planner. Neither reads the other, and an
+agent given context from both should not carry a driver into Horae or a
+Horae prediction into a driver. What Horae observes reaches Aletheia only as
+readings and anomalies on its feeds (Aletheia #78).
+
 - **A driver is a belief.** The risk function gives a driver a calibrated range
   for how likely it is in a year. That becomes a prior, updated by evidence
   exactly as a risk's factors are: observed (in how many of the last so many
@@ -1159,7 +1169,11 @@ The rest of phase 6:
   in the family's shape: the snapshot first, then the changes after the
   trailer's cursor, and after that each time from the last cursor read. The
   cursor is recorded in the ledger with the readings it covers, so a failed
-  run reads them again and a finished one never does. Lines may be the
+  run reads them again and a finished one never does. Changes are read a
+  page at a time while the publisher's trailer says `more`
+  (FEED-CONVENTION v0.3), each page recorded with its cursor, so a long
+  absence is caught up in bounded pieces rather than one download that
+  can pass the 64 MiB cap and fail for good. Lines may be the
   convention's envelope or the flat reading line a file uses.
 - **Nomos's feeds.** The same reader follows Nomos's `findings` and
   `control-results` (`--kind`). A finding becomes the signal a findings
@@ -1183,6 +1197,9 @@ The rest of phase 6:
   an anomaly opens and one when it closes (kind `anomaly`), each naming the
   Nomos system and host where Horae knows them and saying it is
   observational. The update agent weighs them like any other signal.
+  An anomaly Horae ties to a change Nomos published names that change's
+  event id, the id the same change has as an inventory signal, and the
+  update agent weighs the two as one (Nomos #104, 2026-12-11).
   Two settings keep the noise out, since each signal costs an agent a look
   (2026-12-09): `ALETHEIA_HORAE_MIN_SCORE` drops anomalies whose peak is
   under that many standard deviations, and `ALETHEIA_HORAE_IGNORE` drops

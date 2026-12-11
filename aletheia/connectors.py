@@ -601,6 +601,20 @@ def parse_readings(lines, where: str = "feed") -> tuple[list[dict], str | None]:
     return out, cursor
 
 
+def more(lines: list[str]) -> bool:
+    """Whether a page of changes says there are more after it: its last
+    line is a trailer with `more: true` (FEED-CONVENTION v0.3). A publisher
+    that sends no trailer on changes, as before v0.3, has no more pages."""
+    for line in reversed(lines):
+        if line.strip():
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError:
+                return False
+            return isinstance(item, dict) and bool(item.get("trailer")) and item.get("more") is True
+    return False
+
+
 def fetch_feed(
     base_url: str,
     feed: str,
@@ -613,7 +627,8 @@ def fetch_feed(
     yet, and otherwise every change after the cursor (GET
     /feeds/v1/{feed}/snapshot and /feeds/v1/{feed}/changes?after=CURSOR, as
     the family's publishers serve them). The reader presents a bearer token
-    where it has one."""
+    where it has one. Changes come a page at a time; `more` says whether
+    to ask again from the cursor the page read to."""
     base = base_url.rstrip("/") + f"/feeds/v1/{urllib.parse.quote(feed, safe='')}"
     url = (
         f"{base}/snapshot"
@@ -842,7 +857,9 @@ def horae_anomalies(
     open arrives as its close. `ignore` drops anomalies whose entity, entity
     name or series matches one of its shell-style patterns, case ignored
     (`sensor.sp500*`, `*charge*`). What Horae saw is observational: the
-    signal says so, and says nothing about cause."""
+    signal says so, and says nothing about cause. An anomaly Horae ties to a
+    change Nomos published names that change's event id (`nomos_events`), the
+    id the same change has as an inventory signal, so it is weighed once."""
     patterns = [p.strip().lower() for p in ignore if p and p.strip()]
     envelopes, cursor = _envelopes(lines, "anomalies", where)
     out = []
@@ -878,6 +895,12 @@ def horae_anomalies(
         ]
         if record.get("mac"):
             lines_out.append(f"MAC: {record['mac']}")
+        events = [e for e in record.get("nomos_events") or [] if isinstance(e, str) and e]
+        if events:
+            lines_out.append(
+                f"Same change as Nomos inventory event {', '.join(events)}: one change, "
+                "already a signal of its own if that event was read; weigh it once."
+            )
         if status == "closed" and record.get("end_time"):
             lines_out.append(f"Ended: {_when(where, number, record['end_time'], 'end_time')}")
         lines_out.append(

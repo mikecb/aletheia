@@ -74,6 +74,16 @@ def test_anomalies_become_one_signal_when_opened_and_one_when_closed():
     ]
 
 
+def test_an_anomaly_names_the_nomos_change_it_follows():
+    """nomos#104: one change reaches Aletheia as an inventory signal and as
+    the anomaly that follows it; the anomaly names the event, to be weighed once."""
+    follows = line(3, "upsert", "open", nomos_events=["evt_01JF0A"])
+    plain = line(4, "upsert", "open", n=413, nomos_events=[])
+    (named, unnamed), _ = connectors.horae_anomalies([follows, plain])
+    assert "Same change as Nomos inventory event evt_01JF0A" in named["body"]
+    assert "Nomos inventory event" not in unnamed["body"]
+
+
 @pytest.mark.parametrize(
     "bad",
     [

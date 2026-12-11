@@ -236,6 +236,7 @@ def apply(state: RegisterState, entry: Entry) -> None:
             indicator.last_value = p["value"]
             indicator.last_at = datetime.fromisoformat(p["at"])
             indicator.last_ref = p.get("ref")
+            indicator.last_feed = p.get("feed")
             condition = state.conditions[indicator.condition_id]
             condition.state = p["band"]
             condition.state_at = indicator.last_at

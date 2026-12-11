@@ -16,7 +16,8 @@ record, news about a supplier, an entry in the company's loss log, a key risk
 indicator, an audit finding, or an anomaly Horae saw in how a system was
 behaving. An anomaly is a departure from a forecast, observed and not tested:
 it says something unusual happened, never what caused it, and many are
-harmless. Read the risk before judging anything about it. `get_risk` shows the
+harmless. An anomaly that names a Nomos inventory event is the same change
+as the inventory signal with that event id: weigh the two as one. Read the risk before judging anything about it. `get_risk` shows the
 current estimate and `get_estimate_history` shows what evidence already sits
 behind it, which matters because a source is only counted once. You may read
 the pages a signal links to, and search for corroboration.

@@ -40,6 +40,7 @@ ALL_TOOLS = {
     "list_drivers",
     "list_conditions",
     "get_condition",
+    "list_feeds",
     "record_class_data",
     "merge_reference_classes",
     "propose_risk",
@@ -91,6 +92,7 @@ READ_TOOLS = {
     "list_drivers",
     "list_conditions",
     "get_condition",
+    "list_feeds",
     "what_if",
     "get_calibration",
     "get_driver",
@@ -354,6 +356,15 @@ def build_server(
         by its indicator. `stale` means the last reading is older than
         expected; a condition that is not measured is drawn from its chances."""
         return call(service.list_conditions, scope_id)
+
+    @server.tool()
+    def list_feeds() -> dict:
+        """The publishers' feeds this register reads (Nomos, Horae and
+        others), when each was last read in full, and whether that is so long
+        ago that what came from it is stale. A stale feed means readings,
+        test counts and signals from it may be out of date: say so rather
+        than rest a judgement on them."""
+        return call(service.list_feeds)
 
     @server.tool()
     def get_condition(condition_id: str) -> dict:

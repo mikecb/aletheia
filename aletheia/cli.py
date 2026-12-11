@@ -155,15 +155,48 @@ def _feed_token(args) -> str | None:
 
 def _read_feed(args, service: Service, scope: str) -> dict:
     """One read of a publisher's feed: its snapshot the first time, and after
-    that the changes after the last cursor read. What is read is recorded
-    with the cursor, in one transaction."""
+    that the changes after the last cursor read, a page at a time while the
+    publisher's trailer says there is more (FEED-CONVENTION v0.3). Each page
+    is recorded with its cursor, in one transaction, so a read that stops
+    between pages goes on from the last page recorded."""
     from . import connectors
 
     # Readings keep their cursor by source, as they always have; the other
     # kinds by source and feed, since one publisher serves several feeds.
     feed = None if args.kind == "readings" else args.feed
     after = service.feed_cursor(args.source, feed)
-    lines = connectors.fetch_feed(args.url, args.feed, after, _feed_token(args))
+    first = after
+    pages: list[dict] = []
+    while True:
+        lines = connectors.fetch_feed(args.url, args.feed, after, _feed_token(args))
+        result, cursor = _read_page(args, service, scope, lines, after)
+        pages.append(result)
+        if after is None or not connectors.more(lines) or cursor in (None, after):
+            break
+        after = cursor
+    return _pages(pages) | {"read": "snapshot" if first is None else "changes"}
+
+
+def _pages(pages: list[dict]) -> dict:
+    """One page's result as it always was; several added together: counts
+    summed, lists joined, anything else as the last page says."""
+    if len(pages) == 1:
+        return pages[0]
+    out = dict(pages[-1])
+    for k, v in pages[-1].items():
+        if isinstance(v, bool):
+            continue
+        if isinstance(v, int):
+            out[k] = sum(p.get(k, 0) for p in pages)
+        elif isinstance(v, list):
+            out[k] = [x for p in pages for x in p.get(k, [])]
+    return out | {"pages": len(pages)}
+
+
+def _read_page(args, service: Service, scope: str, lines, after) -> tuple[dict, str | None]:
+    """Record one response of a feed, and the cursor it read to."""
+    from . import connectors
+
     if args.kind == "findings":
         rows, cursor = connectors.nomos_findings(lines, args.feed)
     elif args.kind == "control-results":
@@ -183,15 +216,15 @@ def _read_feed(args, service: Service, scope: str) -> dict:
         raise AletheiaError(
             "invalid_input", f"the {args.feed} snapshot names no cursor to follow changes from"
         )
-    read = {"read": "snapshot" if after is None else "changes"}
     if args.kind == "findings":
         signals = connectors.parse_findings(rows, service.store.clock(), args.severity)
-        return service.ingest(args.source, scope, signals, cursor or after, args.feed) | read
+        return service.ingest(args.source, scope, signals, cursor or after, args.feed), cursor
     if args.kind in ("anomalies", "inventory-changes"):
-        return service.ingest(args.source, scope, rows, cursor or after, args.feed) | read
+        return service.ingest(args.source, scope, rows, cursor or after, args.feed), cursor
     if args.kind == "control-results":
-        return service.record_control_results(args.source, args.feed, rows, cursor or after) | read
-    return service.record_readings(args.source, rows, cursor or after) | read
+        result = service.record_control_results(args.source, args.feed, rows, cursor or after)
+        return result, cursor
+    return service.record_readings(args.source, rows, cursor or after), cursor
 
 
 def _check_scheduled(argv: list[str]) -> None:
