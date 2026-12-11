@@ -42,6 +42,8 @@ class Store(Protocol):
     def put_trials(self, key: str, trials: RiskTrials) -> None: ...
     def last_run(self, task: str) -> ScheduledRun | None: ...
     def record_run(self, task: str, at: datetime, ok: bool, detail: str) -> None: ...
+    def mark_feed_read(self, key: str, at: datetime) -> None: ...
+    def feed_reads(self) -> dict[str, datetime]: ...
 
 
 class ScheduledRun(NamedTuple):
@@ -108,6 +110,7 @@ class MemoryStore:
         self._state = RegisterState()
         self._trials: dict[str, bytes] = {}
         self._runs: dict[str, ScheduledRun] = {}
+        self._reads: dict[str, datetime] = {}
 
     @contextmanager
     def transaction(self) -> Iterator[_MemoryTx]:
@@ -138,6 +141,12 @@ class MemoryStore:
 
     def record_run(self, task: str, at: datetime, ok: bool, detail: str) -> None:
         self._runs[task] = ScheduledRun(at, ok, detail)
+
+    def mark_feed_read(self, key: str, at: datetime) -> None:
+        self._reads[key] = at
+
+    def feed_reads(self) -> dict[str, datetime]:
+        return dict(self._reads)
 
 
 # --- postgres ----------------------------------------------------------------
@@ -187,6 +196,13 @@ CREATE TABLE IF NOT EXISTS scheduled_runs (
     ran_at timestamptz NOT NULL,
     ok     boolean NOT NULL,
     detail text NOT NULL
+);
+
+-- When each publisher's feed was last read in full, whether or not it had
+-- anything new: a feed not read for long is stale (issue 76).
+CREATE TABLE IF NOT EXISTS feed_reads (
+    feed    text PRIMARY KEY,
+    read_at timestamptz NOT NULL
 );
 """
 
@@ -319,3 +335,16 @@ class PostgresStore:
                 " detail = EXCLUDED.detail",
                 (task, at, ok, detail),
             )
+
+    def mark_feed_read(self, key: str, at: datetime) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO feed_reads (feed, read_at) VALUES (%s, %s)"
+                " ON CONFLICT (feed) DO UPDATE SET read_at = EXCLUDED.read_at",
+                (key, at),
+            )
+
+    def feed_reads(self) -> dict[str, datetime]:
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT feed, read_at FROM feed_reads")
+            return dict(cur.fetchall())

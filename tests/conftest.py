@@ -30,7 +30,9 @@ def _postgres(clock):
 
     try:
         with psycopg.connect(TEST_DSN, connect_timeout=3) as conn:
-            conn.execute("DROP TABLE IF EXISTS ledger, register, trial_vectors, scheduled_runs")
+            conn.execute(
+                "DROP TABLE IF EXISTS ledger, register, trial_vectors, scheduled_runs, feed_reads"
+            )
     except psycopg.OperationalError as e:
         if os.environ.get("ALETHEIA_REQUIRE_POSTGRES"):
             raise

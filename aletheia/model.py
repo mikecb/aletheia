@@ -482,6 +482,10 @@ class Indicator(Model):
     last_value: float | None = None
     last_at: datetime | None = None
     last_ref: str | None = None
+    # The feed its last reading came from (a source, as feed cursors are
+    # kept), so a reading is shown stale once that feed has not been read
+    # for long, however recent the reading itself.
+    last_feed: str | None = None
     created_by: str
     created_at: datetime
 

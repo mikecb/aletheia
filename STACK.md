@@ -688,6 +688,16 @@ its evidence.
   again after an hour or its own period, whichever is shorter, and does not
   stop the others. Nothing runs before the company is bootstrapped. What a
   task reads is idempotent as before: feeds by cursor, signals by id.
+- **Stale feeds** (2026-12-11, issue 76). Every full read of a publisher's
+  feed, whether or not it brought anything new, notes the time in
+  `feed_reads` beside the ledger. A feed not read for longer than
+  `ALETHEIA_FEED_STALE_HOURS` (26 by default, to cover the daily tasks) is
+  stale: the publisher down, a grant removed, or the identity provider not
+  reached. `list_feeds` shows each feed; a condition measured from a feed
+  carries `feed` and is `stale` with it, however recent its reading; a
+  control checked outside carries `outside_feed`, the health of that
+  publisher's `control-results` feed. Nothing is changed in the register by
+  staleness: it is shown, so that nobody rests a judgement on it unawares.
 - **The agents loop** (2026-12-08). The compose `agents` service loops
   `plan-jobs` then `run-jobs` on `ALETHEIA_AGENT_BACKEND`, by default
   `managed-agents` with the deployment's own `ANTHROPIC_API_KEY`: each job a

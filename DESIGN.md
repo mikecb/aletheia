@@ -942,7 +942,7 @@ scale of years, and feeds the risk simulation; Horae's predicts readings, on
 the scale of hours, and feeds Horae's planner. Neither reads the other, and an
 agent given context from both should not carry a driver into Horae or a
 Horae prediction into a driver. What Horae observes reaches Aletheia only as
-readings and anomalies on its feeds (Horae issue tracker, Aletheia #78).
+readings and anomalies on its feeds (Aletheia #78).
 
 - **A driver is a belief.** The risk function gives a driver a calibrated range
   for how likely it is in a year. That becomes a prior, updated by evidence

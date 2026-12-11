@@ -59,7 +59,7 @@ from .model import (
     Signal,
 )
 from .state import RegisterState, apply, fold
-from .store import Store, Transaction
+from .store import DRY_RUN, Store, Transaction
 
 ROLES = ("risk_function", "audit")
 
@@ -175,8 +175,51 @@ class _ReadThrough:
 
 
 class Service:
+    # A feed not read in full for longer than this is stale (issue 76). The
+    # worker reads most every 15 minutes and some daily; ALETHEIA_FEED_STALE_HOURS
+    # changes it.
+    FEED_STALE_AFTER = timedelta(hours=26)
+
     def __init__(self, store: Store):
         self.store = store
+        hours = os.environ.get("ALETHEIA_FEED_STALE_HOURS", "").strip()
+        if hours:
+            try:
+                self.FEED_STALE_AFTER = timedelta(hours=float(hours))
+            except ValueError:
+                raise AletheiaError(
+                    "invalid_input", "ALETHEIA_FEED_STALE_HOURS is a number of hours"
+                ) from None
+
+    def _mark_read(self, key: str) -> None:
+        """Note that a feed was read in full just now. Kept beside the ledger:
+        reading is not a fact about risk."""
+        if not DRY_RUN.get():
+            self.store.mark_feed_read(key, self.store.clock())
+
+    def _feed_health(self, key: str | None, reads: dict | None = None) -> dict | None:
+        if key is None:
+            return None
+        reads = self.store.feed_reads() if reads is None else reads
+        at = reads.get(key)
+        return {
+            "feed": key,
+            "read_at": at.isoformat() if at else None,
+            "stale": at is None or self.store.clock() - at > self.FEED_STALE_AFTER,
+        }
+
+    def list_feeds(self, principal: Principal) -> dict:
+        """Each publisher's feed this register reads, when it was last read in
+        full, and whether that is so long ago that what came from it is stale:
+        the publisher down, a grant removed, or the identity provider not
+        reached. It names publishers and feeds only, so anyone may look."""
+        state = self.store.read()
+        reads = self.store.feed_reads()
+        keys = sorted(set(reads) | set(state.feed_cursors))
+        return {
+            "stale_after_hours": self.FEED_STALE_AFTER.total_seconds() / 3600,
+            "feeds": [self._feed_health(k, reads) for k in keys],
+        }
 
     # --- authority -----------------------------------------------------------
 
@@ -2532,6 +2575,7 @@ class Service:
                         "at": at.isoformat(),
                         "ref": period,
                         "band": band,
+                        "feed": source if cursor is not None else None,
                     },
                 )
                 recorded += 1
@@ -2547,7 +2591,7 @@ class Service:
                 self._system(
                     tx, f"{CONNECTOR}:{source}", "feed_read", {"source": source, "cursor": cursor}
                 )
-            return {
+            out = {
                 "source": source,
                 "received": len(readings),
                 "cursor": cursor,
@@ -2555,6 +2599,9 @@ class Service:
                 "moved": moved,
                 "unregistered": sorted(set(unregistered)),
             }
+        if cursor is not None:
+            self._mark_read(source)
+        return out
 
     def _condition_measured(self, condition: Condition, state: RegisterState) -> dict:
         """Whether a condition's band is measured now, and how fresh it is, and
@@ -2577,14 +2624,19 @@ class Service:
         if condition.state is None or condition.state_at is None or indicator is None:
             return {"measured": False, "band": None} | held
         age = now - condition.state_at
-        return held | {
+        feed = self._feed_health(indicator.last_feed)
+        out = held | {
             "measured": True,
             "band": condition.bands[condition.state],
             "read_at": condition.state_at.isoformat(),
             # Older than its cadence: stale. Past twice it, the engine stops
-            # taking it as measured.
-            "stale": age > timedelta(days=indicator.cadence_days),
+            # taking it as measured. A reading from a feed not read for long
+            # is stale too, however recent: nothing newer could have arrived.
+            "stale": age > timedelta(days=indicator.cadence_days) or bool(feed and feed["stale"]),
         }
+        if feed is not None:
+            out["feed"] = feed
+        return out
 
     def _condition_summary(self, state: RegisterState, condition: Condition) -> dict:
         return {
@@ -4759,7 +4811,9 @@ class Service:
             if feed is not None:
                 self._feed_read(tx, source, feed, cursor)
                 out["cursor"] = cursor
-            return out
+        if feed is not None:
+            self._mark_read(_cursor_key(source, feed))
+        return out
 
     def _feed_read(self, tx: Transaction, source: str, feed: str, cursor: str | None) -> None:
         key = _cursor_key(source, feed)
@@ -4909,7 +4963,7 @@ class Service:
                     "control_results_counted",
                     {"source": source, "through": start.isoformat(), "weeks": weeks},
                 )
-            return {
+            out = {
                 "source": source,
                 "received": len(results),
                 "cursor": cursor,
@@ -4919,6 +4973,8 @@ class Service:
                 # recorded as nothing.
                 "unmatched": len(unmatched),
             }
+        self._mark_read(_cursor_key(source, feed))
+        return out
 
     def _create_job(self, tx: Transaction, **fields) -> Job:
         job = Job(id=_new("job"), created_at=self.store.clock(), **fields)
@@ -6958,8 +7014,18 @@ class Service:
             # Other risks it makes more (or less) frequent while it is in place.
             "also_affects": [x.model_dump() for x in c.also_affects],
             # How an outside system that checks it names it; its results there
-            # are recorded as tests.
+            # are recorded as tests, read from its control-results feed. When
+            # that feed has not been read for long, the test count is stale.
             "outside_ref": c.outside_ref,
+            **(
+                {
+                    "outside_feed": self._feed_health(
+                        _cursor_key(c.outside_ref.split(":", 1)[0], "control-results")
+                    )
+                }
+                if c.outside_ref and state is not None
+                else {}
+            ),
         }
 
     def record_control(

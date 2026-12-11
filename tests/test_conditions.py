@@ -212,6 +212,35 @@ def test_a_reading_goes_stale_then_lapses(company):
     assert s.verify()["consistent"]
 
 
+def test_a_reading_from_a_feed_not_read_for_long_is_stale(company):
+    """Issue 76: a feed not read in full for longer than the threshold makes
+    what came from it stale, however recent the reading itself."""
+    s = company.service
+    condition(company)
+    indicator(company)
+    at = company.store.clock.now.isoformat()
+    s.record_readings("hr", [{"indicator": "Ops vacancy rate", "value": 30, "at": at}], "5")
+    (c,) = s.list_conditions(agent("pat"))["conditions"]
+    assert c["stale"] is False and c["feed"]["feed"] == "hr" and c["feed"]["stale"] is False
+    (f,) = s.list_feeds(agent("pat"))["feeds"]
+    assert f["feed"] == "hr" and f["stale"] is False
+
+    # Read again with nothing new: still fresh.
+    company.store.clock.now += timedelta(hours=20)
+    s.record_readings("hr", [], "5")
+    company.store.clock.now += timedelta(hours=20)
+    assert s.list_conditions(agent("pat"))["conditions"][0]["stale"] is False
+
+    # Not read for longer than the threshold: stale, though the reading is days old only.
+    company.store.clock.now += timedelta(hours=10)
+    (c,) = s.list_conditions(agent("pat"))["conditions"]
+    assert c["stale"] is True and c["feed"]["stale"] is True
+    assert s.list_feeds(agent("pat"))["feeds"][0]["stale"] is True
+    # A reading not from a feed names none.
+    read(company, 5)
+    assert "feed" not in s.list_conditions(agent("pat"))["conditions"][0]
+
+
 def test_quiet_time_in_a_bad_band_says_more_about_the_usual_rate(company):
     s = company.service
     condition(company)

@@ -39,6 +39,9 @@ x-aletheia: &aletheia
     # And for reading Horae's readings (--client-env ALETHEIA_HORAE).
     ALETHEIA_HORAE_CLIENT_ID: ${ALETHEIA_HORAE_CLIENT_ID:-}
     ALETHEIA_HORAE_CLIENT_SECRET: ${ALETHEIA_HORAE_CLIENT_SECRET:-}
+    # A feed not read in full for longer than this many hours is shown stale,
+    # with what came from it (list_feeds). Default 26.
+    ALETHEIA_FEED_STALE_HOURS: ${ALETHEIA_FEED_STALE_HOURS:-}
 
 services:
   db:
