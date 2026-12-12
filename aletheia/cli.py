@@ -433,7 +433,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--id", required=True)
     p.add_argument("--name", required=True)
     p.add_argument("--condition", required=True)
-    p.add_argument("--source-ref", required=True, help="the publisher's name for it")
+    p.add_argument(
+        "--source-ref",
+        required=True,
+        help="the publisher's name for it; several, comma-separated, with --combine",
+    )
+    p.add_argument(
+        "--combine",
+        choices=["sum", "max"],
+        help="how several readings combine into one value (DESIGN 10.9)",
+    )
     p.add_argument(
         "--thresholds",
         required=True,
@@ -825,12 +834,15 @@ def _run(args, service: Service, store: PostgresStore):
                 "id": args.id,
                 "name": args.name,
                 "condition_id": args.condition,
-                "source_ref": args.source_ref,
+                "source_ref": args.source_ref.split(",")[0].strip(),
                 "thresholds": [float(x) for x in args.thresholds.split(",")],
                 "direction": args.direction,
                 "unit": args.unit,
                 "cadence_days": args.cadence_days,
             }
+            refs = [r.strip() for r in args.source_ref.split(",") if r.strip()]
+            if len(refs) > 1 or args.combine:
+                indicator |= {"source_refs": refs, "combine": args.combine}
             return service.set_indicator(
                 person(),
                 indicator,

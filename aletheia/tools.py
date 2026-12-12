@@ -1071,8 +1071,9 @@ def build_server(
         bands, chances and stays, and `follows` ([{driver_id,
         odds_multiplier}]: drivers that, in a year they are present, multiply
         the odds of the bands after the first); an indicator's id, name,
-        condition_id, source_ref, direction, thresholds, unit and
-        cadence_days; a harm class's id, name, description and irreversible,
+        condition_id, source_ref (or source_refs, several readings, with
+        combine "sum" or "max"; see list_offered_indicators), direction,
+        thresholds, unit and cadence_days; a harm class's id, name, description and irreversible,
         or status "retired" to retire one no risk or limit uses. It is
         checked now and again when committed. `approver` names the member; by
         default you, if you are one, or the only one."""

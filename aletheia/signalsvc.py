@@ -56,9 +56,7 @@ class SignalMixin:
             if scope_id not in tx.state.scopes:
                 raise AletheiaError("invalid_input", f"unknown scope {scope_id!r}")
             added = 0
-            counting = [
-                i for i in tx.state.indicators.values() if i.last_counts and i.last_feed == source
-            ]
+            counting = [(i, c) for i in tx.state.indicators.values() for c in i.counting(source)]
             for raw in signals:
                 raw = dict(raw)
                 facts = raw.pop("facts", None)
@@ -114,9 +112,8 @@ class SignalMixin:
         matched: a finding too new for a backlog count will be in it later."""
         if not isinstance(facts, dict) or not indicators:
             return []
-        out = []
-        for ind in indicators:
-            c = ind.last_counts
+        out = {}
+        for ind, c in indicators:
             if c.get("feed") != facts.get("feed"):
                 continue
             if c.get("severity") and facts.get("severity") not in c["severity"]:
@@ -129,8 +126,8 @@ class SignalMixin:
                 system = state.systems.get(facts.get("system") or "")
                 if system is None or system.tier != c["tier"]:
                     continue
-            out.append(ind)
-        return sorted(out, key=lambda i: i.id)
+            out[ind.id] = ind
+        return [out[k] for k in sorted(out)]
 
     def _feed_read(self, tx: Transaction, source: str, feed: str, cursor: str | None) -> None:
         key = _cursor_key(source, feed)

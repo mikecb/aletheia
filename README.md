@@ -485,7 +485,10 @@ waived findings, the share of expected controls it cannot see, and
 inventory changes, for the estate (`nomos:all:…`), each tier
 (`nomos:tier_1:…`) and each system (`nomos:sys_…:…`). Grant Aletheia's Nomos
 client `readings` as well; the worker reads it with its other Nomos feeds
-(task `nomos-readings`). Once an indicator counting findings or anomalies is
+(task `nomos-readings`). For a scope with several systems, one indicator can combine their readings:
+give `--source-ref` several identifiers, comma-separated, and `--combine sum`
+(or `max`). Its value is worked out once each has been read.
+Once an indicator counting findings or anomalies is
 registered, the signals for the records it counts say so, and the update
 agent does not weigh them again (DESIGN 10.9).
 

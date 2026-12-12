@@ -5,6 +5,9 @@ indicator already counts."""
 import json
 from datetime import timedelta
 
+import pytest
+
+from aletheia.model import AletheiaError
 from tests.conftest import agent, person
 from tests.test_conditions import STAFFING
 from tests.test_horae_feeds import line as anomaly
@@ -235,3 +238,79 @@ def test_the_worker_reads_nomos_readings():
     (task,) = [t for t in schedule.load(None) if t.name == "nomos-readings"]
     assert task.run[task.run.index("--feed") + 1] == "readings"
     assert "ALETHEIA_NOMOS" in task.run
+
+
+def test_an_indicator_can_combine_several_readings(company, publisher, capsys):  # noqa: F811
+    """A scope with two systems: one indicator over both, summed."""
+    setup(company)
+    s = company.service
+    both = BACKLOG | {
+        "source_refs": ["nomos:sys_A:findings.open_high", "nomos:sys_B:findings.open_high"],
+        "combine": "sum",
+    }
+    del both["source_ref"]
+    for bad, word in (
+        ({"source_refs": ["nomos:sys_A:findings.open_high"]}, "two or more"),
+        ({"combine": None}, "combine says"),
+        ({"source_refs": ["x", "x"]}, "each once"),
+    ):
+        with pytest.raises(AletheiaError) as e:
+            s.set_indicator(person("rita"), both | bad, "t", f"bad-{word}")
+        assert word in e.value.message, e.value.message
+    out = s.set_indicator(person("rita"), both, "t", "ind")
+    assert s.store.read().indicators[out["indicator_id"]].source_ref == both["source_refs"][0]
+
+    # One part read: kept, and the condition is not yet measured.
+    publisher.snapshots["readings"] = [
+        reading(5, "sys_A", "findings.open_high", 2, at="2026-12-01T00:00:00Z", system="sys_A"),
+        trailer("readings", 5, 1),
+    ]
+    publisher.changes["readings"] = []
+    out = read(publisher, capsys, company)
+    assert out["recorded"] == 0 and out["unregistered"] == []
+    assert s.list_conditions(agent("pat"))["conditions"][0]["measured"] is False
+
+    # Both read: their sum sets the band, timed by the older of the two.
+    publisher.changes["readings"] = [
+        reading(8, "sys_B", "findings.open_high", 2, at="2026-12-02T00:00:00Z", system="sys_B"),
+    ]
+    out = read(publisher, capsys, company)
+    assert out["recorded"] == 1 and out["moved"][0]["to"] == "stretched"
+    ind = s.store.read().indicators["ind_backlog"]
+    assert ind.last_value == 4 and ind.last_at.isoformat().startswith("2026-12-01")
+    assert ind.last_feed == "nomos"
+
+    # Either part moving moves the whole.
+    publisher.changes["readings"] = [
+        reading(9, "sys_A", "findings.open_high", 9, at="2026-12-03T00:00:00Z", system="sys_A"),
+    ]
+    out = read(publisher, capsys, company)
+    assert out["moved"][0]["to"] == "critical"
+    cond = s.store.read().conditions["cond_staffing"]
+    assert cond.history[-1].at.isoformat().startswith("2026-12-03")
+
+    # A finding on either system is counted by it; one on another is not.
+    company.service.ingest(
+        "nomos", company.platform,
+        [{"id": "f1", "title": "t", "kind": "finding",
+          "facts": {"feed": "findings", "system": "sys_B", "severity": "high"}},
+         {"id": "f2", "title": "t", "kind": "finding",
+          "facts": {"feed": "findings", "system": "sys_C", "severity": "high"}}],
+    )  # fmt: skip
+    signals = s.store.read().signals
+    assert signals["nomos:f1"].counted_by == ["ind_backlog"]
+    assert signals["nomos:f2"].counted_by == []
+    # Its parts are not offered, and cannot be registered again.
+    assert s.list_offered_indicators(agent("pat"))["offered"] == []
+    s.set_condition(
+        person("rita"), STAFFING | {"id": "cond_other", "scope_id": company.platform}, "t", "c2"
+    )
+    with pytest.raises(AletheiaError) as e:
+        s.set_indicator(
+            person("rita"),
+            BACKLOG | {"id": "ind_other", "condition_id": "cond_other",
+                       "source_ref": "nomos:sys_B:findings.open_high"},
+            "t", "ind2",
+        )  # fmt: skip
+    assert e.value.code == "conflict"
+    assert s.verify()["consistent"]

@@ -198,6 +198,8 @@ class ConditionMixin:
             "name",
             "condition_id",
             "source_ref",
+            "source_refs",
+            "combine",
             "direction",
             "thresholds",
             "unit",
@@ -210,11 +212,17 @@ class ConditionMixin:
 
         existing = state.indicators.get(str(indicator.get("id", "")))
         base = existing.model_dump() if existing else {}
+        refs = indicator.get("source_refs")
+        if isinstance(refs, list) and refs and "source_ref" not in indicator:
+            # Several readings: the first names it, as one reading does.
+            indicator = indicator | {"source_ref": refs[0]}
         ind = _parse(
             Indicator,
             base | {"created_by": by, "created_at": self.store.clock()} | indicator,
             "indicator",
         )
+        # A part no longer named is forgotten.
+        ind.parts = {r: p for r, p in ind.parts.items() if r in ind.source_refs}
         condition = state.conditions.get(ind.condition_id)
         if condition is None:
             raise AletheiaError("invalid_input", f"unknown condition {ind.condition_id!r}")
@@ -228,10 +236,8 @@ class ConditionMixin:
         for other in state.indicators.values():
             if other.id == ind.id:
                 continue
-            if other.source_ref == ind.source_ref:
-                raise AletheiaError(
-                    "conflict", f"{ind.source_ref!r} is already registered as {other.id}"
-                )
+            for ref in set(other.refs()) & set(ind.refs()):
+                raise AletheiaError("conflict", f"{ref!r} is already registered as {other.id}")
             if other.condition_id == ind.condition_id:
                 raise AletheiaError(
                     "conflict", f"{condition.name} is already measured by {other.id}"
@@ -270,7 +276,7 @@ class ConditionMixin:
             raise AletheiaError("invalid_input", "readings is a list")
         with self.store.transaction() as tx:
             state = tx.state
-            by_ref = {i.source_ref: i for i in state.indicators.values()}
+            by_ref = {r: i for i in state.indicators.values() for r in i.refs()}
             recorded, unregistered, moved, released = 0, [], [], []
             offers: list[tuple[dict, datetime]] = []
             for n, raw in enumerate(readings, 1):
@@ -318,10 +324,36 @@ class ConditionMixin:
                     offers.append((raw | {"indicator": ref, "value": float(value)}, at))
                     continue
                 period = raw.get("ref")
-                if (period is not None and period == indicator.last_ref) or (
+                feed = source if cursor is not None else None
+                extra: dict = {}
+                if indicator.source_refs:
+                    # One part of a combination (DESIGN 10.9): kept, and the
+                    # combination worked out once every part has a reading.
+                    part = indicator.parts.get(ref) or {}
+                    if part.get("at") and at <= datetime.fromisoformat(part["at"]):
+                        continue
+                    parts = {
+                        r: p for r, p in indicator.parts.items() if r in indicator.source_refs
+                    } | {ref: {"value": float(value), "at": at.isoformat(), "feed": feed,
+                               "counts": counts}}  # fmt: skip
+                    if set(parts) != set(indicator.source_refs):
+                        self._system(tx, f"{CONNECTOR}:{source}", "indicator_part_read",
+                                     {"indicator_id": indicator.id, "parts": parts})  # fmt: skip
+                        continue
+                    values = [p["value"] for p in parts.values()]
+                    value = sum(values) if indicator.combine == "sum" else max(values)
+                    began = at
+                    at = min(datetime.fromisoformat(p["at"]) for p in parts.values())
+                    feeds = {p.get("feed") for p in parts.values()}
+                    feed = feeds.pop() if len(feeds) == 1 else None
+                    period = None
+                    extra = {"parts": parts, "began": began.isoformat()}
+                elif (period is not None and period == indicator.last_ref) or (
                     indicator.last_at is not None and at <= indicator.last_at
                 ):
                     continue
+                elif counts is not None:
+                    extra = {"counts": counts}
                 condition = state.conditions[indicator.condition_id]
                 band = indicator.band(float(value))
                 before = condition.state
@@ -335,9 +367,9 @@ class ConditionMixin:
                         "at": at.isoformat(),
                         "ref": period,
                         "band": band,
-                        "feed": source if cursor is not None else None,
+                        "feed": feed,
                     }
-                    | ({"counts": counts} if counts is not None else {}),
+                    | extra,
                 )
                 recorded += 1
                 if before != band:
@@ -407,7 +439,7 @@ class ConditionMixin:
         import fnmatch
 
         state = self.store.read()
-        registered = {i.source_ref for i in state.indicators.values()}
+        registered = {r for i in state.indicators.values() for r in i.refs()}
         cutoff = (self.store.clock() - timedelta(days=self.OFFER_DAYS)).date().isoformat()
         out = []
         for ref, offer in sorted(self.store.offered().items()):

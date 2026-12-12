@@ -283,11 +283,19 @@ def apply(state: RegisterState, entry: Entry) -> None:
             indicator.last_feed = p.get("feed")
             if "counts" in p:
                 indicator.last_counts = p["counts"]
+            if "parts" in p:
+                indicator.parts = p["parts"]
             condition = state.conditions[indicator.condition_id]
             condition.state = p["band"]
             condition.state_at = indicator.last_at
             condition.state_from = indicator.id
-            condition.history.append(BandSpell(at=indicator.last_at, band=p["band"]))
+            # A combination's time is its oldest part's; its band began when
+            # the part that moved it was read.
+            began = datetime.fromisoformat(p["began"]) if p.get("began") else indicator.last_at
+            condition.history.append(BandSpell(at=began, band=p["band"]))
+        case "indicator_part_read":
+            # A part of a combination read before every part has been.
+            state.indicators[p["indicator_id"]].parts = p["parts"]
         case "indicator_released":
             # The publisher retired what it measured: its last reading no
             # longer holds while the feed is read, and runs out by its age.

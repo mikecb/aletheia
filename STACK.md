@@ -436,6 +436,17 @@ would get its own parser.
     the update agent leaves it as evidence on a rate. State and age are not
     matched, so a finding's opening and closing are both covered, and a new
     one is covered before it is old enough for a backlog count.
+  - *Combined.* An indicator may name `source_refs` (two or more, the first
+    its `source_ref`) and `combine` (`sum` or `max`). Each part's last
+    reading is kept on the indicator (`parts`: value, time, feed, counts);
+    a part read before every part has been records `indicator_part_read`
+    and sets nothing. Once all are read, every part's reading records
+    `indicator_read` with the combined value, the oldest part's time (so a
+    combination is as stale as its stalest part) and `began`, the time of
+    the reading that moved it, which its band history uses. Its feed is the
+    parts' one feed, or none if they come from several, and then it is not
+    held while read. No reference is registered to two indicators. A signal
+    is counted by it if any part's `counts` covers its record.
 
 Notes for the production paths:
 
