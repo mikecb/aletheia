@@ -39,6 +39,10 @@ x-aletheia: &aletheia
     # And for reading Horae's readings (--client-env ALETHEIA_HORAE).
     ALETHEIA_HORAE_CLIENT_ID: ${ALETHEIA_HORAE_CLIENT_ID:-}
     ALETHEIA_HORAE_CLIENT_SECRET: ${ALETHEIA_HORAE_CLIENT_SECRET:-}
+    # And for reading Pallas's expected controls, tiers and third parties
+    # (--client-env ALETHEIA_PALLAS).
+    ALETHEIA_PALLAS_CLIENT_ID: ${ALETHEIA_PALLAS_CLIENT_ID:-}
+    ALETHEIA_PALLAS_CLIENT_SECRET: ${ALETHEIA_PALLAS_CLIENT_SECRET:-}
     # A feed not read in full for longer than this many hours is shown stale,
     # with what came from it (list_feeds). Default 26.
     ALETHEIA_FEED_STALE_HOURS: ${ALETHEIA_FEED_STALE_HOURS:-}
@@ -99,6 +103,10 @@ services:
       # Horae's base URL; with its service client above, its readings are read
       # every 15 minutes.
       ALETHEIA_HORAE_URL: ${ALETHEIA_HORAE_URL:-}
+      # Pallas's base URL; with its service client above, its expected controls,
+      # tiers and third parties are read, and third parties screened daily in
+      # place of the supplier file below.
+      ALETHEIA_PALLAS_URL: ${ALETHEIA_PALLAS_URL:-}
       # Keep Horae's small anomalies out (each signal is an agent's look): the
       # least peak to read, in standard deviations (Horae opens one at 4), and
       # comma-separated entity or series patterns to drop, e.g. "*sp500*".
