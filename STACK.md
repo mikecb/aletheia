@@ -410,6 +410,32 @@ would get its own parser.
 - **Who writes.** Like every connector, the reader writes as
   `aletheia:connector:<source>`, the evidence records the same, and its
   summary says which feed and week it came from.
+- **Readings from the siblings** (2026-12-12, DESIGN 10.9). Nomos's
+  `readings` (its FEEDS 6a) is read like Horae's, as source `nomos`
+  (schedule task `nomos-readings`). A reading's `name`, `unit` and `counts`
+  are kept where given. Of an indicator nobody has registered, the last
+  value and the last value of each day for 90 days are kept in
+  `offered_indicators`, beside `feed_reads` and outside the ledger, and
+  `list_offered_indicators` (command `offered-indicators`) lists them with
+  their low and high. A registered indicator's reading records `counts` in
+  `indicator_read`, and the indicator keeps it as `last_counts`.
+  - *Held while read.* A reading from a feed holds until its feed was last
+    read in full (`feed_reads`), since publishers write a line only when a
+    value changes: the age that makes it stale, and twice its cadence
+    after which `tick` lapses the condition, run from then. The
+    `condition_lapsed` entry records `measured_until`, so a replay puts the
+    lapse where it was. A retired reading (`op: retire`) records
+    `indicator_released`, and its last reading then runs out by its own
+    age.
+  - *Counted once.* The findings and anomalies connectors give each signal
+    the facts a reading's `counts` can name (feed, system, severity, site),
+    which `ingest` drops after use. A signal from the same source whose
+    record a registered indicator's `last_counts` covers, on feed,
+    severity, system, the system's tier (from the catalog) and site, gets
+    `counted_by` and a line in its body saying the condition carries it;
+    the update agent leaves it as evidence on a rate. State and age are not
+    matched, so a finding's opening and closing are both covered, and a new
+    one is covered before it is old enough for a backlog count.
 
 Notes for the production paths:
 

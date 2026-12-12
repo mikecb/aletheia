@@ -344,6 +344,15 @@ class ServiceBase:
             )
         return out
 
+    @staticmethod
+    def _measured_until(indicator, state_at: datetime, reads: dict) -> datetime:
+        """Until when a condition's reading is known to hold. Publishers write
+        a reading's line only when its value changes, so a reading from a feed
+        holds until that feed was last read in full (DESIGN 10.9); one from a
+        file or an export holds from its own time."""
+        read_at = reads.get(indicator.last_feed) if indicator.last_feed else None
+        return max(state_at, read_at) if read_at else state_at
+
     def _feed_health(self, key: str | None, reads: dict | None = None) -> dict | None:
         if key is None:
             return None
@@ -535,17 +544,23 @@ class ServiceBase:
                         recorded_at=now,
                     )
                 )
+        reads = self.store.feed_reads()
         for condition in sorted(tx.state.conditions.values(), key=lambda c: c.id):
             indicator = tx.state.indicators.get(condition.state_from or "")
             if condition.state is None or indicator is None or condition.state_at is None:
                 continue
-            if now - condition.state_at > timedelta(days=2 * indicator.cadence_days):
+            held = self._measured_until(indicator, condition.state_at, reads)
+            if now - held > timedelta(days=2 * indicator.cadence_days):
                 # No reading for twice the indicator's cadence: no longer measured.
                 tx.append(
                     Entry(
                         id=_new("led"),
                         type="condition_lapsed",
-                        payload={"condition_id": condition.id, "indicator_id": indicator.id},
+                        payload={
+                            "condition_id": condition.id,
+                            "indicator_id": indicator.id,
+                            "measured_until": held.isoformat(),
+                        },
                         principal=escalation.ENGINE,
                         recorded_at=now,
                     )

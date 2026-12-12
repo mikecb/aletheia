@@ -281,20 +281,28 @@ def apply(state: RegisterState, entry: Entry) -> None:
             indicator.last_at = datetime.fromisoformat(p["at"])
             indicator.last_ref = p.get("ref")
             indicator.last_feed = p.get("feed")
+            if "counts" in p:
+                indicator.last_counts = p["counts"]
             condition = state.conditions[indicator.condition_id]
             condition.state = p["band"]
             condition.state_at = indicator.last_at
             condition.state_from = indicator.id
             condition.history.append(BandSpell(at=indicator.last_at, band=p["band"]))
+        case "indicator_released":
+            # The publisher retired what it measured: its last reading no
+            # longer holds while the feed is read, and runs out by its age.
+            state.indicators[p["indicator_id"]].last_feed = None
         case "condition_lapsed":
             condition = state.conditions[p["condition_id"]]
             lapsed = entry.recorded_at
             indicator = state.indicators.get(p.get("indicator_id") or "")
             if indicator is not None and condition.state_at is not None:
-                # Unmeasured from when the reading ran out, not from when noticed.
-                lapsed = min(
-                    lapsed, condition.state_at + timedelta(days=2 * indicator.cadence_days)
-                )
+                # Unmeasured from when the reading ran out, not from when
+                # noticed. A reading from a feed held until the feed was last
+                # read (DESIGN 10.9).
+                held = p.get("measured_until")
+                since = datetime.fromisoformat(held) if held else condition.state_at
+                lapsed = min(lapsed, since + timedelta(days=2 * indicator.cadence_days))
             condition.state = None
             condition.history.append(BandSpell(at=lapsed, band=None))
         case "links_learned":

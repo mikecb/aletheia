@@ -661,6 +661,10 @@ class Indicator(Model):
     # kept), so a reading is shown stale once that feed has not been read
     # for long, however recent the reading itself.
     last_feed: str | None = None
+    # What the publisher said its last reading counts, by the fields of the
+    # records it counts (DESIGN 10.9), so a signal for one of those records
+    # is not weighed again.
+    last_counts: dict[str, Any] | None = None
     created_by: str
     created_at: datetime
 
@@ -1007,6 +1011,9 @@ class Signal(Model):
     observed_at: datetime | None = None
     scope_id: str
     recorded_at: datetime
+    # The indicators whose readings already count the record this signal is
+    # about (DESIGN 10.9): its condition carries it, so it is not weighed again.
+    counted_by: list[str] = []
 
 
 class Decision(Model):
@@ -1161,6 +1168,7 @@ EntryType = Literal[
     "condition_set",
     "indicator_set",
     "indicator_read",
+    "indicator_released",
     "condition_lapsed",
     "links_learned",
     "feed_read",

@@ -338,7 +338,7 @@ them as a service client of the identity provider: register a client for it
 (in Pocket ID, an OIDC client with a secret), give its id and secret to
 Aletheia as `ALETHEIA_NOMOS_CLIENT_ID` and `ALETHEIA_NOMOS_CLIENT_SECRET`
 beside `ALETHEIA_OIDC_ISSUER`, and list the client in Nomos's
-`NOMOS_FEED_READERS` as `<client id>=catalog,findings,control-results,inventory-changes`. Set
+`NOMOS_FEED_READERS` as `<client id>=catalog,findings,control-results,inventory-changes,readings`. Set
 `ALETHEIA_NOMOS_URL` and the worker reads all four every 15 minutes; by hand, each
 run reads the snapshot the first time and the changes after the last cursor
 after that:
@@ -473,8 +473,21 @@ uv run aletheia set-indicator --as you@example.com --id home-anomalies \
     --rationale "..."
 ```
 
-Readings of indicators not registered are counted as `unregistered` and
-otherwise left alone.
+Readings of indicators not registered are counted as `unregistered`, and
+kept as offers: `aletheia offered-indicators --as you@example.com` (or the
+`list_offered_indicators` tool) lists each, with what it counts, its last
+value, and its low and high over 90 days, to register from. A reading from a
+feed holds while the feed is read, since a publisher writes a line only when
+a value changes.
+
+Nomos publishes a `readings` feed too (its FEEDS 6a): open, high, backlog and
+waived findings, the share of expected controls it cannot see, and
+inventory changes, for the estate (`nomos:all:…`), each tier
+(`nomos:tier_1:…`) and each system (`nomos:sys_…:…`). Grant Aletheia's Nomos
+client `readings` as well; the worker reads it with its other Nomos feeds
+(task `nomos-readings`). Once an indicator counting findings or anomalies is
+registered, the signals for the records it counts say so, and the update
+agent does not weigh them again (DESIGN 10.9).
 
 Horae's `anomalies` feed is read on the same schedule, with the same client
 (grant it `readings,anomalies`): each anomaly becomes a signal when it opens

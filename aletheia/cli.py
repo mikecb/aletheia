@@ -446,6 +446,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--cadence-days", type=int, required=True)
     p.add_argument("--rationale", required=True)
 
+    p = sub.add_parser(
+        "offered-indicators",
+        help="readings publishers offer that no indicator is registered for yet",
+    )
+    p.add_argument("--as", dest="who", required=True)
+    p.add_argument("--source", help="only this publisher's (nomos, horae)")
+    p.add_argument("--match", help="only identifiers matching this pattern, e.g. 'nomos:all:*'")
+
     p = sub.add_parser("approvals", help="what is waiting for you to commit")
     p.add_argument("--as", dest="who", required=True)
 
@@ -829,6 +837,8 @@ def _run(args, service: Service, store: PostgresStore):
                 args.rationale,
                 f"indicator:{args.id}:{json.dumps(indicator, sort_keys=True)}",
             )
+        case "offered-indicators":
+            return service.list_offered_indicators(person(), args.source, args.match)
         case "approvals":
             return service.list_my_actions(person())
         case "approve":

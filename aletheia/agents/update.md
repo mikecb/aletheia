@@ -108,6 +108,12 @@ about it, or what kind of risk it is:
   reliability because its condition's band is worse; the link already does
   that. If a control depends on a condition it does not list, propose the
   link with `record_control` (`conditions`).
+- A signal that says it is counted by an indicator (`counted_by`, and a line
+  in its body). A finding or anomaly a sibling's reading already counts has
+  moved that indicator's condition, and through it every linked risk. Do not
+  submit evidence on a risk's rate for it. You may still use what it says
+  about something else, such as a control it shows not working, or a risk the
+  register lacks.
 - A control that protects only what comes after it, such as encrypting new
   data, does nothing for what already exists: mark it `from_now_on`, with
   `in_place_since` if it has been running a while. If a control would make

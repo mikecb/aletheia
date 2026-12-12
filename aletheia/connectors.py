@@ -602,7 +602,10 @@ def parse_readings(lines, where: str = "feed") -> tuple[list[dict], str | None]:
     unit?, ref?}, or that record flat with a `schema_version`. A snapshot's
     trailer, or a line that states only a cursor, gives the position and is
     not a reading. A reading whose value the publisher does not have (null)
-    is skipped, and so is an indicator the publisher has retired."""
+    is skipped. An indicator the publisher has retired is given as
+    {indicator, retired: true}, so its last reading stops being held. The
+    record's `name`, `unit` and `counts` (what it counts, DESIGN 10.9) are
+    kept where the publisher gives them."""
     out, cursor = [], None
     for number, line in enumerate(lines, 1):
         if not line.strip():
@@ -624,15 +627,21 @@ def parse_readings(lines, where: str = "feed") -> tuple[list[dict], str | None]:
                 f"{where} line {number}: schema_version {READINGS_SCHEMA} is the one read",
             )
         if "record" in item:
-            if item.get("op") == "retire":
-                continue
             record = item["record"] if isinstance(item["record"], dict) else {}
             key = item.get("key") if isinstance(item.get("key"), dict) else {}
+            ident = record.get("indicator") or key.get("indicator")
+            if item.get("op") == "retire":
+                if ident:
+                    out.append({"indicator": str(ident), "retired": True})
+                continue
             item = {
-                "indicator": record.get("indicator") or key.get("indicator"),
+                "indicator": ident,
                 "value": record.get("value"),
                 "at": record.get("at") or item.get("effective_at"),
                 "ref": record.get("ref"),
+                "name": record.get("name"),
+                "unit": record.get("unit"),
+                "counts": record.get("counts"),
             }
             if "value" not in record:
                 item.pop("value")
@@ -642,9 +651,16 @@ def parse_readings(lines, where: str = "feed") -> tuple[list[dict], str | None]:
             )
         if item["value"] is None:
             continue
-        out.append(
-            {k: item[k] for k in ("indicator", "value", "at", "ref") if item.get(k) is not None}
-        )
+        reading = {
+            k: item[k] for k in ("indicator", "value", "at", "ref") if item.get(k) is not None
+        }
+        if isinstance(item.get("name"), str):
+            reading["name"] = item["name"]
+        if isinstance(item.get("unit"), str):
+            reading["unit"] = item["unit"]
+        if isinstance(item.get("counts"), dict):
+            reading["counts"] = item["counts"]
+        out.append(reading)
     return out, cursor
 
 
@@ -758,16 +774,17 @@ def parse_findings(rows: list[dict], now: datetime, at_least: str | None = None)
             lines.append(f"Tested: {item['tested']:g} items, {failed:g} failed")
         if item.get("description"):
             lines.append(item["description"])
-        out.append(
-            {
-                "id": f"{item['id']}:{_slug(item['status'])}",
-                "kind": "finding",
-                "title": f"Finding {item['id']} ({item['severity']}, {item['status']}): "
-                f"{item['title']}",
-                "body": "\n".join(lines),
-                "observed_at": now.isoformat(),
-            }
-        )
+        signal = {
+            "id": f"{item['id']}:{_slug(item['status'])}",
+            "kind": "finding",
+            "title": f"Finding {item['id']} ({item['severity']}, {item['status']}): "
+            f"{item['title']}",
+            "body": "\n".join(lines),
+            "observed_at": now.isoformat(),
+        }
+        if item.get("facts"):
+            signal["facts"] = item["facts"]
+        out.append(signal)
     return out
 
 
@@ -886,6 +903,12 @@ def nomos_findings(lines, where: str = "findings") -> tuple[list[dict], str | No
                 "system": str(record.get("system") or ""),
                 "process": "",
                 "description": "\n".join(details),
+                # What a reading that counts findings matches on (DESIGN 10.9).
+                "facts": {
+                    "feed": "findings",
+                    "system": record.get("system"),
+                    "severity": level,
+                },
             }
         )
     return rows, cursor
@@ -964,6 +987,12 @@ def horae_anomalies(
                 "title": f"Anomaly {status} on {what} ({record.get('direction')}, {score:g} sd)",
                 "body": "\n".join(lines_out),
                 "observed_at": _when(where, number, observed, "the anomaly's time"),
+                # What a reading that counts anomalies matches on (DESIGN 10.9).
+                "facts": {
+                    "feed": "anomalies",
+                    "system": record.get("system"),
+                    "site": record.get("site"),
+                },
             }
         )
     return out, cursor

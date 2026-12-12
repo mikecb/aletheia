@@ -26,6 +26,17 @@ every = "15m"
 run = ["ingest", "feed", "--url", "${ALETHEIA_NOMOS_URL}", "--source", "nomos",
        "--feed", "catalog", "--kind", "catalog", "--client-env", "ALETHEIA_NOMOS"]
 
+# Nomos's readings: counts of findings, of what it cannot see, and of
+# inventory changes, for the estate, each tier and each system (DESIGN 10.9).
+# A reading changes a condition once its indicator is registered with
+# `set-indicator --source-ref nomos:<where>:<measure>`; until then
+# `offered-indicators` lists it.
+[[task]]
+name = "nomos-readings"
+every = "15m"
+run = ["ingest", "feed", "--url", "${ALETHEIA_NOMOS_URL}", "--source", "nomos",
+       "--feed", "readings", "--kind", "readings", "--client-env", "ALETHEIA_NOMOS"]
+
 # Pallas's expected controls, as obligations controls can say they meet
 # (DESIGN 10.8), as Aletheia's own service client of Pallas
 # (ALETHEIA_PALLAS_CLIENT_ID and ALETHEIA_PALLAS_CLIENT_SECRET).

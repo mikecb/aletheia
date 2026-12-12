@@ -42,6 +42,7 @@ ALL_TOOLS = {
     "list_conditions",
     "get_condition",
     "list_feeds",
+    "list_offered_indicators",
     "list_systems",
     "list_obligations",
     "record_class_data",
@@ -97,6 +98,7 @@ READ_TOOLS = {
     "list_conditions",
     "get_condition",
     "list_feeds",
+    "list_offered_indicators",
     "list_systems",
     "list_obligations",
     "what_if",
@@ -382,6 +384,18 @@ def build_server(
         test counts and signals from it may be out of date: say so rather
         than rest a judgement on them."""
         return call(service.list_feeds)
+
+    @server.tool()
+    def list_offered_indicators(source: str | None = None, match: str | None = None) -> dict:
+        """Readings the siblings publish (Nomos's counts of findings, coverage
+        and inventory changes; Horae's anomalies and objectives) that no
+        indicator is registered for yet: each one's `source_ref`, name, unit,
+        what it `counts`, its last value, and its 90-day low and high. Use it
+        before drafting an indicator with `draft_catalogue_change`, so the
+        indicator names a reading that exists and its thresholds sit where its
+        values have been. `source` is a publisher (nomos, horae); `match` a
+        shell-style pattern on the identifier, e.g. 'nomos:all:*'."""
+        return call(service.list_offered_indicators, source, match)
 
     @server.tool()
     def list_systems(include_retired: bool = False) -> dict:
