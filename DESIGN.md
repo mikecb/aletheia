@@ -1481,6 +1481,13 @@ condition, its readings set the band, and the bands are Aletheia's.
   worked out from the last reading of each, whenever any of them arrives; its
   time is the oldest of them, so a combination is as stale as its stalest
   part. One reading, as now, is the case of a single name.
+- **An unchanged reading holds.** Horae and Nomos write a reading's line
+  only when its value changes. A reading from a feed therefore holds until
+  the feed says otherwise, and its age runs from the last time that feed was
+  read without error, not from the reading's own time. Until now an
+  indicator that kept one value stopped being taken as measured after twice
+  its cadence, though nothing had changed. A feed that has not been read for
+  long still makes its readings stale (10.7).
 - **Horae per system.** Horae adds, beside its per-site readings, open
   anomalies and anomalies opened in the last day for each Nomos system it
   can attach an entity to (`horae:<site>:system.<sys>.anomalies.open`), so a
