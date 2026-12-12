@@ -1417,6 +1417,94 @@ Nomos results by obligation; the gap actions and signals. (3) Read
 Publish `risk`, with its grants, and add it to the four-service test in
 Pallas (`platform/`). Each step is its own pull request.
 
+### 10.9 Indicators from the siblings
+
+Status: designed (2026-12-12). Not built.
+
+Indicators were read from an export (`ingest kris`), from a file, and from
+Horae's per-site `readings`. The siblings already know a good deal that
+describes the state of the company rather than any one risk: how many of
+Nomos's findings are open and how long they have stayed open, how much of
+what Pallas expects Nomos cannot see, how fast the inventory is changing,
+which systems Horae keeps finding anomalies on. This section turns those
+into indicators of conditions (10.7), read through the same feeds as
+everything else. Nothing in 10.7 changes: an indicator measures one
+condition, its readings set the band, and the bands are Aletheia's.
+
+- **The publisher counts; Aletheia decides what it means.** Nomos publishes
+  a `readings` feed in the same line Horae's has (indicator, name, value,
+  unit, at, ref). It says nothing about bands, conditions or risk. Which
+  condition a reading measures, and where its bands begin, are set here by
+  the risk function, as now.
+- **What Nomos counts.** Each measure is published for the whole estate,
+  for each criticality tier, and for each system, under the identifier
+  `nomos:<where>:<measure>`, where `<where>` is `all`, a tier (`tier_1`) or a
+  system (`sys_…`). The first measures:
+  - `findings.open`: findings open, acknowledged or remediating (not waived
+    or resolved);
+  - `findings.open_high`: of those, effective severity high or critical;
+  - `findings.open_high_over_30d`: of those, opened more than 30 days ago, a
+    backlog nobody is clearing;
+  - `findings.waived`: findings waived and still in force;
+  - `coverage.unknown_share`: the share of expected (system, sub-control)
+    results that are `unknown` or `unbound`, what Nomos cannot see;
+  - `inventory.changes_7d`: system and asset events in the last seven days,
+    a change in flight.
+  The share of results that fail is not published as a reading. A failing
+  result is already a test of the controls that meet it (10.8), and 10.7
+  keeps a control's tests as tests.
+- **A reading says what it counts.** Each reading carries `counts`: the feed
+  whose records it counts and the filter, e.g. `{"feed": "findings",
+  "state": ["open", "acknowledged", "remediating"], "severity": ["high",
+  "critical"], "system": "sys_…"}`. Horae's readings say the same of its
+  anomalies. Aletheia keeps the last `counts` with the indicator.
+- **Not counted twice.** Nomos's findings and Horae's anomalies also arrive as
+  signals for the update agent. Once an indicator is registered, a signal for
+  a record its `counts` covers is marked with the indicator and its
+  condition, and the update agent leaves it as evidence on a risk's rate:
+  the condition already carries it, through its links. The signal still
+  arrives, so the discovery agent and people see the finding or anomaly
+  itself. This is the rule 10.7 gives for the indicators read before, taken
+  to the siblings' records.
+- **What is on offer is shown.** A reading of an indicator nobody has
+  registered is no longer only counted and dropped. Aletheia keeps, for each
+  one a feed has offered, its name, unit, what it counts, its last value
+  and the lowest and highest seen in the last 90 days. `list_offered_indicators`
+  (tool and command) shows them, so the risk function, or an agent drafting
+  an indicator with `draft_catalogue_change`, starts from what the siblings
+  actually publish and the values they have taken. This is a cache of what
+  was offered, kept beside the feed cursors, not register state: it moves no
+  band.
+- **One indicator, several readings.** A condition belongs to a scope, and a
+  scope's risks may name several systems. An indicator may name several
+  readings (`source_refs`) and how they combine: `sum` or `max`. Its value is
+  worked out from the last reading of each, whenever any of them arrives; its
+  time is the oldest of them, so a combination is as stale as its stalest
+  part. One reading, as now, is the case of a single name.
+- **An unchanged reading holds.** Horae and Nomos write a reading's line
+  only when its value changes. A reading from a feed therefore holds until
+  the feed says otherwise, and its age runs from the last time that feed was
+  read without error, not from the reading's own time. Until now an
+  indicator that kept one value stopped being taken as measured after twice
+  its cadence, though nothing had changed. A feed that has not been read for
+  long still makes its readings stale (10.7).
+- **Horae per system.** Horae adds, beside its per-site readings, open
+  anomalies and anomalies opened in the last day for each Nomos system it
+  can attach an entity to (`horae:<site>:system.<sys>.anomalies.open`), so a
+  condition of one system's operation can be measured, and a scope's systems
+  combined. An anomaly Horae cannot attach to a system is counted only for
+  the site.
+- **Who decides.** As in 10.7: the risk function registers indicators in
+  person; an agent may draft them. Nothing here lets a sibling move a band
+  that a person has not tied to a condition.
+
+**Build order.** (1) This design, and Nomos's `readings` in the feed
+convention's table (Pallas). (2) Nomos publishes `readings`. (3) Aletheia
+reads it on the schedule (`nomos-readings`), keeps and lists offered
+indicators, keeps `counts`, and marks signals an indicator counts. (4) An
+indicator over several readings. (5) Horae's per-system readings and
+`counts`. Each step is its own pull request.
+
 ## 11. Phasing
 
 1. **Core.** Scope tree, register, ledger, simulation, roll-up, budgets and
@@ -1490,10 +1578,8 @@ The stack is in [STACK.md](STACK.md) and the tool interface in
 
 Not decided; recorded so they are not lost.
 
-1. **Indicators from the siblings.** Key risk indicators read today from an
-   export (`ingest kris`). The idea is to derive them from the siblings as
-   well: Nomos check results and Horae readings turned into indicators of a
-   condition's state, read through the same feeds as everything else.
+1. **Indicators from the siblings.** Taken up: designed in 10.9
+   (2026-12-12).
 2. **A wider world model.** Extend the world model (10.6) to more drivers,
    to operational conditions, and to third parties.
 3. **Operational risk from tiers and checks.** Price an outage or a failed
