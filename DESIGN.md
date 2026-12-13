@@ -1419,7 +1419,12 @@ Pallas (`platform/`). Each step is its own pull request.
 
 ### 10.9 Indicators from the siblings
 
-Status: designed (2026-12-12). Not built.
+Status: designed (2026-12-12). Step 2 built in Nomos (its FEEDS 6a). Step 3
+built: the `nomos-readings` task, offers kept and listed
+(`list_offered_indicators`), `counts` kept on the indicator, signals marked
+`counted_by`, and readings held while their feed is read (STACK 7, feeds).
+Step 4 built: `source_refs` and `combine` on an indicator. Step 5 built in
+Horae (its `docs/feeds.md`).
 
 Indicators were read from an export (`ingest kris`), from a file, and from
 Horae's per-site `readings`. The siblings already know a good deal that
@@ -1447,7 +1452,8 @@ condition, its readings set the band, and the bands are Aletheia's.
     backlog nobody is clearing;
   - `findings.waived`: findings waived and still in force;
   - `coverage.unknown_share`: the share of expected (system, sub-control)
-    results that are `unknown` or `unbound`, what Nomos cannot see;
+    results that are `unknown`, `partial` or `unbound`, what Nomos cannot
+    see or does not check;
   - `inventory.changes_7d`: system and asset events in the last seven days,
     a change in flight.
   The share of results that fail is not published as a reading. A failing

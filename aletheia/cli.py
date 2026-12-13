@@ -433,7 +433,16 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--id", required=True)
     p.add_argument("--name", required=True)
     p.add_argument("--condition", required=True)
-    p.add_argument("--source-ref", required=True, help="the publisher's name for it")
+    p.add_argument(
+        "--source-ref",
+        required=True,
+        help="the publisher's name for it; several, comma-separated, with --combine",
+    )
+    p.add_argument(
+        "--combine",
+        choices=["sum", "max"],
+        help="how several readings combine into one value (DESIGN 10.9)",
+    )
     p.add_argument(
         "--thresholds",
         required=True,
@@ -445,6 +454,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--unit", default="")
     p.add_argument("--cadence-days", type=int, required=True)
     p.add_argument("--rationale", required=True)
+
+    p = sub.add_parser(
+        "offered-indicators",
+        help="readings publishers offer that no indicator is registered for yet",
+    )
+    p.add_argument("--as", dest="who", required=True)
+    p.add_argument("--source", help="only this publisher's (nomos, horae)")
+    p.add_argument("--match", help="only identifiers matching this pattern, e.g. 'nomos:all:*'")
 
     p = sub.add_parser("approvals", help="what is waiting for you to commit")
     p.add_argument("--as", dest="who", required=True)
@@ -817,18 +834,23 @@ def _run(args, service: Service, store: PostgresStore):
                 "id": args.id,
                 "name": args.name,
                 "condition_id": args.condition,
-                "source_ref": args.source_ref,
+                "source_ref": args.source_ref.split(",")[0].strip(),
                 "thresholds": [float(x) for x in args.thresholds.split(",")],
                 "direction": args.direction,
                 "unit": args.unit,
                 "cadence_days": args.cadence_days,
             }
+            refs = [r.strip() for r in args.source_ref.split(",") if r.strip()]
+            if len(refs) > 1 or args.combine:
+                indicator |= {"source_refs": refs, "combine": args.combine}
             return service.set_indicator(
                 person(),
                 indicator,
                 args.rationale,
                 f"indicator:{args.id}:{json.dumps(indicator, sort_keys=True)}",
             )
+        case "offered-indicators":
+            return service.list_offered_indicators(person(), args.source, args.match)
         case "approvals":
             return service.list_my_actions(person())
         case "approve":

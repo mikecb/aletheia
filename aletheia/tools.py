@@ -42,6 +42,7 @@ ALL_TOOLS = {
     "list_conditions",
     "get_condition",
     "list_feeds",
+    "list_offered_indicators",
     "list_systems",
     "list_obligations",
     "record_class_data",
@@ -97,6 +98,7 @@ READ_TOOLS = {
     "list_conditions",
     "get_condition",
     "list_feeds",
+    "list_offered_indicators",
     "list_systems",
     "list_obligations",
     "what_if",
@@ -382,6 +384,18 @@ def build_server(
         test counts and signals from it may be out of date: say so rather
         than rest a judgement on them."""
         return call(service.list_feeds)
+
+    @server.tool()
+    def list_offered_indicators(source: str | None = None, match: str | None = None) -> dict:
+        """Readings the siblings publish (Nomos's counts of findings, coverage
+        and inventory changes; Horae's anomalies and objectives) that no
+        indicator is registered for yet: each one's `source_ref`, name, unit,
+        what it `counts`, its last value, and its 90-day low and high. Use it
+        before drafting an indicator with `draft_catalogue_change`, so the
+        indicator names a reading that exists and its thresholds sit where its
+        values have been. `source` is a publisher (nomos, horae); `match` a
+        shell-style pattern on the identifier, e.g. 'nomos:all:*'."""
+        return call(service.list_offered_indicators, source, match)
 
     @server.tool()
     def list_systems(include_retired: bool = False) -> dict:
@@ -1057,8 +1071,9 @@ def build_server(
         bands, chances and stays, and `follows` ([{driver_id,
         odds_multiplier}]: drivers that, in a year they are present, multiply
         the odds of the bands after the first); an indicator's id, name,
-        condition_id, source_ref, direction, thresholds, unit and
-        cadence_days; a harm class's id, name, description and irreversible,
+        condition_id, source_ref (or source_refs, several readings, with
+        combine "sum" or "max"; see list_offered_indicators), direction,
+        thresholds, unit and cadence_days; a harm class's id, name, description and irreversible,
         or status "retired" to retire one no risk or limit uses. It is
         checked now and again when committed. `approver` names the member; by
         default you, if you are one, or the only one."""

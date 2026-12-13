@@ -647,6 +647,13 @@ class Indicator(Model):
     # The publisher's own identifier for what it measures: the `kri` column
     # of an indicator export, or the `indicator` of a feed line.
     source_ref: str
+    # Several readings combined into one value (DESIGN 10.9), e.g. a count
+    # for each of a scope's systems: their identifiers, the first being
+    # `source_ref`, and how they combine. Empty: the one reading, as before.
+    source_refs: list[str] = []
+    combine: Literal["sum", "max"] | None = None
+    # The last reading of each part: {ref: {value, at, feed, counts}}.
+    parts: dict[str, dict[str, Any]] = {}
     direction: Literal["higher_is_worse", "lower_is_worse"] = "higher_is_worse"
     # Where each band after the first begins, in the worse direction.
     thresholds: list[float] = Field(min_length=1)
@@ -661,10 +668,38 @@ class Indicator(Model):
     # kept), so a reading is shown stale once that feed has not been read
     # for long, however recent the reading itself.
     last_feed: str | None = None
+    # What the publisher said its last reading counts, by the fields of the
+    # records it counts (DESIGN 10.9), so a signal for one of those records
+    # is not weighed again.
+    last_counts: dict[str, Any] | None = None
     created_by: str
     created_at: datetime
 
     _last_utc = field_validator("last_at")(_in_utc)
+
+    @model_validator(mode="after")
+    def _parts_well_formed(self) -> Indicator:
+        if self.source_refs:
+            if len(self.source_refs) < 2 or len(set(self.source_refs)) != len(self.source_refs):
+                raise ValueError("source_refs names two or more readings, each once")
+            if self.source_refs[0] != self.source_ref:
+                raise ValueError("source_ref is the first of source_refs")
+            if self.combine is None:
+                raise ValueError("combine says how several readings combine: sum or max")
+        elif self.combine is not None:
+            raise ValueError("combine is for an indicator over several source_refs")
+        return self
+
+    def refs(self) -> list[str]:
+        """Every publisher identifier this indicator reads."""
+        return self.source_refs or [self.source_ref]
+
+    def counting(self, source: str) -> list[dict[str, Any]]:
+        """What its readings from `source` last said they count."""
+        if self.source_refs:
+            return [p["counts"] for p in self.parts.values()
+                    if p.get("feed") == source and isinstance(p.get("counts"), dict)]  # fmt: skip
+        return [self.last_counts] if self.last_counts and self.last_feed == source else []
 
     @model_validator(mode="after")
     def _thresholds_in_order(self) -> Indicator:
@@ -1007,6 +1042,9 @@ class Signal(Model):
     observed_at: datetime | None = None
     scope_id: str
     recorded_at: datetime
+    # The indicators whose readings already count the record this signal is
+    # about (DESIGN 10.9): its condition carries it, so it is not weighed again.
+    counted_by: list[str] = []
 
 
 class Decision(Model):
@@ -1161,6 +1199,8 @@ EntryType = Literal[
     "condition_set",
     "indicator_set",
     "indicator_read",
+    "indicator_part_read",
+    "indicator_released",
     "condition_lapsed",
     "links_learned",
     "feed_read",

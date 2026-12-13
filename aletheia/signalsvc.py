@@ -56,7 +56,23 @@ class SignalMixin:
             if scope_id not in tx.state.scopes:
                 raise AletheiaError("invalid_input", f"unknown scope {scope_id!r}")
             added = 0
+            counting = [(i, c) for i in tx.state.indicators.values() for c in i.counting(source)]
             for raw in signals:
+                raw = dict(raw)
+                facts = raw.pop("facts", None)
+                counted = self._counted_by(tx.state, counting, facts)
+                if counted:
+                    raw["counted_by"] = [i.id for i in counted]
+                    raw["body"] = (
+                        (raw.get("body") or "")
+                        + "\n\n"
+                        + "\n".join(
+                            f"Counted by indicator {i.id} ({i.name}), which measures condition "
+                            f"{i.condition_id}: its band already carries this. Do not weigh it "
+                            "again as evidence on a risk's rate."
+                            for i in counted
+                        )
+                    )
                 signal = _parse(
                     Signal,
                     {
@@ -84,6 +100,34 @@ class SignalMixin:
         if feed is not None:
             self._mark_read(_cursor_key(source, feed))
         return out
+
+    @staticmethod
+    def _counted_by(state, indicators: list, facts: dict | None) -> list:
+        """The registered indicators whose readings count the record a signal
+        is about (DESIGN 10.9). A reading says what it counts by the fields of
+        the records' own feed; a record is matched on its feed, severity,
+        system, its system's tier, and site, over its whole life, so the
+        signals for its opening and its closing are both counted: the count
+        went up with one and down with the other. Its state and age are not
+        matched: a finding too new for a backlog count will be in it later."""
+        if not isinstance(facts, dict) or not indicators:
+            return []
+        out = {}
+        for ind, c in indicators:
+            if c.get("feed") != facts.get("feed"):
+                continue
+            if c.get("severity") and facts.get("severity") not in c["severity"]:
+                continue
+            if c.get("system") and facts.get("system") != c["system"]:
+                continue
+            if c.get("site") and facts.get("site") != c["site"]:
+                continue
+            if c.get("tier"):
+                system = state.systems.get(facts.get("system") or "")
+                if system is None or system.tier != c["tier"]:
+                    continue
+            out[ind.id] = ind
+        return [out[k] for k in sorted(out)]
 
     def _feed_read(self, tx: Transaction, source: str, feed: str, cursor: str | None) -> None:
         key = _cursor_key(source, feed)

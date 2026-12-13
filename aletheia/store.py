@@ -44,6 +44,8 @@ class Store(Protocol):
     def record_run(self, task: str, at: datetime, ok: bool, detail: str) -> None: ...
     def mark_feed_read(self, key: str, at: datetime) -> None: ...
     def feed_reads(self) -> dict[str, datetime]: ...
+    def offered(self) -> dict[str, dict]: ...
+    def put_offered(self, items: dict[str, dict]) -> None: ...
     def publish(self, feed: str, lines: list[dict]) -> None: ...
     def published(self, feed: str, after: int, limit: int) -> list[dict]: ...
     def published_current(self, feed: str) -> tuple[dict[str, dict], int]: ...
@@ -119,6 +121,7 @@ class MemoryStore:
         self._trials: dict[str, bytes] = {}
         self._runs: dict[str, ScheduledRun] = {}
         self._reads: dict[str, datetime] = {}
+        self._offered: dict[str, dict] = {}
         self._published: list[dict] = []
 
     @contextmanager
@@ -156,6 +159,13 @@ class MemoryStore:
 
     def feed_reads(self) -> dict[str, datetime]:
         return dict(self._reads)
+
+    def offered(self) -> dict[str, dict]:
+        return json.loads(json.dumps(self._offered))
+
+    def put_offered(self, items: dict[str, dict]) -> None:
+        if not DRY_RUN.get():
+            self._offered.update(json.loads(json.dumps(items, default=str)))
 
     # --- what Aletheia publishes (DESIGN 10.8) ---
 
@@ -239,6 +249,13 @@ CREATE TABLE IF NOT EXISTS scheduled_runs (
 CREATE TABLE IF NOT EXISTS feed_reads (
     feed    text PRIMARY KEY,
     read_at timestamptz NOT NULL
+);
+
+-- What publishers' readings offer that no indicator is registered for yet
+-- (DESIGN 10.9): the last of each, and its range. A cache, not a fact about risk.
+CREATE TABLE IF NOT EXISTS offered_indicators (
+    indicator text PRIMARY KEY,
+    offer     jsonb NOT NULL
 );
 
 -- The lines of the feeds Aletheia publishes (DESIGN 10.8), in one order:
@@ -396,6 +413,24 @@ class PostgresStore:
         with self._connect() as conn, conn.cursor() as cur:
             cur.execute("SELECT feed, read_at FROM feed_reads")
             return dict(cur.fetchall())
+
+    def offered(self) -> dict[str, dict]:
+        with self._connect() as conn, conn.cursor() as cur:
+            cur.execute("SELECT indicator, offer FROM offered_indicators")
+            return dict(cur.fetchall())
+
+    def put_offered(self, items: dict[str, dict]) -> None:
+        if DRY_RUN.get() or not items:
+            return
+        from psycopg.types.json import Jsonb
+
+        with self._connect() as conn:
+            for indicator, offer in items.items():
+                conn.execute(
+                    "INSERT INTO offered_indicators (indicator, offer) VALUES (%s, %s)"
+                    " ON CONFLICT (indicator) DO UPDATE SET offer = EXCLUDED.offer",
+                    (indicator, Jsonb(json.loads(json.dumps(offer, default=str)))),
+                )
 
     def publish(self, feed: str, lines: list[dict]) -> None:
         if DRY_RUN.get() or not lines:

@@ -9,7 +9,7 @@ each named for a task someone actually has.
 
 **Built so far (phases 1 to 4):** `whoami`, `list_my_actions`, `get_scope`,
 `list_risks`, `get_risk`, `get_estimate_history`, `search_register`,
-`list_reference_classes`, `list_drivers`, `list_harm_classes`, `list_conditions`, `get_condition`, `list_feeds`, `list_systems`, `list_obligations`, `record_class_data`, `merge_reference_classes`, `propose_risk`, `submit_evidence` (observed evidence only),
+`list_reference_classes`, `list_drivers`, `list_harm_classes`, `list_conditions`, `get_condition`, `list_feeds`, `list_offered_indicators`, `list_systems`, `list_obligations`, `record_class_data`, `merge_reference_classes`, `propose_risk`, `submit_evidence` (observed evidence only),
 `decide_proposal`, `draft_budget_allocation`, `draft_scope_change` (add, move
 or merge a scope, change an owner, move a risk), `get_approval`, `what_if`, `list_breaches`,
 `get_breach`, `respond_to_breach`, `draft_acceptance`, `draft_catalogue_change`,
@@ -152,7 +152,7 @@ view after signing in.
 | `draft_budget_allocation` | Draft | Set or change the allocation of a scope's budget across its children and reserve, or move budget between siblings. Limits are money (expected and tail loss), a yearly chance for each intangible harm class, and optionally `irreversible`: for a harm class, the highest acceptable chance over ten years of something that cannot be undone, which breaches like the others. Checked against the allocation invariant before a link is issued, and again when committed; children's tail limits count at (1 − credit) of their sum where the risk function allows a diversification credit. |
 | `draft_acceptance` | Draft | A parent owner's acceptance of a child's excess: the amount or probability, the term, the conditions. Intangible limits route to the CEO. |
 | `draft_scope_change` | Draft | Add, move, or merge scopes, change an owner, or move a risk to another scope (which is how a scope is split). Shows the budgets as they would be and the breaches that would pass to a new owner. Committed by the owner of the lowest scope containing everything affected. |
-| `draft_catalogue_change` | Draft | A shared driver, a condition, an indicator that measures one, or a harm class, in the shape `set-driver`, `set-condition` (with `follows` for the drivers a condition follows), `set-indicator` and `set-harm-class` take, for a member of the risk function to commit in person. Checked when drafted and again when committed. `approver` names the member; by default the caller if they are one, or the only one. |
+| `draft_catalogue_change` | Draft | A shared driver, a condition, an indicator that measures one, or a harm class, in the shape `set-driver`, `set-condition` (with `follows` for the drivers a condition follows), `set-indicator` (with `source_refs` and `combine`, `sum` or `max`, for one over several readings) and `set-harm-class` take, for a member of the risk function to commit in person. Checked when drafted and again when committed. `approver` names the member; by default the caller if they are one, or the only one. |
 | `list_eval_standing` | Read | For each platform agent role, whether its agents may apply judged evidence at once, from its latest evaluation on the model the agents run, and why. |
 | `draft_role_grant` | Draft | Give someone the `risk_function` or `audit` role, for the company owner to commit in person. Prepared by the owner's agent or the risk function's. Shows their roles before and after. |
 | `draft_diversification` | Draft | How much of its children's measured diversification benefit a scope may allocate on (0 to 1, or null to use the one above), for a member of the risk function to commit in person, as `set-diversification` does. Shows the benefit, credit allowed and credit in use at the scope and below. |
@@ -205,7 +205,8 @@ influences, and its probability in a year with those influences included.
 Added with the first part of phase 6 (DESIGN 10.7). Conditions and their
 indicators are set by the risk function in person (`aletheia set-condition`,
 `aletheia set-indicator`); readings arrive through `aletheia ingest kris` or
-`aletheia ingest readings`. A risk links to a condition through its
+`aletheia ingest readings`, or from a sibling's `readings` feed, whose
+offers `list_offered_indicators` shows. A risk links to a condition through its
 `conditions` field (`propose_risk`, `propose_risk_change`): what each band
 after the first multiplies its frequency by. A control links to a condition
 through its `conditions` field (`record_control`): in each band after the
@@ -228,6 +229,7 @@ publisher's feed by cursor with `aletheia ingest feed`.
 |---|---|---|
 | `list_conditions` | Read | Conditions in scopes the caller can see, and the band each is measured in now; `stale` when the last reading is older than expected, or its feed has not been read for longer than `ALETHEIA_FEED_STALE_HOURS` (`feed`). |
 | `list_feeds` | Read | Each publisher's feed the register reads, when it was last read in full, and whether it is stale. A control's `outside_feed` and a condition's `feed` say the same for what came from one. |
+| `list_offered_indicators` | Read | Readings the siblings publish (Nomos's counts of findings, coverage and inventory changes; Horae's anomalies and objectives) that no indicator is registered for: each one's `source_ref`, name, unit, what it `counts`, its last value and time, and its low and high over 90 days. `source` and `match` (a pattern on the identifier) narrow it. For drafting an indicator that names a reading that exists, with thresholds where its values have been (DESIGN 10.9). |
 | `list_systems` | Read | Nomos's systems, from its catalog feed: id, name, owner, criticality tier, and the active risks and controls the caller can see that name each (DESIGN 10.8). Retired ones only with `include_retired`. A risk (`propose_risk`, `propose_risk_change`) or control (`record_control`) names systems by these ids in `systems`; anyone may read the list. |
 | `list_obligations` | Read | Pallas's expected controls (DESIGN 10.8), optionally for one system or only those no control in place meets: statement, frameworks, owner, exception, the latest published result, gaps (missing, deviating, excepted), and the visible controls that meet each. A control names what it meets with `record_control` (`meets`). |
 | `get_condition` | Read | One condition: its bands, the band measured now, its indicator and where each band begins, the risks that depend on it with their multipliers, its shared `control_odds` and the controls it weakens, its scope's 12-month measures with the condition held in each band, and `red_line`, the first band (and reading) at which the scope's budget state would change. Where it follows drivers: `follows` (each driver, its odds multiplier, how likely it is this year, and the condition's chances in a year it is present) and `chances_this_year`, with those drivers drawn in the same simulated years. |

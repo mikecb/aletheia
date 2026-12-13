@@ -198,6 +198,8 @@ class ConditionMixin:
             "name",
             "condition_id",
             "source_ref",
+            "source_refs",
+            "combine",
             "direction",
             "thresholds",
             "unit",
@@ -210,11 +212,17 @@ class ConditionMixin:
 
         existing = state.indicators.get(str(indicator.get("id", "")))
         base = existing.model_dump() if existing else {}
+        refs = indicator.get("source_refs")
+        if isinstance(refs, list) and refs and "source_ref" not in indicator:
+            # Several readings: the first names it, as one reading does.
+            indicator = indicator | {"source_ref": refs[0]}
         ind = _parse(
             Indicator,
             base | {"created_by": by, "created_at": self.store.clock()} | indicator,
             "indicator",
         )
+        # A part no longer named is forgotten.
+        ind.parts = {r: p for r, p in ind.parts.items() if r in ind.source_refs}
         condition = state.conditions.get(ind.condition_id)
         if condition is None:
             raise AletheiaError("invalid_input", f"unknown condition {ind.condition_id!r}")
@@ -228,10 +236,8 @@ class ConditionMixin:
         for other in state.indicators.values():
             if other.id == ind.id:
                 continue
-            if other.source_ref == ind.source_ref:
-                raise AletheiaError(
-                    "conflict", f"{ind.source_ref!r} is already registered as {other.id}"
-                )
+            for ref in set(other.refs()) & set(ind.refs()):
+                raise AletheiaError("conflict", f"{ref!r} is already registered as {other.id}")
             if other.condition_id == ind.condition_id:
                 raise AletheiaError(
                     "conflict", f"{condition.name} is already measured by {other.id}"
@@ -270,9 +276,19 @@ class ConditionMixin:
             raise AletheiaError("invalid_input", "readings is a list")
         with self.store.transaction() as tx:
             state = tx.state
-            by_ref = {i.source_ref: i for i in state.indicators.values()}
-            recorded, unregistered, moved = 0, [], []
+            by_ref = {r: i for i in state.indicators.values() for r in i.refs()}
+            recorded, unregistered, moved, released = 0, [], [], []
+            offers: list[tuple[dict, datetime]] = []
             for n, raw in enumerate(readings, 1):
+                if isinstance(raw, dict) and raw.get("retired") is True and "indicator" in raw:
+                    # The publisher retired it: its last reading is no longer
+                    # held by reading the feed (DESIGN 10.9).
+                    gone = by_ref.get(str(raw["indicator"]))
+                    if gone is not None and gone.last_feed is not None and cursor is not None:
+                        self._system(tx, f"{CONNECTOR}:{source}", "indicator_released",
+                                     {"indicator_id": gone.id})  # fmt: skip
+                        released.append(gone.id)
+                    continue
                 if not isinstance(raw, dict) or not {"indicator", "value", "at"} <= set(raw):
                     raise AletheiaError(
                         "invalid_input", f"reading {n}: give indicator, value and at"
@@ -299,15 +315,45 @@ class ConditionMixin:
                     ) from None
                 if raw.get("ref") is not None and not isinstance(raw["ref"], str):
                     raise AletheiaError("invalid_input", f"reading {n}: ref is text")
+                counts = raw.get("counts")
+                if counts is not None and not isinstance(counts, dict):
+                    raise AletheiaError("invalid_input", f"reading {n}: counts is an object")
                 indicator = by_ref.get(ref)
                 if indicator is None:
                     unregistered.append(ref)
+                    offers.append((raw | {"indicator": ref, "value": float(value)}, at))
                     continue
                 period = raw.get("ref")
-                if (period is not None and period == indicator.last_ref) or (
+                feed = source if cursor is not None else None
+                extra: dict = {}
+                if indicator.source_refs:
+                    # One part of a combination (DESIGN 10.9): kept, and the
+                    # combination worked out once every part has a reading.
+                    part = indicator.parts.get(ref) or {}
+                    if part.get("at") and at <= datetime.fromisoformat(part["at"]):
+                        continue
+                    parts = {
+                        r: p for r, p in indicator.parts.items() if r in indicator.source_refs
+                    } | {ref: {"value": float(value), "at": at.isoformat(), "feed": feed,
+                               "counts": counts}}  # fmt: skip
+                    if set(parts) != set(indicator.source_refs):
+                        self._system(tx, f"{CONNECTOR}:{source}", "indicator_part_read",
+                                     {"indicator_id": indicator.id, "parts": parts})  # fmt: skip
+                        continue
+                    values = [p["value"] for p in parts.values()]
+                    value = sum(values) if indicator.combine == "sum" else max(values)
+                    began = at
+                    at = min(datetime.fromisoformat(p["at"]) for p in parts.values())
+                    feeds = {p.get("feed") for p in parts.values()}
+                    feed = feeds.pop() if len(feeds) == 1 else None
+                    period = None
+                    extra = {"parts": parts, "began": began.isoformat()}
+                elif (period is not None and period == indicator.last_ref) or (
                     indicator.last_at is not None and at <= indicator.last_at
                 ):
                     continue
+                elif counts is not None:
+                    extra = {"counts": counts}
                 condition = state.conditions[indicator.condition_id]
                 band = indicator.band(float(value))
                 before = condition.state
@@ -321,8 +367,9 @@ class ConditionMixin:
                         "at": at.isoformat(),
                         "ref": period,
                         "band": band,
-                        "feed": source if cursor is not None else None,
-                    },
+                        "feed": feed,
+                    }
+                    | extra,
                 )
                 recorded += 1
                 if before != band:
@@ -345,9 +392,78 @@ class ConditionMixin:
                 "moved": moved,
                 "unregistered": sorted(set(unregistered)),
             }
+            if released:
+                out["released"] = released
+        if offers:
+            self._offer(source, offers)
         if cursor is not None:
             self._mark_read(source)
         return out
+
+    OFFER_DAYS = 90
+
+    def _offer(self, source: str, offers: list[tuple[dict, datetime]]) -> None:
+        """Keep what a publisher offers that no indicator is registered for:
+        its name, unit and what it counts, its last value, and the last value
+        of each day for 90 days, from which its range is shown (DESIGN 10.9).
+        Kept beside the ledger: an offer moves no band."""
+        held = self.store.offered()
+        cutoff = (self.store.clock() - timedelta(days=self.OFFER_DAYS)).date().isoformat()
+        changed: dict[str, dict] = {}
+        for raw, at in sorted(offers, key=lambda x: x[1]):
+            ref = raw["indicator"]
+            was = changed.get(ref) or held.get(ref) or {"first_seen": at.isoformat(), "daily": {}}
+            if was.get("last_at") and at.isoformat() < was["last_at"]:
+                continue
+            daily = {d: v for d, v in was["daily"].items() if d >= cutoff}
+            daily[at.date().isoformat()] = raw["value"]
+            changed[ref] = was | {
+                "source": source,
+                "name": raw.get("name") or was.get("name"),
+                "unit": raw.get("unit") or was.get("unit"),
+                "counts": raw.get("counts", was.get("counts")),
+                "last_value": raw["value"],
+                "last_at": at.isoformat(),
+                "daily": daily,
+            }
+        self.store.put_offered(changed)
+
+    def list_offered_indicators(
+        self, principal: Principal, source: str | None = None, match: str | None = None
+    ) -> dict:
+        """What publishers offer as indicators that none is registered for yet
+        (DESIGN 10.9): each one's identifier (the `source_ref` to register it
+        with), name, unit, what it counts, its last value and when, and the
+        lowest and highest of its daily values over the last 90 days. Names
+        and counts only, as `list_feeds` gives feeds, so anyone may look."""
+        import fnmatch
+
+        state = self.store.read()
+        registered = {r for i in state.indicators.values() for r in i.refs()}
+        cutoff = (self.store.clock() - timedelta(days=self.OFFER_DAYS)).date().isoformat()
+        out = []
+        for ref, offer in sorted(self.store.offered().items()):
+            if ref in registered or (source and offer.get("source") != source):
+                continue
+            if match and not fnmatch.fnmatchcase(ref, match):
+                continue
+            values = [v for d, v in offer.get("daily", {}).items() if d >= cutoff]
+            out.append(
+                {
+                    "source_ref": ref,
+                    "source": offer.get("source"),
+                    "name": offer.get("name"),
+                    "unit": offer.get("unit"),
+                    "counts": offer.get("counts"),
+                    "last_value": offer.get("last_value"),
+                    "last_at": offer.get("last_at"),
+                    "first_seen": offer.get("first_seen"),
+                    "low_90d": min(values) if values else None,
+                    "high_90d": max(values) if values else None,
+                    "days_seen_90d": len(values),
+                }
+            )
+        return {"offered": out, "count": len(out)}
 
     def _condition_measured(self, condition: Condition, state: RegisterState) -> dict:
         """Whether a condition's band is measured now, and how fresh it is, and
@@ -369,8 +485,9 @@ class ConditionMixin:
         indicator = state.indicators.get(condition.state_from or "")
         if condition.state is None or condition.state_at is None or indicator is None:
             return {"measured": False, "band": None} | held
-        age = now - condition.state_at
-        feed = self._feed_health(indicator.last_feed)
+        reads = self.store.feed_reads()
+        age = now - self._measured_until(indicator, condition.state_at, reads)
+        feed = self._feed_health(indicator.last_feed, reads)
         out = held | {
             "measured": True,
             "band": condition.bands[condition.state],
