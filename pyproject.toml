@@ -25,6 +25,7 @@ dev = [
     "pytest>=8",
     "hypothesis>=6.170.28",
     "ruff>=0.17.6",
+    "mypy>=2.4.1",
 ]
 
 [build-system]
@@ -45,3 +46,54 @@ ignore = ["E501"]  # line length is the formatter's job
 
 [tool.hatch.build.targets.wheel]
 packages = ["aletheia"]
+
+[tool.mypy]
+# CI runs `mypy`. Every module is checked except the ones listed below, which
+# had errors when type checking was turned on (527 in 34 modules). A new
+# module is checked from the start. To finish one of the old ones, take it
+# off the list and fix what mypy then reports.
+python_version = "3.12"
+files = ["aletheia"]
+ignore_missing_imports = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+strict_equality = true
+
+[[tool.mypy.overrides]]
+module = [
+    "aletheia.adminsvc",
+    "aletheia.agents",
+    "aletheia.agents.runners",
+    "aletheia.auth",
+    "aletheia.breachsvc",
+    "aletheia.calibration",
+    "aletheia.calibrationsvc",
+    "aletheia.cli",
+    "aletheia.conditionsvc",
+    "aletheia.connectors",
+    "aletheia.controlsvc",
+    "aletheia.decisionsvc",
+    "aletheia.driversvc",
+    "aletheia.evals",
+    "aletheia.exposure",
+    "aletheia.feedsvc",
+    "aletheia.humansvc",
+    "aletheia.inference",
+    "aletheia.links",
+    "aletheia.model",
+    "aletheia.notify",
+    "aletheia.notifysvc",
+    "aletheia.pooling",
+    "aletheia.proposalsvc",
+    "aletheia.readsvc",
+    "aletheia.reorg",
+    "aletheia.schedule",
+    "aletheia.signalsvc",
+    "aletheia.simulation",
+    "aletheia.state",
+    "aletheia.store",
+    "aletheia.svcbase",
+    "aletheia.tools",
+    "aletheia.web",
+]
+ignore_errors = true
