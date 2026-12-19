@@ -5,7 +5,7 @@
 # The tool interface over HTTP is opt-in: `docker compose --profile mcp up -d`.
 
 x-aletheia: &aletheia
-  image: ghcr.io/mikecb/aletheia:latest
+  image: ${ALETHEIA_IMAGE:-ghcr.io/mikecb/aletheia:latest}
   build: .
   restart: unless-stopped
   depends_on:
