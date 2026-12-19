@@ -224,7 +224,7 @@ More screenshots are in [`docs/screenshots`](docs/screenshots).
 ## Running with Docker
 
 `compose.yaml` runs the web view and the worker from the published image
-(`ghcr.io/mikecb/aletheia`), with PostgreSQL 16 beside them. The tables are
+(`ghcr.io/mikecb/aletheia`, see [Which image runs](#which-image-runs)), with PostgreSQL 16 beside them. The tables are
 created or updated on every start. Put the settings in a `.env` file next to
 it; `docker compose config` names any that are missing:
 
@@ -271,6 +271,41 @@ reachable from outside. `claude-api` uses the same key and runs the loop here.
 testing only. Without its credential, jobs stay queued. `ALETHEIA_AGENT_MODEL`
 picks the model, and `ALETHEIA_AGENT_WEB_HOSTS` the sites agents may reach (see
 [Platform agents](#platform-agents); `*` for any site).
+
+### Which image runs
+
+Every image is built from `main` by `.github/workflows/image.yml`, and carries
+signed build provenance and a signed bill of materials.
+
+| Tag | What it is |
+| --- | --- |
+| `edge` | The newest build of `main` |
+| `sha-<commit>` | The build of one commit |
+| `latest`, `0.2.0` | A release: the image already built for the tagged commit, not a rebuild |
+
+`compose.yaml` runs `latest` unless `ALETHEIA_IMAGE` is set in `.env`.
+`scripts/verified-pull.sh` sets it. It pulls a tag, checks that the image's
+provenance says it was built in this repository, by that workflow, from
+`main`, and only then pins the image's digest in `.env`:
+
+```sh
+scripts/verified-pull.sh --up        # the latest release
+scripts/verified-pull.sh edge --up   # follow main
+```
+
+It needs `docker` and [`gh`](https://cli.github.com). To check an image by
+hand:
+
+```sh
+gh attestation verify oci://ghcr.io/mikecb/aletheia@sha256:<digest> \
+  --repo mikecb/aletheia \
+  --signer-workflow mikecb/aletheia/.github/workflows/image.yml \
+  --source-ref refs/heads/main
+```
+
+To release, raise `version` in `pyproject.toml` in a pull request, then tag
+the merged commit `v<version>` and push the tag. The tag must match the
+version and be on `main`, and the image for that commit must verify.
 
 ## Losses and calibration
 
