@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import itertools
 import math
 import re
 from datetime import datetime
@@ -200,6 +201,7 @@ class ReadMixin:
         items += self._unnamed_critical_systems(state, principal)
         items += self._ended_third_parties(state, mine)
         items += self._third_party_gaps(state, principal)
+        items += self._possible_links(state, principal)
         if "risk_function" in self._roles(state, principal):
             for tier, scored in sorted(
                 ((state.calibration or {}).get("tier_prices") or {}).items()
@@ -1979,6 +1981,133 @@ class ReadMixin:
             return result
 
         return self._write(principal, idempotency_key, rationale, run, "mark_risks_distinct")
+
+    MAX_LINK_PAIRS = 10
+
+    def _possible_links(self, state, principal: Principal) -> list[dict]:
+        """Links that may be missing (DESIGN 10.12): for the risk function,
+        one action per system that two or more active risks depend on, by
+        naming it or through a working control that names it, where some
+        pair of them shares no driver and no condition and neither raises
+        the other. The model treats such a pair as having nothing to do with
+        each other. Nothing is linked by itself: the risk function models
+        the shared cause, or says there is none."""
+        if "risk_function" not in self._roles(state, principal):
+            return []
+        on: dict[str, dict[str, str]] = {}
+        for risk in state.active_risks():
+            for system in risk.spec.systems:
+                on.setdefault(system, {})[risk.id] = "system"
+            for control in exp.working_controls(state, risk):
+                for system in control.systems:
+                    on.setdefault(system, {}).setdefault(risk.id, "control")
+        settled = set(state.independent_risks)
+        raises = {(r.id, x.risk_id) for r in state.active_risks() for x in r.spec.raises}
+        causes: dict[str, set] = {}
+
+        def of(rid: str) -> set:
+            if rid not in causes:
+                risk = state.risks[rid]
+                found = {("driver", x.driver_id) for x in risk.spec.drivers}
+                found |= {("condition", c.id) for _, c in exp.condition_links(state, risk)}
+                for control in exp.working_controls(state, risk):
+                    found |= {
+                        ("condition", c.id) for _, c in exp.control_condition_links(state, control)
+                    }
+                causes[rid] = found
+            return causes[rid]
+
+        items, seen = [], set()
+        for system in sorted(on):
+            known = state.systems.get(system)
+            if known is not None and known.status != "active":
+                continue
+            pairs = []
+            for a, b in itertools.combinations(sorted(on[system]), 2):
+                if (
+                    f"{a}|{b}" in settled
+                    or (a, b) in seen
+                    or (a, b) in raises
+                    or (b, a) in raises
+                    or of(a) & of(b)
+                ):
+                    continue
+                # A pair is offered once, under the first system it shares.
+                seen.add((a, b))
+                pairs.append((a, b))
+            if not pairs:
+                continue
+            items.append(
+                {
+                    "type": "review_possible_link",
+                    "title": (known.name if known else None) or system,
+                    **self._systems_view(state, [system])[0],
+                    "pairs": [
+                        {
+                            "risk_ids": [a, b],
+                            "risks": [
+                                {
+                                    "risk_id": rid,
+                                    "title": state.risks[rid].spec.title,
+                                    "scope": self._scope_name(state, state.risks[rid].scope_id),
+                                    # By naming the system, or through a control on it.
+                                    "depends_through": on[system][rid],
+                                }
+                                for rid in (a, b)
+                            ],
+                        }
+                        for a, b in pairs[: self.MAX_LINK_PAIRS]
+                    ],
+                    "pairs_not_shown": max(0, len(pairs) - self.MAX_LINK_PAIRS),
+                    "how": "These risks depend on the same system and share no driver or "
+                    "condition, so the model treats them as unrelated. Where one cause "
+                    "would reach both (the system failing, the team behind it stretched), "
+                    "make it a condition or a driver and propose the links "
+                    "(draft_catalogue_change, propose_risk_change). Where there is none, "
+                    "say so with mark_risks_independent and they are not offered again.",
+                    "since": max(state.risks[r].created_at for p in pairs for r in p).isoformat(),
+                }
+            )
+        return items
+
+    def mark_risks_independent(
+        self,
+        principal: Principal,
+        risk_ids: list[str],
+        rationale: str,
+        idempotency_key: str,
+    ) -> dict:
+        """Say that two risks offered for a possible link share no cause, so
+        they are no longer offered. For the risk function, whose question it
+        is what moves together."""
+        if (
+            not isinstance(risk_ids, list)
+            or len(risk_ids) != 2
+            or len(set(map(str, risk_ids))) != 2
+        ):
+            raise AletheiaError("invalid_input", "risk_ids names two different risks")
+        if not str(rationale or "").strip():
+            raise AletheiaError("invalid_input", "say why nothing would reach both")
+
+        def run(tx, record):
+            state = tx.state
+            if "risk_function" not in self._roles(state, principal):
+                raise AletheiaError(
+                    "not_permitted_for_tier",
+                    "only the risk function can say two risks share no cause",
+                )
+            for rid in map(str, risk_ids):
+                if rid not in state.risks:
+                    raise _not_found("risk")
+                if state.risks[rid].status != "active":
+                    raise AletheiaError("conflict", f"{rid} has been retired")
+            pair = sorted(map(str, risk_ids))
+            result = {"risk_ids": pair, "marked_independent": True}
+            if "|".join(pair) not in state.independent_risks:
+                record("risks_marked_independent", {"risk_ids": pair}, result)
+            return result
+
+        return self._write(principal, idempotency_key, rationale, run, "mark_risks_independent")
 
     def list_reference_classes(self, principal: Principal, similar_to: str | None = None) -> dict:
         """The reference classes named by risks you can see, so that a new risk

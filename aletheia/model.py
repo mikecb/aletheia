@@ -1317,6 +1317,7 @@ EntryType = Literal[
     "class_data_recorded",
     "reference_classes_merged",
     "risks_marked_distinct",
+    "risks_marked_independent",
     "condition_set",
     "indicator_set",
     "indicator_read",
