@@ -758,7 +758,7 @@ class ReadMixin:
                 "tail": _money(b["sharing_nothing_tail"]),
             },
             # Incidents on the record that caused events on more than one
-            # risk here: nothing in the simulation makes one event hit two.
+            # risk here, to read beside what the simulation says moves together.
             "incidents": [
                 {
                     "incident": label,

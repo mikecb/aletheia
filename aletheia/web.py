@@ -204,6 +204,8 @@ and <a href="/risk/{{ d.risk_ids[1] }}">{{ d.titles[1] }}</a> ({{ d.scopes[1] }}
 <tr><th>Decision</th><th>Status</th><th>Proposed</th></tr>
 {% for d in decisions %}<tr><td><a href="/decision/{{ d.decision_id }}">{{ d.untrusted_title }}</a></td>
 <td>{{ d.status }}</td><td>{{ d.created_at[:10] }}</td></tr>{% endfor %}</table></div>{% endif %}
+{% if s.top_contributors|length > 1 %}<p><a href="/scope/{{ s.scope.id }}/dependence">What moves together</a>:
+ how much of the tail rests on what these risks share.</p>{% endif %}
 {% if horizon.harm_classes or moving %}<h2>Over a longer horizon</h2>
 <p class="muted">What today's position adds up to if today's estimates and defences held.</p>
 {% if horizon.money and moving %}<div class="wrap"><table><tr><th>Money</th><th class="n">This year</th>
@@ -241,6 +243,43 @@ and <a href="/risk/{{ d.risk_ids[1] }}">{{ d.titles[1] }}</a> ({{ d.scopes[1] }}
 <tr><th>Risk</th><th>Class</th><th class="n">Chance in a year</th></tr>
 {% for r in s.intangible_risks %}<tr><td><a href="/risk/{{ r.risk_id }}">{{ r.title }}</a></td><td>{{ r.harm_class_name }}</td>
 <td class="n">{{ "%.2f"|format(r.probability * 100) }}%</td></tr>{% endfor %}</table></div>{% endif %}
+{% endblock %}""",
+    "dependence.html": """{% extends "base.html" %}{% block main %}<h1>What moves together</h1>
+<p class="muted"><a href="/scope/{{ d.scope.id }}">{{ d.scope.name }}</a> · amounts in {{ d.currency }} per year ·
+ {{ d.risks }} priced risks</p>
+<p>How much of this scope's tail rests on what its risks are said to share. Only the second row is
+ a measure anyone is held to; the others are the same risks with what they share changed.</p>
+<div class="wrap"><table><tr><th>View</th><th class="n">Expected loss</th>
+<th class="n">Tail ({{ "%g"|format(d.tail_level * 100) }}%)</th><th class="n">Further tail ({{ "%g"|format(d.further_level * 100) }}%)</th></tr>
+{% for key, label in views %}<tr><td>{{ label }}</td><td class="n">{{ d.views[key].expected_loss|money }}</td>
+<td class="n">{{ d.views[key].tail|money }}</td><td class="n">{{ d.views[key].tail_further|money }}</td></tr>{% endfor %}
+</table></div>
+<p class="muted">{{ "%.0f"|format(d.tail_from_sharing * 100) }}% of the tail is there because risks share causes.
+ The unnamed cause is an assumption: present in {{ "%g"|format(d.unnamed_cause.probability * 100) }}% of years, it makes every risk
+ {{ "%g"|format(d.unnamed_cause.multiplier) }} times as frequent, scaled so that no risk's expected frequency changes.
+ The further tail rests on {{ d.further_trials }} simulated years and is the noisier figure.</p>
+{% if d.causes %}<h2>Shared causes, by what each adds to the tail</h2><div class="wrap"><table>
+<tr><th>Cause</th><th class="n">Risks</th><th class="n">Adds to the tail</th><th class="n">Adds further out</th><th>On the record</th></tr>
+{% for c in d.causes %}<tr><td>{% if c.kind == "condition" %}<a href="/condition/{{ c.id }}">{{ c.name }}</a>{% else %}{{ c.name }}{% endif %}
+ <span class="muted">{{ c.kind }}</span></td><td class="n">{{ c.risks }}</td>
+<td class="n">{{ c.adds|money }}</td><td class="n">{{ c.adds_further|money }}</td>
+<td class="muted">{% if c.record and c.record.events_saying %}present in {{ c.record.present_in }} of {{ c.record.events_saying }} events that say{% elif c.record %}no event says{% endif %}</td></tr>{% endfor %}
+</table></div>
+<p class="muted">What a cause adds is the tail as specified, less the tail with that one cause reaching each of its
+ risks in years of their own. Evidence about a link near the top is worth more than about one near the bottom.
+{% if d.causes_not_ranked %} {{ d.causes_not_ranked }} more shared causes were not ranked.{% endif %}</p>
+{% else %}<p class="muted">No driver or condition is shared by two or more of these risks.</p>{% endif %}
+{% if d.pairs %}<h2>Risks that happen in the same simulated year</h2><div class="wrap"><table>
+<tr><th>Risks</th><th class="n">Both in a year</th><th class="n">By chance alone</th></tr>
+{% for p in d.pairs %}<tr><td>{% for r in p.risks %}<a href="/risk/{{ r.risk_id }}">{{ r.title }}</a>{% if not loop.last %} and {% endif %}{% endfor %}</td>
+<td class="n">{{ p.both_in_a_year|pct }}</td><td class="n">{{ p.by_chance|pct }}</td></tr>{% endfor %}</table></div>{% endif %}
+{% if d.sharing_nothing.risks %}<h2>Simulated as independent of everything</h2>
+<p class="muted">These share no cause with another risk here, which is an assumption and not a measurement.
+ Together they carry {{ d.sharing_nothing.tail|money }} of tail.</p>
+<ul>{% for r in d.sharing_nothing.risks %}<li><a href="/risk/{{ r.risk_id }}">{{ r.title }}</a></li>{% endfor %}</ul>{% endif %}
+{% if d.incidents %}<h2>Incidents on the record that reached several risks</h2>
+<ul>{% for i in d.incidents %}<li>{{ i.incident }}: {% for r in i.risks %}<a href="/risk/{{ r.risk_id }}">{{ r.title }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</li>{% endfor %}</ul>
+<p class="muted">A record of what moved together. It updates nothing, and is too short to prove or refute a link.</p>{% endif %}
 {% endblock %}""",
     "risk.html": """{% extends "base.html" %}{% block main %}<h1>{{ r.title }}</h1>
 <p class="muted"><a href="/scope/{{ r.scope_id }}">{{ scope }}</a> · owner {{ r.owner }} ·
@@ -902,6 +941,22 @@ def create_app(
         )
 
     @signed_in
+    async def dependence(request: Request):
+        view = service.get_dependence(request.state.who, request.path_params["scope_id"])
+        return page(
+            request,
+            "dependence.html",
+            title=f"What moves together: {view['scope']['name']}",
+            d=view,
+            views=[
+                ("nothing_shared", "Nothing shared: every risk in years of its own"),
+                ("as_specified", "As specified"),
+                ("with_unnamed_cause", "With a shared cause nobody named"),
+                ("all_together", "All together: every risk's worst years at once"),
+            ],
+        )
+
+    @signed_in
     async def scope(request: Request):
         who = request.state.who
         view = service.get_scope(who, request.path_params["scope_id"])
@@ -1144,6 +1199,7 @@ def create_app(
         routes=[
             Route("/", home),
             Route("/scope/{scope_id}", scope),
+            Route("/scope/{scope_id}/dependence", dependence),
             Route("/risk/{risk_id}", risk),
             Route("/decision/{decision_id}", decision),
             Route("/condition/{condition_id}", condition),

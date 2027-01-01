@@ -1771,7 +1771,9 @@ together, and keep a record.
   independent of everything, which is an assumption (6.2).
 
   Nothing in the bracket is a measure anyone is held to, and it changes
-  none. Money only: intangible risks are left out.
+  none. Money only: intangible risks are left out. A scope's page links to
+  the same view ("What moves together"), on a page of its own because it
+  simulates the register again for each shared cause.
 - **A shared cause nobody named** (step 2). The causes in the network are the
   ones somebody thought of, and the error from the ones nobody did runs one
   way: too little clustering. The bracket's third view adds one: present in
