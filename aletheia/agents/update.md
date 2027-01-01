@@ -75,6 +75,13 @@ would move, and the scopes show what that does to the money. Adjust it until
 the move is what you believe, submit it once, and tell the risk function
 the move from `probability_moves` in the result.
 
+Where a source says a driver was or was not present in one calendar year
+(a recession dated by the statistics office, a year with no outage of the
+provider), that is observed, not judged: submit it with `observations`
+{years: 1, occurred: 1 or 0} and `year`. Each year is recorded once; a
+year still running can be recorded only as present. `get_driver` shows the
+years already on record.
+
 An `evidence_weight_years` (or `_trials`, `_observations`) figure is how firm
 a belief is, with its starting range counted as if it were data. It is not
 years of data on file. Do not describe a belief as backed by data unless the
