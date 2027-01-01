@@ -228,7 +228,10 @@ system of the first tier that no active risk names is an action for the risk
 function (`name_risks_for_system`, DESIGN 10.10). A system whose confirmed
 outages cost what another tier's price says is `review_system_tier` for the
 risk function, and its owner is told; `list_systems` gives the
-`tier_evidence`. Readings can be followed from a
+`tier_evidence`. Each calibration scores every tier's price against what
+its systems' outages cost an hour; one whose range has held less often than
+it claims is `review_tier_price` for the risk function, and `list_systems`
+gives each price's `record`. Readings can be followed from a
 publisher's feed by cursor with `aletheia ingest feed`.
 
 | Tool | Tier | Purpose |

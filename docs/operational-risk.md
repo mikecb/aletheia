@@ -79,6 +79,12 @@ its own tier's, the system is flagged: to the risk function
 (`tier_evidence`). Only the owner changes the tier, in Nomos; asserting it
 again clears the flag, and only later outages then count.
 
+Each `aletheia calibrate` also scores every tier's price: of its systems'
+confirmed outages, how many cost an hour what the price says. A price
+whose range has held less often than it claims, on three outages or more,
+is flagged to the risk function (`review_tier_price`) until it is set
+again.
+
 The `list_systems` tool shows each system's tier and what an hour of it down is
 priced at, and the tiers with no price. A loss log has no column for hours
 yet: an outage in it is reported with whatever cost the log gives.

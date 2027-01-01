@@ -436,6 +436,9 @@ class CalibrationMixin:
             state, now = tx.state, self.store.clock()
             past = fold(self.store.entries(until=now - timedelta(days=365.25)))
             result = calibration.compute(state, now, past if past.scopes else None)
+            # Each tier's price for an hour down, against what outages cost
+            # (DESIGN 10.10).
+            result["tier_prices"] = tiercheck.coverage(state)
             self._system(tx, SCHEDULER, "calibration_updated", {"calibration": result})
             learned = links.learn(state, now)
             if learned:
