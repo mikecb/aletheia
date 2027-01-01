@@ -31,6 +31,10 @@ depends on it, and a parent through its subsidiaries. `list_third_parties`
 shows each way, and `list_risks` with
 `third_party` lists them.
 
+A loss or near miss a third party was behind names it (`third_party` on
+`report_loss_event`, `--third-party` on `report-loss`), and
+`list_third_parties` gives what each has cost so far.
+
 One supplier behind several risks is a shared condition: make it a
 **driver**, so that what is learnt about it (a downgrade, a missed payment)
 reaches every risk that depends on it once.

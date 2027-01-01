@@ -1033,11 +1033,25 @@ class ReadMixin:
                     ]
                     or None,
                     "risks": risks,
+                    # What it has cost: confirmed events that name it or a
+                    # third party belonging to it, among those you can see.
+                    "record": self._cost_view(
+                        thirdparties.cost(
+                            state, party, lambda s: self._can_see(state, principal, s)
+                        )
+                    ),
                 }
             )
         return {
             "third_parties": out,
             "register": self._feed_health(self._register_key(state)),
+        }
+
+    @staticmethod
+    def _cost_view(found: dict) -> dict:
+        return found | {
+            "cost": _money(found["cost"]),
+            "last": found["last"].date().isoformat() if found["last"] else None,
         }
 
     def list_systems(self, principal: Principal, include_retired: bool = False) -> dict:

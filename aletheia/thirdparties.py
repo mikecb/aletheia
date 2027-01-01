@@ -65,3 +65,25 @@ def reaching(state, party: ThirdParty) -> list[tuple[Risk, str, str | None]]:
         if way:
             out.append((risk, *way))
     return out
+
+
+def cost(state, party: ThirdParty, visible) -> dict:
+    """What a third party has cost (DESIGN 10.11): the confirmed losses and
+    near misses that name it or a third party belonging to it, among those
+    in scopes `visible` allows. A loss on a system it serves does not
+    count unless it names the third party: what was behind a loss is said,
+    not inferred."""
+    ids = {party.id, *(p.id for p in subsidiaries(state, party))}
+    events = [
+        e
+        for e in state.losses.values()
+        if e.status == "confirmed" and e.third_party in ids and visible(e.scope_id)
+    ]
+    losses = [e for e in events if e.kind == "loss"]
+    return {
+        "losses": len(losses),
+        "near_misses": len(events) - len(losses),
+        "cost": sum(e.cost or 0.0 for e in losses),
+        "last": max((e.occurred_at for e in events), default=None),
+        "through_subsidiaries": sum(e.third_party != party.id for e in events),
+    }

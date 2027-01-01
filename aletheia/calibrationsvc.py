@@ -57,6 +57,10 @@ class CalibrationMixin:
             # its tier's price would put it at (DESIGN 10.10).
             "system": self._systems_view(state, [e.system])[0] if e.system else None,
             "hours": e.hours,
+            # The third party behind it, as Pallas's register last said.
+            "third_party": (
+                self._third_parties_view(state, [e.third_party])[0] if e.third_party else None
+            ),
             "offered_cost": (
                 self._offer_view(self._offered_cost(state, e)) if e.status == "pending" else None
             ),
@@ -258,8 +262,11 @@ class CalibrationMixin:
         system: str | None = None,
         hours: float | None = None,
         cost_from_tier: bool = False,
+        third_party: str | None = None,
     ) -> dict:
-        """`system` is the Nomos system that was down and `hours` for how
+        """`third_party` is the third party behind it, by its id in Pallas's
+        register (DESIGN 10.11), whether or not the relationship has since
+        ended. `system` is the Nomos system that was down and `hours` for how
         long (DESIGN 10.10). With those and no cost, a loss is offered one
         from the price of the system's tier, for whoever confirms it; a
         person reporting in their own name may take it at once
@@ -310,6 +317,11 @@ class CalibrationMixin:
                 )
             if system is not None and system not in state.systems:
                 raise AletheiaError("invalid_input", f"unknown system {system!r}: see list_systems")
+            if third_party is not None and third_party not in state.third_parties:
+                raise AletheiaError(
+                    "invalid_input",
+                    f"unknown third party {third_party!r}: see list_third_parties",
+                )
             # A person's own report needs no second person; an agent's does.
             confirmed = principal.human
             event = LossEvent(
@@ -322,6 +334,7 @@ class CalibrationMixin:
                 cost_to_others=float(cost_to_others) if cost_to_others is not None else None,
                 system=system,
                 hours=float(hours) if hours is not None else None,
+                third_party=third_party,
                 summary=summary or "",
                 reported_by=principal.id,
                 status="confirmed" if confirmed else "pending",
