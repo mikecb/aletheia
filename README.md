@@ -42,9 +42,9 @@ Phases 1 to 4 are built.
 
 - **The driver network:** a driver can be held as a belief updated by evidence,
   and drivers can influence one another, so that one update about the world
-  reaches every risk that depends on it. `get_dependence` shows how much of
-  a scope's tail rests on what is said to move together, and on which
-  shared causes (see `docs/driver-network-review.md` for where this came
+  reaches every risk that depends on it. `get_dependence`, and "What moves together" on a scope's page, show how
+  much of a scope's tail rests on what is said to move together, and on
+  which shared causes (see `docs/driver-network-review.md` for where this came
   from).
 
 - **Conditions inside the company:** a condition such as a team below
