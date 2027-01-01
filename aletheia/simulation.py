@@ -16,7 +16,16 @@ import numpy as np
 from scipy import stats
 
 from . import inference
-from .model import AletheiaError, Beliefs, Condition, Control, Driver, DriverLink, Settings
+from .model import (
+    AletheiaError,
+    Beliefs,
+    Condition,
+    Control,
+    Driver,
+    DriverLink,
+    Range,
+    Settings,
+)
 
 MAX_EVENTS_PER_TRIAL = 5_000
 
@@ -96,7 +105,23 @@ def simulate_driver(
     present = _uniform(settings, "driver", driver.id, *_year(year)) < p
     if driver.persistent and was_present is not None:
         present = present | was_present
+    elif was_present is not None and (driver.stays is not None or driver.stays_range is not None):
+        # One that tends to last: held over with the chance it stays, and
+        # otherwise drawn as any year is.
+        chance = stays(settings, "driver", driver.id, driver.stays, driver.stays_range)
+        held = _uniform(settings, "driver", driver.id, "stays", *_year(year)) < chance
+        present = present | (was_present & held)
     return present
+
+
+def stays(settings: Settings, kind: str, key: str, number: float | None, belief: Range | None):
+    """The chance a driver or a condition's band is held over a year, in each
+    trial: the number, or where a range is given a draw from the belief
+    fitted to it, made once for a trial and kept for all its years."""
+    if belief is None:
+        return number
+    fitted = inference.fit_beta(belief)
+    return stats.beta.ppf(_uniform(settings, kind, key, "stays", "belief"), fitted.a, fitted.b)
 
 
 def simulate_condition(
@@ -142,7 +167,8 @@ def _condition_band(
         if condition.state is not None:
             return np.full(n, condition.state)
         return drawn
-    holds = _uniform(settings, "condition", condition.id, "stays", *_year(year)) < condition.stays
+    chance = stays(settings, "condition", condition.id, condition.stays, condition.stays_range)
+    holds = _uniform(settings, "condition", condition.id, "stays", *_year(year)) < chance
     return np.where(holds, was, drawn)
 
 
@@ -155,6 +181,8 @@ def condition_signature(condition: Condition, drivers: dict[str, Driver] | None 
         condition.stays,
         condition.state,
     ]
+    if condition.stays_range is not None:
+        out.append(["stays", condition.stays_range.model_dump()])
     if condition.follows and drivers is not None:
         out.append(
             [
@@ -192,7 +220,11 @@ def horizon_signature(drivers: dict[str, Driver], driver_id: str) -> list:
         [[x.from_year, x.probability] for x in d.later],
         d.prior.model_dump() if d.prior else None,
         [horizon_signature(drivers, i.driver_id) for i in d.influenced_by],
-    ]
+    ] + (
+        [["stays", d.stays, d.stays_range.model_dump() if d.stays_range else None]]
+        if d.stays is not None or d.stays_range is not None
+        else []
+    )
 
 
 def driver_signature(drivers: dict[str, Driver], driver_id: str) -> list:

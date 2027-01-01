@@ -189,6 +189,11 @@ class DriverYear(Model):
     probability: float = Field(gt=0.0, lt=1.0)
 
 
+def _a_chance(r: Range | None) -> None:
+    if r is not None and not 0 <= r.low < r.high <= 1:
+        raise ValueError("stays_range is a range of chances, between 0 and 1")
+
+
 class Driver(Model):
     """A shared uncertain condition: a recession, a regional outage, a change
     in the law. In any simulated year it is either present or not, and risks
@@ -212,6 +217,15 @@ class Driver(Model):
     # in a year in which it has not yet. This changes nothing about the next
     # 12 months; it changes what several years add up to.
     persistent: bool = False
+    # A condition that tends to last without being permanent: a recession, a
+    # supplier in distress (DESIGN 10.12). Where it was present in a year,
+    # this is the chance it is held over into the next whatever else happens;
+    # otherwise the next year is drawn as any year is. A number, or a range
+    # held as a belief, drawn once for a simulated future and kept for all
+    # its years. Like `persistent`, it changes nothing about the next 12
+    # months.
+    stays: float | None = Field(default=None, gt=0.0, lt=1.0)
+    stays_range: Range | None = None
     # How the yearly chance changes over the years ahead, for a condition that
     # is unlikely now and likelier later. The probability or range above is
     # the chance in the next 12 months; each entry here is the yearly chance
@@ -235,6 +249,11 @@ class Driver(Model):
         years = [x.from_year for x in self.later]
         if years != sorted(set(years)):
             raise ValueError("later years must be in order, each given once")
+        if self.stays is not None and self.stays_range is not None:
+            raise ValueError("give stays as a number or as stays_range, one of them")
+        if self.persistent and (self.stays is not None or self.stays_range is not None):
+            raise ValueError("a persistent driver always stays: stays is for one that may not")
+        _a_chance(self.stays_range)
         if (self.third_party is None) != (self.event is None):
             raise ValueError(
                 "a third party's driver names the third_party and the event "
@@ -607,6 +626,11 @@ class Condition(Model):
     chances: list[float]
     # The chance a band holds from one year to the next.
     stays: float = Field(default=0.5, ge=0.0, le=1.0)
+    # The same as a range, held as a belief: drawn once for a simulated
+    # future and kept for all its years, so that not knowing how long a bad
+    # state lasts is part of what several years add up to. Used in place of
+    # `stays` where given.
+    stays_range: Range | None = None
     # What a band after the first multiplies the odds that each linked control
     # works in a year by: one figure per band, shared by every control linked
     # to the condition unless a control gives its own. Below 1 weakens them.
@@ -634,6 +658,7 @@ class Condition(Model):
 
     @model_validator(mode="after")
     def _bands_and_chances(self) -> Condition:
+        _a_chance(self.stays_range)
         if len(set(self.bands)) != len(self.bands) or not all(b.strip() for b in self.bands):
             raise ValueError("bands are named, each once")
         if len(self.chances) != len(self.bands):

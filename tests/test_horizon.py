@@ -1249,3 +1249,84 @@ def test_loss_to_others_is_carried_over_the_horizon(company):
     own = {int(y): int(v) for y, v in view["money"]["expected_loss_in_year"].items()}
     assert year[10] > own[10]
     assert "over_the_yearly_limit" not in others
+
+
+def lasting(company, key, **extra):
+    company.service.set_driver(
+        person("rita"),
+        {"id": "drv_arrival", "name": "A downturn", "probability": 0.2} | extra,
+        "test",
+        key,
+    )
+
+
+def test_a_driver_that_tends_to_stay_is_present_in_more_of_the_later_years(company):
+    s = company.service
+    lasting(company, "plain")
+    plain = present(company)
+    assert plain[5] == pytest.approx(0.2, abs=0.03)
+    lasting(company, "stays", stays=0.6)
+    held = present(company)
+    # Nothing about the next 12 months changes.
+    assert held[1] == plain[1]
+    # Held over with a chance of 0.6, or else drawn afresh: 0.2 + 0.8 x 0.6 x the year before.
+    assert held[5] == pytest.approx(0.375, abs=0.04)
+    assert held[10] == pytest.approx(0.2 / 0.52, abs=0.04)
+    view = s.get_horizon(agent("pat"), company.platform)
+    (driver,) = [d for d in view["drivers"] if d["driver_id"] == "drv_arrival"]
+    assert driver["tends_to_stay"] is True and driver["persistent"] is False
+    assert s.get_driver(agent("pat"), "drv_arrival")["stays"] == 0.6
+
+    # It lasts in runs: present this year is likelier where it was last year.
+    from aletheia import exposure as exp
+
+    state = company.store.read()
+    first = exp.World(state, 1, None, lambda rid: ())
+    second = exp.World(state, 2, first, lambda rid: ())
+    was, now = first.driver("drv_arrival"), second.driver("drv_arrival")
+    assert now[was].mean() > 0.6 and now[~was].mean() == pytest.approx(0.2, abs=0.04)
+
+    # As a range it is a belief: the same on average, drawn once for a future.
+    lasting(company, "range", stays_range={"low": 0.4, "high": 0.8})
+    ranged = present(company)
+    assert ranged[1] == plain[1] and ranged[5] == pytest.approx(0.375, abs=0.05)
+    assert s.get_driver(agent("pat"), "drv_arrival")["stays"] == {
+        "low": 0.4, "high": 0.8, "confidence": 0.9,
+    }  # fmt: skip
+    for bad in (
+        {"stays": 0.5, "stays_range": {"low": 0.2, "high": 0.4}},
+        {"stays": 0.5, "persistent": True},
+        {"stays": 1.0},
+        {"stays_range": {"low": 0.5, "high": 1.5}},
+    ):
+        with pytest.raises(AletheiaError) as e:
+            lasting(company, f"bad:{sorted(bad)}", **bad)
+        assert e.value.code == "invalid_input"
+    assert s.verify()["consistent"]
+
+
+def test_how_long_a_band_lasts_can_be_held_as_a_belief(company):
+    from aletheia import exposure as exp
+    from tests.test_conditions import condition
+
+    s = company.service
+    condition(company, "fixed")  # stays 0.6
+
+    def second_year():
+        state = company.store.read()
+        first = exp.World(state, 1, None, lambda rid: ())
+        second = exp.World(state, 2, first, lambda rid: ())
+        return first.band("cond_staffing"), second.band("cond_staffing")
+
+    was, now = second_year()
+    fixed = (was == now).mean()
+    condition(company, "ranged", stays_range={"low": 0.3, "high": 0.9})
+    was2, now2 = second_year()
+    assert (was2 == was).all()  # the first year is what it was
+    # About as often the same band as with the middle of the range.
+    assert (was2 == now2).mean() == pytest.approx(fixed, abs=0.06)
+    assert s.get_condition(agent("rita"), "cond_staffing")["chance_a_band_holds_a_year"] == {
+        "low": 0.3, "high": 0.9, "confidence": 0.9,
+    }  # fmt: skip
+    with pytest.raises(AletheiaError):
+        condition(company, "bad", stays_range={"low": 0.3, "high": 1.9})

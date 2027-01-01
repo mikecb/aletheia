@@ -1143,8 +1143,10 @@ def build_server(
         the risk function to commit in person. `what` is driver, condition,
         indicator or harm_class; `spec` is what `list_drivers`,
         `get_condition` and `list_harm_classes` show for one: a driver's id,
-        name and probability or range; a condition's id, name, scope_id,
-        bands, chances and stays, and `follows` ([{driver_id,
+        name and probability or range, and for one that tends to last
+        once present, stays (the chance it is held over a year) or stays_range;
+        a condition's id, name, scope_id, bands, chances and stays (or
+        stays_range), and `follows` ([{driver_id,
         odds_multiplier}]: drivers that, in a year they are present, multiply
         the odds of the bands after the first); an indicator's id, name,
         condition_id, source_ref (or source_refs, several readings, with

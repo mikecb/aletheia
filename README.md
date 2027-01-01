@@ -552,7 +552,9 @@ schedule with that site's client and another `--source`.
 Risks whose danger builds over years are also reported over 1, 5 and 10 years
 (`get_horizon`, and on a scope's page): the chance of each intangible harm
 beside what the yearly limit allows, and the money loss in each of those
-years. A driver can stay once present (`set-driver --persistent`) and its
+years. A driver can stay once present (`set-driver --persistent`), or tend
+to last without being permanent (`--stays 0.6`, or a range: `--stays
+0.4:0.8`), and its
 chance can change by year (`--later 6:0.08`, or an arrival curve as a survey
 publishes it: `--within 5:0.08 --within 10:0.4`). Worked examples are in
 [`docs/ai-risk-test.md`](docs/ai-risk-test.md) and

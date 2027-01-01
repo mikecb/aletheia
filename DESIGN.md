@@ -1067,8 +1067,10 @@ differ from conditions outside in four ways, and each changes how one is held.
   that scope. The catalogue and its structure stay with the risk function.
 - **Its state is observed, not drawn.** Whether a migration is in flight is
   known. The 12-month measures use the condition's present state as measured.
-  Over the longer horizon it moves by a stated persistence: the chance it is
-  still present a year later, and the chance it arises when absent. A
+  Over the longer horizon it moves by a stated persistence: the chance its
+  band holds from one year to the next (`stays`, a number or a range held
+  as a belief, 10.12); where it does not hold, the band is drawn from the
+  condition's chances. A
   condition with no current measurement is drawn from its belief, as an
   outside driver is, and every view that uses it says it is unmeasured.
 - **It can have levels.** A condition may have a few ordered states rather
@@ -1722,8 +1724,8 @@ Built in four steps, each its own change:
 
 Designed 2027-01-01, from a review of the literature
 (`docs/driver-network-review.md`; the sources and how each was read are in
-`docs/research/driver-network/`). Status: steps 1 to 4 and 6 are built; the
-rest are designed here only as far as their order.
+`docs/research/driver-network/`). Status: steps 1 to 4, 6 and 7 are built;
+the rest are designed here only as far as their order.
 
 The review's finding is that the network's form is the one to keep.
 Dependence built from named shared causes, each a judgement about one thing
@@ -1856,15 +1858,34 @@ together, and keep a record.
   incident's is on the record (`incident`, `drivers_present`) and updates
   nothing.
 
+- **Memory from year to year** (step 7). A driver was either drawn afresh
+  each year or, if `persistent`, there for good. Most outside conditions
+  are neither: a recession or a supplier in distress lasts a while and
+  ends, and bad years that come in runs are what several years add up to
+  more than the same years scattered. So a driver may say it `stays`: where
+  it was present in a year, the chance it is held over into the next
+  whatever else happens; where it is not held, the next year is drawn as
+  any year is. The chance is a number, or a range (`stays_range`) held as a
+  belief: drawn once for a simulated future and kept for all its years, as
+  the driver's own probability is. A condition's `stays` may be given as a
+  range in the same way (`stays_range`), so that not knowing how long a bad
+  band lasts is part of the horizon.
+
+  Like `persistent`, this changes nothing about the next 12 months: the
+  driver's probability is still its chance in the year ahead, and the
+  measures budgets are held to do not move. It changes the horizon (10.6),
+  where the driver is then present in more of the later years than its
+  yearly chance: with a chance p and staying s, it settles at
+  p / (1 - s(1 - p)). The belief about staying is stated and not updated:
+  nothing yet scores it against how long the driver did last, which waits
+  for a record of drivers by year.
+
 What follows, in order, each to be designed when it is taken up:
 
 5. **How an edge is asked for.** As two chances (of the effect with the
    cause and without it) from which the multiplier follows, with the implied
    chance when every cause is present shown back, and a range on the
    strength, scored later as every range is.
-7. **Memory from year to year.** An outside driver that tends to stay once
-   present without being permanent, and a condition's chance of staying
-   held as a belief.
 8. **Prompts for links that may be missing.** Risks that share a system or
    a control and no driver, shown to the risk function to accept or reject.
 
