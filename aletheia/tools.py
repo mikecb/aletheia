@@ -1251,6 +1251,15 @@ def build_server(
         would move its own estimate, and `drivers` each driver's yearly
         probability: try a judgement here first, and check that it moves
         about as far as you believe it should.
+        {type: "set_driver", driver_id, probability}: a driver held at that
+        chance of being present in a year, whatever is believed of it and
+        whatever influences it: 1 for a year in which it happens, 0 for a
+        world without it.
+        {type: "set_link", risk_id, driver_id, link}: the risk's link to the
+        driver as propose_risk takes one, added or put in place of the one
+        there; {type: "remove_link", risk_id, driver_id}. An exogenous risk
+        keeps at least one link: give its last a frequency_multiplier of 1
+        to see it without.
         {type: "move_risk", risk_id, to};
         {type: "move_budget", from, to, eal?, tail?};
         {type: "add_control", risk_id, control}; {type: "remove_control", control_id};

@@ -601,3 +601,58 @@ def test_a_judgement_about_the_world_can_be_tried_first(company):
     ):
         e = err(s.what_if, agent("pat"), company.platform, [change | bad])
         assert needle in e.message
+
+
+def test_a_what_if_holds_a_driver_present_or_absent_and_changes_a_link(company):
+    s, pat = company.service, agent("pat")
+    supplier = company.risks["supplier"]
+    ledger = len(company.store.entries())
+
+    def tail(changes):
+        out = s.what_if(pat, company.platform, changes)
+        return out, int(out["scopes"][0]["after"]["eal"]), int(out["scopes"][0]["before"]["eal"])
+
+    # The year the recession happens, and a world without it.
+    held = {"type": "set_driver", "driver_id": "drv_recession"}
+    there, with_it, now = tail([held | {"probability": 1}])
+    gone, without, _ = tail([held | {"probability": 0}])
+    assert without < now < with_it
+    (d,) = there["drivers"]
+    assert d["present_in_a_year"] == {"before": d["present_in_a_year"]["before"], "after": 1.0}
+    assert 0.1 < d["present_in_a_year"]["before"] < 0.2 and d["risks_depending_on_it"] >= 1
+    assert gone["drivers"][0]["present_in_a_year"]["after"] == 0.0
+
+    # A link made stronger, said as it may be proposed; and dropped.
+    link = {"type": "set_link", "risk_id": supplier, "driver_id": "drv_recession"}
+    _, stronger, _ = tail([link | {"link": {"frequency_multiplier": 9}}])
+    _, as_two, _ = tail([link | {"link": {"frequency_with": 9, "frequency_without": 1}}])
+    # A link of 1 is no link: the risk no longer cares whether the driver is present.
+    none = link | {"link": {"frequency_multiplier": 1}}
+    _, dropped, _ = tail([none])
+    assert dropped < now < stronger == as_two
+    assert tail([none, held | {"probability": 1}])[1] == dropped
+    # A link added where there was none.
+    outage = company.risks["outage"]
+    added = {"type": "set_link", "risk_id": outage, "driver_id": "drv_recession"}
+    assert tail([added | {"link": {"frequency_multiplier": 4}}])[1] > now
+    remove = {"type": "remove_link", "risk_id": outage, "driver_id": "drv_recession"}
+    assert tail([added | {"link": {"frequency_multiplier": 4}}, remove])[1] == now
+    # An exogenous risk keeps at least one driver, in a what-if as anywhere.
+    last = {"type": "remove_link", "risk_id": supplier, "driver_id": "drv_recession"}
+    assert "at least one driver" in err(s.what_if, pat, company.platform, [last]).message
+
+    assert len(company.store.entries()) == ledger
+    assert s.get_risk(pat, supplier)["drivers"][0]["frequency_multiplier"] == 3
+    for bad, needle in (
+        (held | {"probability": 1.5}, "from 0 (never) to 1"),
+        (held | {"probability": True}, "from 0 (never) to 1"),
+        ({"type": "set_driver", "driver_id": "nope", "probability": 1}, "driver"),
+        (link | {"link": {"frequency_multiplier": -1}}, "frequency_multiplier"),
+        (link | {"link": 3}, "as propose_risk takes it"),
+        ({"type": "remove_link", "risk_id": outage, "driver_id": "drv_recession"}, "not linked"),
+        (link | {"driver_id": "nope", "link": {}}, "driver"),
+        ({"type": "set_driver", "driver_id": "drv_recession"}, "probability"),
+    ):
+        assert needle in err(s.what_if, pat, company.platform, [bad]).message
+    # Someone who may not see the risk cannot try a link on it.
+    assert err(s.what_if, agent("dee"), company.data, [link | {"link": {}}]).code == "not_found"
