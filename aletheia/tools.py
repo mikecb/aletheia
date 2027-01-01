@@ -613,6 +613,7 @@ def build_server(
         cost_to_others: float | None = None,
         system: str | None = None,
         hours: float | None = None,
+        third_party: str | None = None,
     ) -> dict:
         """Report something that actually happened: a loss (with its cost if
         known, and what it cost people outside the company if that is known)
@@ -621,7 +622,10 @@ def build_server(
         it (`system`, a Nomos system id from `list_systems`) and give the
         `hours` it was down: with no `cost`, the engine then offers the
         person confirming it a cost from the price of the system's tier, so
-        do not work one out from the hours yourself. It updates estimates
+        do not work one out from the hours yourself. Where a third party was
+        behind it (its failure, its breach, its mistake), name it
+        (`third_party`, an id from `list_third_parties`): say it only where
+        the source says so. It updates estimates
         once a person has confirmed it; an event that matches no risk is sent
         to a discovery agent."""
         return call(
@@ -637,6 +641,8 @@ def build_server(
             cost_to_others,
             system,
             hours,
+            False,
+            third_party,
         )
 
     @server.tool()

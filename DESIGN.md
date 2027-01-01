@@ -1633,7 +1633,11 @@ checked against the register; `list_third_parties`; `list_risks` with
 `third_party`, each risk saying how it reaches it (named, through a
 system, or through a subsidiary); a sanctions match names
 the third party to list by; and `review_ended_third_party` for the owner
-of a risk that still names an ended one.
+of a risk that still names an ended one. Step 2 built: `third_party` on a
+loss event (`report_loss_event`, `report-loss --third-party`), shown to
+whoever confirms it, and each third party's `record` on
+`list_third_parties`: confirmed losses, near misses, their cost and the
+last, counting those that name its subsidiaries.
 
 Pallas's register of third parties is read (10.8) and used for one thing:
 sanctions screening. A supplier risk is otherwise a risk like any other,

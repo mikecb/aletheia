@@ -152,6 +152,11 @@ work a cost out, work it out and say how in the rationale. Otherwise leave
 the cost empty and say in the rationale what is missing, so it can be found
 before the event is confirmed.
 
+Where the source says a third party was behind a loss or near miss (its
+outage, its breach, its mistake), name it (`third_party`, its id from
+`list_third_parties`). Do not infer it from the system that was down:
+leave it out where the source does not say.
+
 An anomaly's signal says which tier its system is and, once it has closed,
 how long it lasted. That does not make it an outage: report one only where
 the signal or another source shows the system was down or its users were

@@ -398,6 +398,7 @@ decide{% endif %}.</p>
 <p class="muted">Reported by {{ e.reported_by }}: “{{ e.untrusted_summary }}”</p>
 {% if e.system %}<p>{{ e.system.name or e.system.system_id }}{% if e.system.tier %} ({{ e.system.tier|replace("_", " ") }}){% endif %}
 {% if e.hours %} was down for {{ "%g"|format(e.hours) }} hour(s){% endif %}.</p>{% endif %}
+{% if e.third_party %}<p>Third party behind it: {{ e.third_party.name or e.third_party.third_party }}.</p>{% endif %}
 {% if e.offered_cost %}<p>No cost was reported. At the price of {{ e.offered_cost.tier|replace("_", " ") }}
  ({{ e.offered_cost.per_hour.low|money }} to {{ e.offered_cost.per_hour.high|money }} an hour), that comes to
  {{ e.offered_cost.low|money }} to {{ e.offered_cost.high|money }}. The cost that counts is the one you confirm.</p>{% endif %}

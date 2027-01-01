@@ -1130,6 +1130,8 @@ class LossEvent(Model):
     # The Nomos system that was down, and for how many hours (DESIGN 10.10).
     system: str | None = None
     hours: float | None = Field(default=None, gt=0, le=8784)
+    # The third party behind it, by its id in Pallas's register (DESIGN 10.11).
+    third_party: str | None = None
     # Where the cost came from when it was not the reporter's or the
     # confirmer's own figure: the tier and price it was worked out from.
     cost_from: dict[str, Any] | None = None

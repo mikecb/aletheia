@@ -659,6 +659,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--cost-to-others", type=float, help="what it cost people outside the company")
     p.add_argument("--system", help="the Nomos system that was down")
     p.add_argument("--hours", type=float, help="how long it was down")
+    p.add_argument("--third-party", help="the third party behind it, by its id in the register")
     p.add_argument(
         "--cost-from-tier",
         action="store_true",
@@ -993,6 +994,7 @@ def _run(args, service: Service, store: PostgresStore):
                 args.system,
                 args.hours,
                 args.cost_from_tier,
+                args.third_party,
             )
         case "set-tier-price":
             price = {"low": args.low, "high": args.high}

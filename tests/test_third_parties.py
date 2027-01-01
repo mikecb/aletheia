@@ -127,3 +127,51 @@ def test_a_parent_carries_what_reaches_its_subsidiaries(company, register, capsy
     change(company, "p2", third_parties=["ent_holdco"])
     (risk,) = parties(company)["ent_holdco"]["risks"]
     assert risk["reaches"] == "named" and "through_subsidiary" not in risk
+
+
+def test_a_loss_names_the_third_party_behind_it(company, register, capsys):  # noqa: F811
+    from tests.conftest import person
+
+    s, rid = company.service, company.risks["outage"]
+
+    def report(who, key, kind="loss", **kw):
+        return s.report_loss_event(who, kind, "2026-12-01", "Card processing failed",
+                                   "from the incident report", key, risk_id=rid, **kw)  # fmt: skip
+
+    with pytest.raises(AletheiaError, match="unknown third party"):
+        report(person("pat"), "l0", cost=1000, third_party="ent_nobody")
+    assert parties(company)["ent_acme"]["record"] == {
+        "losses": 0, "near_misses": 0, "cost": "0", "last": None, "through_subsidiaries": 0,
+    }  # fmt: skip
+
+    # An agent's report counts once a person confirms it, and shows who was behind it.
+    pending = report(agent("pat"), "l1", cost=40_000, third_party="ent_acme")
+    (waiting,) = [
+        a for a in s.list_my_actions(person("pat"))["actions"]
+        if a.get("event_id") == pending["event_id"]
+    ]  # fmt: skip
+    assert waiting["third_party"] == {
+        "third_party": "ent_acme", "name": "Acme Payments Ltd", "ended": False,
+    }  # fmt: skip
+    assert parties(company)["ent_acme"]["record"]["losses"] == 0
+    s.decide_loss(person("pat"), pending["event_id"], "confirm")
+    report(person("pat"), "l2", kind="near_miss", third_party="ent_acme")
+    report(person("pat"), "l3", cost=5_000)  # names no third party
+    # An ended third party can still have been behind a loss.
+    report(person("pat"), "l4", cost=2_000, third_party="ent_old")
+    record = parties(company)["ent_acme"]["record"]
+    assert record == {"losses": 1, "near_misses": 1, "cost": "40000", "last": "2026-12-01",
+                      "through_subsidiaries": 0}  # fmt: skip
+    assert parties(company, include_ended=True)["ent_old"]["record"]["cost"] == "2000"
+
+    # A parent carries what its subsidiaries cost.
+    register.changes["third-parties"] = [
+        party(6, "ent_acme", "Acme Payments Ltd", ["sys_A"], parent="ent_holdco"),
+        party(7, "ent_holdco", "Holdco plc"),
+        end("third-parties", 7, 2),
+    ]
+    read(register, capsys, "third-parties")
+    above = parties(company)["ent_holdco"]["record"]
+    assert (above["losses"], above["cost"], above["through_subsidiaries"]) == (1, "40000", 2)
+    assert fold(company.store.entries()).losses[pending["event_id"]].third_party == "ent_acme"
+    assert s.verify()["consistent"]
