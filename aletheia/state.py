@@ -71,6 +71,9 @@ class RegisterState(Model):
     # Pairs of risks someone with authority has said are not the same, each
     # as "a|b" with a < b, so that they are no longer offered as duplicates.
     distinct_risks: list[str] = []
+    # Pairs of risks the risk function has said share no cause, though they
+    # share a system (DESIGN 10.12): "a|b", no longer offered for a link.
+    independent_risks: list[str] = []
     # The last cursor read from each publisher's feed: by source for a feed
     # of readings, and by "<source>/<feed>" for the others.
     feed_cursors: dict[str, str] = {}
@@ -387,6 +390,10 @@ def apply(state: RegisterState, entry: Entry) -> None:
             pair = "|".join(sorted(p["risk_ids"]))
             if pair not in state.distinct_risks:
                 state.distinct_risks.append(pair)
+        case "risks_marked_independent":
+            pair = "|".join(sorted(p["risk_ids"]))
+            if pair not in state.independent_risks:
+                state.independent_risks.append(pair)
         case "reference_classes_merged":
             into = p["into"]
             for key in p["merged"]:

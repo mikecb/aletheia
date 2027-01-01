@@ -64,6 +64,7 @@ ALL_TOOLS = {
     "record_control",
     "propose_risk_change",
     "mark_risks_distinct",
+    "mark_risks_independent",
     "get_driver",
     "submit_driver_evidence",
     "propose_decision",
@@ -840,6 +841,15 @@ def build_server(
         different risks, so they are no longer offered. For the owner of
         either risk's scope or a scope above it; say why in `rationale`."""
         return call(service.mark_risks_distinct, risk_ids, rationale, idempotency_key)
+
+    @server.tool()
+    def mark_risks_independent(risk_ids: list[str], rationale: str, idempotency_key: str) -> dict:
+        """Say that two risks offered for a possible link (a
+        `review_possible_link` action: they depend on the same system and
+        share no driver or condition) have no cause that would reach both,
+        so they are no longer offered. For the risk function; say why in
+        `rationale`. Where there is a shared cause, model it instead."""
+        return call(service.mark_risks_independent, risk_ids, rationale, idempotency_key)
 
     # --- the driver network ---
 

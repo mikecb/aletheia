@@ -1724,8 +1724,8 @@ Built in four steps, each its own change:
 
 Designed 2027-01-01, from a review of the literature
 (`docs/driver-network-review.md`; the sources and how each was read are in
-`docs/research/driver-network/`). Status: steps 1 to 4, 6 and 7 are built;
-the rest are designed here only as far as their order.
+`docs/research/driver-network/`). Status: steps 1 to 4 and 6 to 8 are built;
+step 5 is designed here only as far as what it is.
 
 The review's finding is that the network's form is the one to keep.
 Dependence built from named shared causes, each a judgement about one thing
@@ -1880,14 +1880,29 @@ together, and keep a record.
   nothing yet scores it against how long the driver did last, which waits
   for a record of drivers by year.
 
-What follows, in order, each to be designed when it is taken up:
+- **Prompts for links that may be missing** (step 8). Risks that share no
+  cause are simulated as having nothing to do with each other, and whether
+  that is a judgement or an omission nobody can tell from the register. So
+  the register is used to ask. Where two or more active risks depend on the
+  same system, by naming it or through a working control that names it, and
+  some pair of them shares no driver and no condition and neither raises
+  the other, the risk function has an action (`review_possible_link`), one
+  for each such system, listing the pairs. It is a question and never a
+  finding: sharing a system is a reason to ask whether one cause would
+  reach both, and no evidence of how strongly. Nothing is linked by itself
+  and no strength is suggested. The risk function either models the cause
+  (a condition on the system or the team behind it, or a driver, with the
+  links proposed to the risks' owners as ever) or says there is none
+  (`mark_risks_independent`, with the reason), and the pair is not offered
+  again. A pair is offered once, under the first system it shares. Third
+  parties are asked about in their own actions (step 4).
+
+What follows, to be designed when it is taken up:
 
 5. **How an edge is asked for.** As two chances (of the effect with the
    cause and without it) from which the multiplier follows, with the implied
    chance when every cause is present shown back, and a range on the
    strength, scored later as every range is.
-8. **Prompts for links that may be missing.** Risks that share a system or
-   a control and no driver, shown to the risk function to accept or reject.
 
 ## 11. Phasing
 
