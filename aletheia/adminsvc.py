@@ -406,6 +406,25 @@ class AdminMixin:
             if found:
                 raise AletheiaError("invalid_input", found)
         existing = state.drivers.get(d.id)
+        if d.third_party is not None:
+            if d.third_party not in state.third_parties:
+                raise AletheiaError(
+                    "invalid_input",
+                    f"unknown third party {d.third_party!r}: see list_third_parties",
+                )
+            twin = next(
+                (
+                    o
+                    for o in state.drivers.values()
+                    if o.id != d.id and (o.third_party, o.event) == (d.third_party, d.event)
+                ),
+                None,
+            )
+            if twin is not None:
+                raise AletheiaError(
+                    "conflict",
+                    f"{twin.name} ({twin.id}) is already this third party's {d.event}: revise it",
+                )
         restated = existing is None or existing.range != d.range
         new = d.model_copy(
             update={

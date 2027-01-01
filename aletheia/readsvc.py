@@ -1183,6 +1183,13 @@ class ReadMixin:
                     ]
                     or None,
                     "risks": risks,
+                    # Its failures held as drivers, so that one of them
+                    # reaches every risk linked to it in the same year.
+                    "drivers": [
+                        {"driver_id": d.id, "name": d.name, "event": d.event}
+                        for d in sorted(state.drivers.values(), key=lambda d: d.id)
+                        if d.third_party == party.id
+                    ],
                     # None where no publisher measures it: unknown, not sound.
                     "readings": readings.get(party.id) or None,
                     # What it has cost: confirmed events that name it or a
@@ -1464,6 +1471,7 @@ class ReadMixin:
         if "risk_function" not in self._roles(state, principal):
             return []
         unreached, shared = [], []
+        linking: list[dict] = []
         for party in sorted(state.third_parties.values(), key=lambda p: (p.name, p.id)):
             if party.ended:
                 continue
@@ -1476,6 +1484,9 @@ class ReadMixin:
                 "systems": systems,
                 "most_critical_tier": TIERS[min(tiers)] if tiers else None,
             }
+            group = {x.id for x in thirdparties.subsidiaries(state, party)} | (
+                {party.parent} if party.parent else set()
+            )
             if not reaching:
                 unreached.append(
                     (
@@ -1492,6 +1503,56 @@ class ReadMixin:
                     )
                 )
                 continue
+            # A failure of it already held as a driver: the risks that reach
+            # it and are not linked, nor proposed to be, are the ones a
+            # failure would reach and the model does not.
+            for driver in sorted(state.drivers.values(), key=lambda d: d.id):
+                if driver.third_party != party.id:
+                    continue
+                asked = {
+                    p.risk_id
+                    for p in state.proposals.values()
+                    if p.status == "pending"
+                    and p.kind == "risk_change"
+                    and any(
+                        isinstance(x, dict) and x.get("driver_id") == driver.id
+                        for x in ((p.change or {}).get("drivers") or [])
+                    )
+                }
+                unlinked = [
+                    (r, way)
+                    for r, way, _ in reaching
+                    if r.id not in asked and all(x.driver_id != driver.id for x in r.spec.drivers)
+                ]
+                if unlinked:
+                    linking.append(
+                        base
+                        | {
+                            "type": "link_risks_to_third_party_driver",
+                            "driver_id": driver.id,
+                            "event": driver.event,
+                            "tolerance": driver.tolerance,
+                            "risks": [
+                                {
+                                    "risk_id": r.id,
+                                    "title": r.spec.title,
+                                    "scope": self._scope_name(state, r.scope_id),
+                                    "reaches": way,
+                                    # What to send as `drivers`, with this one added.
+                                    "drivers_now": [x.model_dump() for x in r.spec.drivers],
+                                }
+                                for r, way in unlinked
+                            ],
+                            "how": "These risks reach the third party and are not linked to "
+                            f"its {driver.event}. For each one it would make likelier, propose "
+                            "the link (propose_risk_change, drivers: drivers_now plus this "
+                            "driver with a frequency_multiplier, or requires where the risk "
+                            "cannot happen without it); its owner decides. A linked risk's "
+                            "own frequency then reads as its rate in a year without the "
+                            "failure, so say so if it was estimated with such years in it.",
+                            "since": max(r.created_at for r, _ in unlinked).isoformat(),
+                        }
+                    )
             scopes = sorted({r.scope_id for r, _, _ in reaching})
             by_driver: dict[str, set[str]] = {}
             for risk, _, _ in reaching:
@@ -1506,12 +1567,33 @@ class ReadMixin:
                         "scopes": scopes,
                         "how": "Risks in several scopes depend on it and share no driver, "
                         "so the model treats its failure in each as unrelated. If one "
-                        "failure would reach them together, make it a driver and link "
-                        "the risks to it (propose_risk_change, drivers).",
+                        "failure would reach them together, make that failure a driver "
+                        "(draft_catalogue_change or set-driver, with third_party, event "
+                        "and tolerance as in suggested_driver, and your range for how "
+                        "likely it is in a year). You are then shown the risks to link.",
+                        # One driver for each kind of failure that would reach
+                        # them: outage, breach, insolvency. The tolerance is
+                        # the company's own (an outage longer than it can
+                        # bear), and the probability is the chance of that.
+                        "suggested_driver": {
+                            "third_party": party.id,
+                            "event": "outage, breach or insolvency",
+                            "tolerance": "what counts as the failure for the company",
+                            "name": f"{party.name}: <event>",
+                            # Failures elsewhere in its group that may bring
+                            # this one on (influenced_by).
+                            "drivers_in_its_group": [
+                                {"driver_id": d.id, "name": d.name, "event": d.event}
+                                for d in sorted(state.drivers.values(), key=lambda d: d.id)
+                                if d.third_party is not None
+                                and d.third_party != party.id
+                                and d.third_party in group
+                            ],
+                        },
                         "since": max(r.created_at for r, _, _ in reaching).isoformat(),
                     }
                 )
-        return [item for _, item in sorted(unreached, key=lambda x: x[0])] + shared
+        return [item for _, item in sorted(unreached, key=lambda x: x[0])] + shared + linking
 
     @staticmethod
     def _catalog_key(state) -> str | None:
@@ -2134,6 +2216,14 @@ class ReadMixin:
             "held_as": "a belief updated by evidence" if belief else "a fixed number",
             "persistent": d.persistent,
             "later": [x.model_dump() for x in d.later],
+            # Where it is a third party's failure: whose, which, and what
+            # counts as one for the company (DESIGN 10.12).
+            "third_party": (
+                self._third_parties_view(state, [d.third_party])[0] | {"event": d.event}
+                if d.third_party
+                else None
+            ),
+            "tolerance": d.tolerance or None,
             "influenced_by": [
                 {
                     "driver_id": i.driver_id,

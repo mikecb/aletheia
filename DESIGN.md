@@ -1722,7 +1722,7 @@ Built in four steps, each its own change:
 
 Designed 2027-01-01, from a review of the literature
 (`docs/driver-network-review.md`; the sources and how each was read are in
-`docs/research/driver-network/`). Status: steps 1 to 3 are built; the rest
+`docs/research/driver-network/`). Status: steps 1 to 4 are built; the rest
 are designed here only as far as their order.
 
 The review's finding is that the network's form is the one to keep.
@@ -1792,13 +1792,33 @@ together, and keep a record.
   now because they cannot be rebuilt later, and read as a record, never as
   a test: too few years will ever be on it to prove or refute a link.
 
+- **A third party's failure as a driver** (step 4). If an event at a
+  supplier is recorded as separate incidents on each risk it reached, each
+  risk's frequency can look right while the tail of the whole is
+  understated. So a driver may be a third party's failure: it names the
+  `third_party` (Pallas's identifier), the `event` (outage, breach or
+  insolvency; one driver for each, since they differ in how likely they are
+  and in what they reach) and the `tolerance`, which says what counts as
+  the failure for this company: an outage longer than it can bear, not any
+  outage. The probability is the chance of that, and a public figure for
+  how often the supplier is down is not it. The rest is what every driver
+  already is: a range held as a belief, evidence, influences (a parent's
+  failure bringing on a subsidiary's), and links from risks with a
+  multiplier or `requires`.
+
+  Nothing is linked by itself. `model_third_party_as_driver` (10.11) now
+  carries what the driver should say, and the failures of others in the
+  third party's group already held as drivers. Once one exists,
+  `link_risks_to_third_party_driver` shows the risk function each risk that
+  reaches the third party and is not linked to it, nor proposed to be, with
+  what the risk is linked to now. A link is a change to a risk and waits
+  for the risk's owner like any other, because it changes what the risk's
+  own frequency means: its rate in a year without the failure.
+  `list_third_parties` gives each one's `drivers`, and the bracket then
+  shows what the failure adds to the tail.
+
 What follows, in order, each to be designed when it is taken up:
 
-4. **A third party as a driver.** A standard driver for a third party's
-   failure, defined by the company's own tolerance (an outage longer than it
-   can bear, not any outage), proposed from `model_third_party_as_driver`
-   (10.11) with the risks that reach it already linked, so that one event at
-   a supplier reaches all of them in the same year.
 5. **How an edge is asked for.** As two chances (of the effect with the
    cause and without it) from which the multiplier follows, with the implied
    chance when every cause is present shown back, and a range on the

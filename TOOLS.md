@@ -229,7 +229,12 @@ system of the first tier that no active risk names is an action for the risk
 function (`name_risks_for_system`, DESIGN 10.10). So is a third party in
 use that no active risk reaches (`name_risks_for_third_party`), and one
 reached by risks in several scopes that share no driver
-(`model_third_party_as_driver`, DESIGN 10.11). A system whose confirmed
+(`model_third_party_as_driver`, DESIGN 10.11, which carries what the driver
+should say). Once a third party's failure is a driver (`third_party`,
+`event` and `tolerance` on the driver, DESIGN 10.12), each risk that reaches
+it and is not linked is listed for the risk function with what it is linked
+to now (`link_risks_to_third_party_driver`); `list_third_parties` gives each
+one's `drivers` and `get_driver` whose failure a driver is. A system whose confirmed
 outages cost what another tier's price says is `review_system_tier` for the
 risk function, and its owner is told; `list_systems` gives the
 `tier_evidence`. Each calibration scores every tier's price against what
