@@ -32,6 +32,7 @@ ALL_TOOLS = {
     "list_my_actions",
     "get_scope",
     "get_horizon",
+    "get_dependence",
     "list_risks",
     "get_risk",
     "get_estimate_history",
@@ -89,6 +90,7 @@ ALL_TOOLS = {
 READ_TOOLS = {
     "get_scope",
     "get_horizon",
+    "get_dependence",
     "list_risks",
     "get_risk",
     "get_estimate_history",
@@ -247,6 +249,27 @@ def build_server(
         builds over years, where the 12-month figure in `get_scope`
         understates it. Omit scope_id for your own scope."""
         return call(service.get_horizon, scope_id)
+
+    @server.tool()
+    def get_dependence(
+        scope_id: str | None = None,
+        unnamed_probability: float | None = None,
+        unnamed_multiplier: float | None = None,
+    ) -> dict:
+        """How much of a scope's tail rests on what is said to move together.
+        `views` gives the expected loss and tail four ways: `nothing_shared`
+        (every risk as it is, sharing no cause), `as_specified`,
+        `with_unnamed_cause` (a cause nobody named that raises every risk's
+        frequency in the same years, leaving each risk's expected loss as it
+        is) and `all_together` (every risk's worst years at once). `causes`
+        ranks each driver and condition that two or more risks share by what
+        it adds to the tail; `pairs` shows how often two heavy risks have a
+        loss in the same year beside how often chance alone would give.
+        Use it before relying on a diversification benefit, and to decide
+        which link's strength is worth more evidence. The unnamed cause is
+        an assumption: pass `unnamed_probability` and `unnamed_multiplier`
+        to try another. Omit scope_id for your own scope."""
+        return call(service.get_dependence, scope_id, unnamed_probability, unnamed_multiplier)
 
     @server.tool()
     def list_risks(
@@ -616,6 +639,8 @@ def build_server(
         system: str | None = None,
         hours: float | None = None,
         third_party: str | None = None,
+        incident: str | None = None,
+        drivers_present: list[str] | None = None,
     ) -> dict:
         """Report something that actually happened: a loss (with its cost if
         known, and what it cost people outside the company if that is known)
@@ -627,7 +652,13 @@ def build_server(
         do not work one out from the hours yourself. Where a third party was
         behind it (its failure, its breach, its mistake), name it
         (`third_party`, an id from `list_third_parties`): say it only where
-        the source says so. It updates estimates
+        the source says so. Where one incident caused several losses, give
+        each record the same `incident` label (the incident's own reference
+        where it has one). Where the source says which drivers were present
+        when it happened, list them (`drivers_present`, ids from
+        `list_drivers`; an empty list says none was): leave it out where the
+        source does not say. Both are kept as a record of what moved
+        together and update no estimate. It updates estimates
         once a person has confirmed it; an event that matches no risk is sent
         to a discovery agent."""
         return call(
@@ -645,6 +676,8 @@ def build_server(
             hours,
             False,
             third_party,
+            incident,
+            drivers_present,
         )
 
     @server.tool()
@@ -804,7 +837,7 @@ def build_server(
         either risk's scope or a scope above it; say why in `rationale`."""
         return call(service.mark_risks_distinct, risk_ids, rationale, idempotency_key)
 
-    # --- the world model ---
+    # --- the driver network ---
 
     @server.tool()
     def get_driver(driver_id: str) -> dict:

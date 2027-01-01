@@ -553,13 +553,31 @@ def raise_order(state: RegisterState, wanted: list) -> list:
     return out
 
 
+@dataclass(frozen=True)
+class Variant:
+    """The register simulated with its dependence changed, for the dependence
+    bracket (DESIGN 10.12). Neither changes any risk's own expected loss.
+
+    `decouple` names one shared cause, ("driver" or "condition", id): every
+    risk linked to it is simulated against its own reshuffling of the years
+    the cause is present in, so each keeps the cause's effect on itself and
+    loses what it shared with the others. `unnamed` is (probability,
+    multiplier): a cause nobody named, present in that share of years, that
+    multiplies every risk's frequency when it is, scaled so that each risk's
+    expected frequency is unchanged."""
+
+    decouple: tuple[str, str] | None = None
+    unnamed: tuple[float, float] | None = None
+
+
 class Trials:
     """Trial vectors for every active risk in a register, computed on demand
     and cached by content, so only risks that changed are re-simulated."""
 
-    def __init__(self, state: RegisterState, cache=None):
+    def __init__(self, state: RegisterState, cache=None, variant: Variant | None = None):
         self.state = state
         self._cache = cache
+        self._variant = variant or Variant()
         self._controls_on = lambda rid: working_controls(state, state.risks[rid])
         self._world = World(state, controls_on=self._controls_on)
         self._risks: dict[str, RiskTrials] = {}
@@ -583,6 +601,7 @@ class Trials:
             )
         self._simulating.add(risk_id)
         risk = self.state.risks[risk_id]
+        settings = self.state.settings
         beliefs = inference.current_beliefs(risk)
         links = risk.spec.drivers
         controls = working_controls(self.state, risk)
@@ -598,6 +617,28 @@ class Trials:
             )
             raised = by if raised is None else raised * by
             raised_key.append(["raised_by", self._keys[src.id], link.frequency_multiplier])
+        driver_on = {link.driver_id: self.driver(link.driver_id) for link in links}
+        kind, cause = self._variant.decouple or (None, None)
+        order: np.ndarray | None = None
+
+        def bands_on(condition_id: str) -> np.ndarray:
+            band = self.condition(condition_id)
+            return band[order] if order is not None and condition_id == cause else band
+
+        if kind == "driver" and cause in driver_on:
+            driver_on[cause] = driver_on[cause][simulation.shuffle(settings, cause, risk_id)]
+            raised_key.append(["decoupled", kind, cause])
+        elif kind == "condition" and cause in {
+            c.id
+            for _, c in condition_links(self.state, risk)
+            + [x for control in controls for x in control_condition_links(self.state, control)]
+        }:
+            order = simulation.shuffle(settings, cause, risk_id)
+            raised_key.append(["decoupled", kind, cause])
+        if self._variant.unnamed is not None:
+            by = simulation.unnamed_cause(settings, *self._variant.unnamed)
+            raised = by if raised is None else raised * by
+            raised_key.append(["unnamed", *self._variant.unnamed])
         key = simulation.cache_key(
             risk_id,
             beliefs,
@@ -618,13 +659,13 @@ class Trials:
                 risk_id,
                 beliefs,
                 links,
-                {link.driver_id: self.driver(link.driver_id) for link in links},
+                driver_on,
                 self.state.settings,
                 controls,
                 rate_factor=pushed,
                 once=once,
-                condition_factor=condition_factor(self.state, risk, self.condition),
-                control_odds=control_odds(self.state, controls, self.condition),
+                condition_factor=condition_factor(self.state, risk, bands_on),
+                control_odds=control_odds(self.state, controls, bands_on),
                 raised=raised,
             )
             if self._cache:

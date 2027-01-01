@@ -40,9 +40,12 @@ Phases 1 to 4 are built.
   beside the loss it adds in the same simulated years (never netted, and
   alternatives side by side), and afterwards what actually happened.
 
-- **The world model:** a driver can be held as a belief updated by evidence,
+- **The driver network:** a driver can be held as a belief updated by evidence,
   and drivers can influence one another, so that one update about the world
-  reaches every risk that depends on it.
+  reaches every risk that depends on it. `get_dependence` shows how much of
+  a scope's tail rests on what is said to move together, and on which
+  shared causes (see `docs/driver-network-review.md` for where this came
+  from).
 
 - **Conditions inside the company:** a condition such as a team below
   strength has a few bands, and the risks that depend on it say what each

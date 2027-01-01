@@ -585,7 +585,7 @@ sum(child tail budgets) × (1 − credit) + reserve  <=  parent tail budget
 - **What is measured.** The children's tail losses taken one by one and
   together, from the shared trials (5.3). The benefit is one minus the second
   over the first. All dependence between scopes comes from shared drivers
-  (10.6), so the benefit is the world model's measure of it.
+  (10.6), so the benefit is the driver network's measure of it.
 - **What is assumed.** Risks with no driver are simulated as independent of
   everything else. That is an assumption, not a measurement, and it is where
   a benefit is most likely overstated. Beside the benefit the engine shows
@@ -926,7 +926,7 @@ The familiar three lines map directly:
 The risk model is one consumer of the core (scope tree, authority, ledger,
 agents, drivers). Two seams are kept deliberately open:
 
-- **Drivers** are the join with the **world model** (10.6), which supplies
+- **Drivers** are the join with the **driver network** (10.6), which supplies
   them with the risk model unchanged. Better-grounded drivers also mean better-measured
   dependence between scopes, which is what diversification credit in budget
   allocation rests on (6.2).
@@ -975,17 +975,22 @@ recorded as such.
 - A taken decision is attributed by name when exposure changes are explained,
   and prompts a discovery agent to look for the risks nobody listed.
 
-### 10.6 The world model
+### 10.6 The driver network
 
 Exogenous risk comes from conditions outside the company, and several risks
-usually share the same one. The world model is the company's beliefs about
+usually share the same one. The driver network is the company's beliefs about
 those conditions. Conditions inside the company are held the same way, with
 the differences set out in 10.7.
 
-*Not Horae's world model.* Horae, the platform's anomaly engine, also has a
-"world model": a learned model of one site's physical dynamics that predicts
-what a change to the site would do, for planning a schedule. The two share a
-name and nothing else. This one holds beliefs about drivers of risk, on the
+*Not a world model.* This section was called "the world model" until
+2027-01-01. The name was dropped because it now means a learned model of
+how an environment behaves (JEPA and its kin), which this is not: the
+driver network is built by hand, from calibrated ranges, and every number
+in it can be argued with (`docs/driver-network-review.md`). Horae, the
+platform's anomaly engine, does have a world model in that sense: a learned
+model of one site's physical dynamics that predicts what a change to the
+site would do, for planning a schedule. The two have nothing in common.
+The driver network holds beliefs about drivers of risk, on the
 scale of years, and feeds the risk simulation; Horae's predicts readings, on
 the scale of hours, and feeds Horae's planner. Neither reads the other, and an
 agent given context from both should not carry a driver into Horae or a
@@ -1713,6 +1718,99 @@ Built in four steps, each its own change:
 4. The third-party record on the risk feed, and the asks of Pallas and
    Nomos to show it.
 
+### 10.12 A wider driver network
+
+Designed 2027-01-01, from a review of the literature
+(`docs/driver-network-review.md`; the sources and how each was read are in
+`docs/research/driver-network/`). Status: steps 1 to 3 are built; the rest
+are designed here only as far as their order.
+
+The review's finding is that the network's form is the one to keep.
+Dependence built from named shared causes, each a judgement about one thing
+given another, is what the actuarial profession recommends in place of
+judging correlations, and nothing more elaborate can be identified from the
+ranges a company can give. It also says what cannot be done at the number of
+losses one company sees, and these are decided against: learning the
+network's structure from losses, estimating a correlation or a contagion
+model from losses that fell in the same year, and validating the dependence
+with a statistical score. What takes their place is what a regulated insurer
+does: show what the tail rests on, compare it with other views of what moves
+together, and keep a record.
+
+- **The dependence bracket** (step 1; `get_dependence`). A scope's expected
+  loss and tail, four ways, from the same register:
+  - *nothing shared:* every risk exactly as it is, in years of its own. Each
+    risk's trials are put in an order of their own, so its distribution,
+    with everything its drivers do to it, is untouched, and it shares no
+    year with another.
+  - *as specified:* the measures the scope is held to, before the allowance
+    for what the register does not contain.
+  - *with an unnamed cause:* see the next point.
+  - *all together:* every risk's worst years in the same years, which is the
+    sum of the risks' own tails and the most that sharing could do.
+
+  The difference between the first two is the share of the tail that is
+  there only because risks share causes (`tail_from_sharing`). Each driver
+  and condition that two or more of the scope's risks are linked to is then
+  ranked by what it adds: the register is simulated again with that one
+  cause decoupled, each linked risk seeing it in as many years but in years
+  of its own, and the cause `adds` the tail as specified less that tail.
+  This is the measure of a link's weight, so it says which strengths are
+  worth evidence, and it is why this step comes first. A condition counts
+  for a risk it is linked to and for a risk whose working control it
+  weakens. Only direct links are decoupled: what a cause does through
+  another driver it influences stays shared. Every view is also given at a
+  further tail (99%), because a shared cause rarer than one year in twenty
+  lies wholly beyond the first and shows only there; that figure rests on a
+  hundredth of the trials and is noisier, and the view says on how many.
+  The risks that weigh most in the tail are paired, and a pair is shown
+  where both have a loss in the same simulated year more often than chance
+  and the number of trials would give. Risks that share no cause with
+  another are listed with their part of the tail: they are simulated as
+  independent of everything, which is an assumption (6.2).
+
+  Nothing in the bracket is a measure anyone is held to, and it changes
+  none. Money only: intangible risks are left out.
+- **A shared cause nobody named** (step 2). The causes in the network are the
+  ones somebody thought of, and the error from the ones nobody did runs one
+  way: too little clustering. The bracket's third view adds one: present in
+  a share of years (`unnamed_cause_probability`, 0.1), it multiplies every
+  risk's frequency (`unnamed_cause_multiplier`, 3), scaled so that each
+  risk's expected frequency is what it was. It widens the tail and leaves
+  expected loss alone. Its size cannot be grounded in data, which is why it
+  is a view beside the measures and never part of them, why both numbers
+  are settings, and why `get_dependence` takes others to try.
+- **The record of what moved together** (step 3). A loss or near miss may say
+  which `incident` it was part of, a label the records of one incident
+  share, and which drivers were present when it happened
+  (`drivers_present`; an empty list says none was, and saying nothing is not
+  that). Both are kept and update nothing: no estimate, no driver's belief,
+  no link. `get_dependence` shows them beside the simulation: for each
+  shared driver, of the confirmed events on its risks that say, how many
+  say it was present; and each incident that caused events on more than one
+  risk, which nothing in the simulation can yet produce. They are recorded
+  now because they cannot be rebuilt later, and read as a record, never as
+  a test: too few years will ever be on it to prove or refute a link.
+
+What follows, in order, each to be designed when it is taken up:
+
+4. **A third party as a driver.** A standard driver for a third party's
+   failure, defined by the company's own tolerance (an outage longer than it
+   can bear, not any outage), proposed from `model_third_party_as_driver`
+   (10.11) with the risks that reach it already linked, so that one event at
+   a supplier reaches all of them in the same year.
+5. **How an edge is asked for.** As two chances (of the effect with the
+   cause and without it) from which the multiplier follows, with the implied
+   chance when every cause is present shown back, and a range on the
+   strength, scored later as every range is.
+6. **Size as well as frequency.** A driver link that also multiplies how
+   large a loss is; then one incident with losses on several risks.
+7. **Memory from year to year.** An outside driver that tends to stay once
+   present without being permanent, and a condition's chance of staying
+   held as a belief.
+8. **Prompts for links that may be missing.** Risks that share a system or
+   a control and no driver, shown to the risk function to accept or reject.
+
 ## 11. Phasing
 
 1. **Core.** Scope tree, register, ledger, simulation, roll-up, budgets and
@@ -1725,8 +1823,8 @@ Built in four steps, each its own change:
    runner, the Claude API and Claude Managed Agents, and the briefing agent.* The pilot domain is cyber and
    technology, since FAIR practice and loss data are most mature there.
 4. **Calibration.** Loss events, scoring, source weights. *Built.*
-5. **Breadth.** Further domains; decision and world models. *The decision
-   and world models are built, and two further domains, third parties and
+5. **Breadth.** Further domains; the decision model and the driver
+   network. *Both are built, and two further domains, third parties and
    suppliers and operational risk, have their connectors and evaluation
    scenarios.*
 6. **Conditions inside the company.** Inside conditions with observed state
@@ -1753,6 +1851,8 @@ Built in four steps, each its own change:
 | Budget period | Annual, reviewed quarterly, forward-looking 12-month exposure |
 | Re-orgs | Budget follows the risks; breaches and acceptances transfer and are reconfirmed |
 | Default thresholds | Moderate (see 6.5) |
+| What moves together | A hand-built driver network, kept (10.12, 2027-01-01). Not learned from losses, and not validated by a score: a company sees too few. Shown by a bracket of views and a record instead |
+| The name "world model" | Dropped for "driver network" (Mike, 2027-01-01): it now means a learned model, which this is not |
 | Force on breach | Inform and escalate; never block |
 | Agent autonomy | Tiered by materiality |
 | Deployment | One company, internal |
@@ -1792,8 +1892,10 @@ Not decided; recorded so they are not lost.
 
 1. **Indicators from the siblings.** Taken up: designed in 10.9
    (2026-12-12).
-2. **A wider world model.** Extend the world model (10.6) to more drivers,
-   to operational conditions, and to third parties.
+2. **A wider driver network.** Extend the driver network (10.6) to more
+   drivers, to operational conditions, and to third parties. Taken up: a
+   literature review (`docs/driver-network-review.md`, 2027-01-01) ranks
+   the steps, which are designed in 10.12.
 3. **Operational risk from tiers and checks.** Taken up: designed in 10.10
    (2027-01-01).
 4. **Third parties as entities.** Taken up: designed in 10.11

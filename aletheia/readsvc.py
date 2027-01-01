@@ -11,6 +11,7 @@ import numpy as np
 
 from . import (
     calibration,
+    dependence,
     inference,
     pooling,
     simulation,
@@ -639,6 +640,136 @@ class ReadMixin:
             },
             "chance_of_any_loss": _p(float((loss > 0).mean())),
             "curve": [[_money(x), _p(p)] for x, p in zip(grid, exceeding, strict=True)],
+        }
+
+    def get_dependence(
+        self,
+        principal: Principal,
+        scope_id: str | None = None,
+        unnamed_probability: float | None = None,
+        unnamed_multiplier: float | None = None,
+    ) -> dict:
+        """How much of a scope's tail rests on what the driver network says
+        moves together (DESIGN 10.12): the tail with nothing shared, as
+        specified, with a shared cause nobody named, and with every risk's
+        worst years at once; and what each shared cause adds."""
+        state = self.store.read()
+        if scope_id is None:
+            scope_id = self.get_scope(principal)["scope"]["id"]
+        scope = self._scope(state, principal, scope_id)
+        settings = state.settings
+        p = (
+            settings.unnamed_cause_probability
+            if unnamed_probability is None
+            else unnamed_probability
+        )
+        m = settings.unnamed_cause_multiplier if unnamed_multiplier is None else unnamed_multiplier
+        if isinstance(p, bool) or isinstance(m, bool) or not (0 < p < 1) or not (1 <= m <= 100):
+            raise AletheiaError(
+                "invalid_input",
+                "unnamed_probability is between 0 and 1, and unnamed_multiplier from 1 to 100",
+            )
+        b = dependence.bracket(state, scope.id, cache=self.store, unnamed=(float(p), float(m)))
+
+        def view(v: dict) -> dict:
+            return {k: _money(x) for k, x in v.items()}
+
+        def title(rid: str) -> dict:
+            return {"risk_id": rid, "title": state.risks[rid].spec.title}
+
+        # What has been recorded of what moved together: a record to read,
+        # never a test. Too few years will ever be on it to prove a link.
+        held = {
+            e.id: e
+            for e in state.losses.values()
+            if e.status == "confirmed" and e.risk_id in b["risks"]
+        }
+        incidents: dict[str, list] = {}
+        for e in held.values():
+            if e.incident:
+                incidents.setdefault(e.incident, []).append(e)
+
+        def recorded(cause: dict) -> dict | None:
+            if cause["kind"] != "driver":
+                return None
+            said = [
+                e
+                for e in held.values()
+                if e.risk_id in cause["risks"] and e.drivers_present is not None
+            ]
+            return {
+                "events_saying": len(said),
+                "present_in": sum(cause["id"] in (e.drivers_present or []) for e in said),
+            }
+
+        spec, apart = b["as_specified"], b["nothing_shared"]
+        return {
+            "scope": {"id": scope.id, "name": scope.name},
+            "currency": settings.currency,
+            "tail_level": settings.tail_level,
+            "further_level": b["further_level"],
+            # A further tail rests on few simulated years, and is noisier.
+            "further_trials": b["further_trials"],
+            "risks": len(b["risks"]),
+            "views": {
+                "nothing_shared": view(apart),
+                "as_specified": view(spec),
+                "with_unnamed_cause": view(b["with_unnamed_cause"]),
+                "all_together": view(b["all_together"]),
+            },
+            # The share of the tail as specified that is there only because
+            # risks share causes.
+            "tail_from_sharing": _p(1 - apart["tail"] / spec["tail"]) if spec["tail"] > 0 else 0.0,
+            "unnamed_cause": b["unnamed_cause"],
+            "causes": [
+                {
+                    "kind": c["kind"],
+                    "id": c["id"],
+                    "name": (
+                        state.drivers[c["id"]].name
+                        if c["kind"] == "driver"
+                        else state.conditions[c["id"]].name
+                    ),
+                    "risks": len(c["risks"]),
+                    "tail_without": _money(c["tail_without"]),
+                    "adds": _money(c["adds"]),
+                    "adds_further": _money(c["adds_further"]),
+                    # Of the confirmed events on its risks that say which
+                    # drivers were present, how many say this one was.
+                    "record": recorded(c),
+                }
+                for c in b["causes"]
+            ],
+            "causes_not_ranked": b["causes_not_ranked"],
+            "pairs": [
+                {
+                    "risks": [title(r) for r in pair["risks"]],
+                    "both_in_a_year": _p(pair["both"]),
+                    "by_chance": _p(pair["by_chance"]),
+                }
+                for pair in b["pairs"]
+            ],
+            # Risks that share no cause with another here are simulated as
+            # independent of everything: an assumption, not a measurement.
+            "sharing_nothing": {
+                "risks": [title(r) for r in b["sharing_nothing"]],
+                "tail": _money(b["sharing_nothing_tail"]),
+            },
+            # Incidents on the record that caused events on more than one
+            # risk here: nothing in the simulation makes one event hit two.
+            "incidents": [
+                {
+                    "incident": label,
+                    "events": sorted(e.id for e in events),
+                    "risks": [title(r) for r in sorted({e.risk_id for e in events})],
+                }
+                for label, events in sorted(incidents.items())
+                if len({e.risk_id for e in events}) > 1
+            ],
+            "note": (
+                "What is modelled, without the allowance for what the register does not "
+                "contain. No budget is held against any of these but as_specified."
+            ),
         }
 
     def get_horizon(self, principal: Principal, scope_id: str | None = None) -> dict:

@@ -1,4 +1,4 @@
-"""The world model: evidence about drivers (DESIGN 10.6). Part of Service (service.py)."""
+"""The driver network: evidence about drivers (DESIGN 10.6). Part of Service (service.py)."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from .svcbase import (
 
 
 class DriverMixin:
-    # --- the world model: evidence about drivers -----------------------------
+    # --- the driver network: evidence about drivers -----------------------------
 
     def _driver_tier(
         self, state: RegisterState, after: RegisterState, has_source: bool, now: datetime
