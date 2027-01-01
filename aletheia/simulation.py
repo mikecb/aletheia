@@ -215,6 +215,7 @@ def condition_signature(condition: Condition, drivers: dict[str, Driver] | None 
                     horizon_signature(drivers, f.driver_id),
                     f.odds_multiplier,
                 ]
+                + ([f.multiplier_range.model_dump()] if f.multiplier_range else [])
                 for f in condition.follows
                 if f.driver_id in drivers
             ]
@@ -547,7 +548,7 @@ def control_works(
     return _uniform(settings, "control", control.id, "works", *_year(year)) < reliability
 
 
-def driver_odds(control: Control, multiplier: float, works: np.ndarray) -> np.ndarray:
+def driver_odds(control: Control, multiplier, works: np.ndarray) -> np.ndarray:
     """What a control multiplies a driver's odds by in each trial, given the
     trials it works in. A control already in place when the driver was
     estimated is measured against how reliably it worked then, so recording

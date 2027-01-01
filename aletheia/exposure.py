@@ -149,7 +149,7 @@ def movers(state: RegisterState, controls_on) -> dict[str, list]:
         for control in controls_on(risk_id):
             for effect in control.moves_drivers:
                 if effect.driver_id in state.drivers:
-                    out.setdefault(effect.driver_id, []).append((control, effect.odds_multiplier))
+                    out.setdefault(effect.driver_id, []).append((control, effect))
     return out
 
 
@@ -282,7 +282,16 @@ class World:
             self._enter(f"driver {driver_id}")
             driver = self.state.drivers[driver_id]
             moved = None
-            for control, multiplier in self.movers(driver_id):
+            for control, effect in self.movers(driver_id):
+                multiplier = simulation.strength(
+                    self.state.settings,
+                    effect.odds_multiplier,
+                    effect.multiplier_range,
+                    "control",
+                    control.id,
+                    "moves",
+                    driver_id,
+                )
                 by = simulation.driver_odds(control, multiplier, self.works(control))
                 moved = by if moved is None else moved * by
             self.drivers[driver_id] = simulation.simulate_driver(
@@ -303,7 +312,16 @@ class World:
             shift = None
             for follow in c.follows:
                 if follow.driver_id in self.state.drivers:
-                    on = np.where(self.driver(follow.driver_id), follow.odds_multiplier, 1.0)
+                    by = simulation.strength(
+                        self.state.settings,
+                        follow.odds_multiplier,
+                        follow.multiplier_range,
+                        "condition",
+                        c.id,
+                        "follows",
+                        follow.driver_id,
+                    )
+                    on = np.where(self.driver(follow.driver_id), by, 1.0)
                     shift = on if shift is None else shift * on
             self.bands[condition_id] = simulation.simulate_condition(
                 c,
@@ -350,12 +368,13 @@ def reach(state: RegisterState, risk, controls, controls_on, year: int = 1) -> l
         seen_drivers.add(driver_id)
         for influence in state.drivers[driver_id].influenced_by:
             via_driver(influence.driver_id)
-        for control, multiplier in by_driver.get(driver_id, []):
+        for control, effect in by_driver.get(driver_id, []):
             out.append(
                 [
                     driver_id,
                     control.id,
-                    multiplier,
+                    effect.odds_multiplier,
+                    effect.multiplier_range.model_dump() if effect.multiplier_range else None,
                     round(control.covers, 3),
                     inference.control_reliability(control).model_dump(),
                     control.reliability.model_dump() if control.included_in_estimate else None,
