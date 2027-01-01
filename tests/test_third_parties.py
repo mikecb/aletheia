@@ -314,3 +314,98 @@ def test_what_nomos_measures_about_a_third_party_is_shown_beside_it(company, reg
         ("nomos:ent_acme:thirdparty.systems", 1, None),
     ]
     assert found[0]["unit"] == "count" and found[0]["last_at"].startswith("2026-12-01")
+
+
+ACME_OUTAGE = {
+    "id": "drv_acme_outage",
+    "name": "Acme Payments: outage",
+    "range": {"low": 0.02, "high": 0.2},
+    "third_party": "ent_acme",
+    "event": "outage",
+    "tolerance": "down for more than four hours in business hours",
+}
+
+
+def test_a_third_partys_failure_is_held_as_a_driver(company, register):  # noqa: F811
+    from tests.conftest import person
+
+    s, state = company.service, company.store.read()
+    outage = state.risks[company.risks["outage"]]
+    other = next(
+        r
+        for r in state.active_risks()
+        if r.scope_id != outage.scope_id and r.spec.harm_class is None
+    )
+    owner = state.scopes[other.scope_id].owner
+
+    def name(risk, who, key, **changes):
+        out = s.propose_risk_change(agent(who), risk.id, "per the register", key, changes=changes)
+        s.decide_proposal(agent(who), out["proposal_id"], "accept", "ok", f"{key}-ok")
+        return out
+
+    name(outage, "pat", "d1", third_parties=["ent_acme"])
+    name(other, owner, "d2", third_parties=["ent_acme"])
+    (item,) = gaps(company, "model_third_party_as_driver")
+    suggested = item["suggested_driver"]
+    assert suggested["third_party"] == "ent_acme" and suggested["drivers_in_its_group"] == []
+    assert gaps(company, "link_risks_to_third_party_driver") == []
+
+    # What it is the failure of, and what counts as one, are both said.
+    for bad, code in (
+        (ACME_OUTAGE | {"event": None}, "invalid_input"),
+        (ACME_OUTAGE | {"third_party": None}, "invalid_input"),
+        (ACME_OUTAGE | {"tolerance": " "}, "invalid_input"),
+        (ACME_OUTAGE | {"event": "strike"}, "invalid_input"),
+        (ACME_OUTAGE | {"third_party": "ent_nobody"}, "invalid_input"),
+        ({"id": "d", "name": "d", "probability": 0.1, "tolerance": "x"}, "invalid_input"),
+    ):
+        with pytest.raises(AletheiaError) as e:
+            s.set_driver(person("rita"), bad, "t", f"bad:{bad}")
+        assert e.value.code == code
+    s.set_driver(person("rita"), ACME_OUTAGE, "one failure reaches both", "drv:acme")
+    with pytest.raises(AletheiaError) as e:  # one driver for each failure of a third party
+        s.set_driver(person("rita"), ACME_OUTAGE | {"id": "drv_again"}, "t", "drv:again")
+    assert e.value.code == "conflict"
+    s.set_driver(person("rita"), ACME_OUTAGE | {"tolerance": "down over two hours"}, "t", "drv:2")
+
+    view = s.get_driver(agent("rita"), "drv_acme_outage")
+    assert view["third_party"] == {
+        "third_party": "ent_acme", "name": "Acme Payments Ltd", "ended": False, "event": "outage",
+    }  # fmt: skip
+    assert view["tolerance"] == "down over two hours"
+    assert s.get_driver(agent("rita"), "drv_recession")["third_party"] is None
+    assert parties(company)["ent_acme"]["drivers"] == [
+        {"driver_id": "drv_acme_outage", "name": "Acme Payments: outage", "event": "outage"}
+    ]
+
+    # The risk function is shown the risks a failure would reach and the
+    # model does not, with what each is linked to now.
+    (todo,) = gaps(company, "link_risks_to_third_party_driver")
+    assert (todo["driver_id"], todo["event"], todo["third_party"]) == (
+        "drv_acme_outage", "outage", "ent_acme",
+    )  # fmt: skip
+    assert {r["risk_id"]: r["reaches"] for r in todo["risks"]} == {
+        outage.id: "named", other.id: "named",
+    }  # fmt: skip
+    assert gaps(company, "link_risks_to_third_party_driver", "pat") == []
+    now = next(r for r in todo["risks"] if r["risk_id"] == outage.id)["drivers_now"]
+    link = now + [{"driver_id": "drv_acme_outage", "frequency_multiplier": 6.0}]
+
+    # A link waits for the risk's owner like any other; once asked for, it
+    # is no longer the risk function's to chase.
+    asked = s.propose_risk_change(
+        agent("rita"), outage.id, "Acme's outage is this risk's main cause", "l1",
+        changes={"drivers": link},
+    )  # fmt: skip
+    (todo,) = gaps(company, "link_risks_to_third_party_driver")
+    assert [r["risk_id"] for r in todo["risks"]] == [other.id]
+    s.decide_proposal(agent("pat"), asked["proposal_id"], "accept", "ok", "l1-ok")
+    name(other, owner, "l2", drivers=[{"driver_id": "drv_acme_outage", "requires": True}])
+    assert gaps(company, "link_risks_to_third_party_driver") == []
+    assert gaps(company, "model_third_party_as_driver") == []  # a driver both scopes share
+
+    # One failure now reaches both in the same simulated year.
+    top = s.get_dependence(agent("ceo"), company.root)
+    cause = next(c for c in top["causes"] if c["id"] == "drv_acme_outage")
+    assert cause["risks"] == 2 and int(cause["adds"]) > 0
+    assert s.verify()["consistent"]

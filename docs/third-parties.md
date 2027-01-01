@@ -35,9 +35,24 @@ A loss or near miss a third party was behind names it (`third_party` on
 `report_loss_event`, `--third-party` on `report-loss`), and
 `list_third_parties` gives what each has cost so far.
 
-One supplier behind several risks is a shared condition: make it a
+One supplier behind several risks is a shared condition: make its failure a
 **driver**, so that what is learnt about it (a downgrade, a missed payment)
-reaches every risk that depends on it once.
+reaches every risk that depends on it once, and one failure reaches them all
+in the same simulated year. The driver says whose failure it is, which kind,
+and what counts as one for the company:
+
+```sh
+uv run aletheia set-driver --as rita --id drv_acme_outage --name "Acme: outage" \
+    --low 0.02 --high 0.2 --third-party ent_acme --event outage \
+    --tolerance "down for more than four hours in business hours" \
+    --rationale "one outage reaches payments and support together"
+```
+
+The probability is the chance of an outage that long, not of any outage.
+The risk function is then shown the risks that reach the third party and are
+not linked to the driver (`link_risks_to_third_party_driver` in
+`list_my_actions`), and proposes each link for the risk's owner to decide.
+`get_dependence` shows what the failure adds to a scope's tail.
 
 Name a **reference class** for each supplier risk (for example "failure of a
 single-sourced critical supplier"). Where the risk function has industry data

@@ -383,6 +383,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="another driver that multiplies this one's odds when present",
     )
     p.add_argument("--description", default="")
+    p.add_argument("--third-party", help="the third party whose failure this is, by its id")
+    p.add_argument("--event", choices=["outage", "breach", "insolvency"])
+    p.add_argument("--tolerance", default="", help="what counts as that failure for the company")
     p.add_argument("--rationale", required=True)
 
     p = sub.add_parser(
@@ -800,6 +803,12 @@ def _run(args, service: Service, store: PostgresStore):
                 "description": args.description,
                 "persistent": args.persistent,
             }
+            if args.third_party or args.event or args.tolerance:
+                driver |= {
+                    "third_party": args.third_party,
+                    "event": args.event,
+                    "tolerance": args.tolerance,
+                }
             if args.low is not None or args.high is not None:
                 driver["range"] = {"low": args.low, "high": args.high}
             else:

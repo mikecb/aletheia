@@ -222,12 +222,31 @@ class Driver(Model):
     # observed of the driver can be scored against it.
     estimated_by: str = ""
     estimated_at: datetime | None = None
+    # Where the driver is a third party's failure (DESIGN 10.12): the third
+    # party, by its id in Pallas's register; which failure; and what counts
+    # as one, in the company's own terms (an outage longer than it can bear,
+    # not any outage), since that is what the probability is the chance of.
+    third_party: str | None = None
+    event: Literal["outage", "breach", "insolvency"] | None = None
+    tolerance: str = ""
 
     @model_validator(mode="after")
     def _later_in_order(self) -> Driver:
         years = [x.from_year for x in self.later]
         if years != sorted(set(years)):
             raise ValueError("later years must be in order, each given once")
+        if (self.third_party is None) != (self.event is None):
+            raise ValueError(
+                "a third party's driver names the third_party and the event "
+                "(outage, breach or insolvency), both"
+            )
+        if self.third_party is not None and not self.tolerance.strip():
+            raise ValueError(
+                "say in tolerance what counts as this failure for the company: "
+                "its probability is the chance of that"
+            )
+        if self.third_party is None and self.tolerance:
+            raise ValueError("tolerance is for a third party's driver")
         return self
 
     @model_validator(mode="after")
