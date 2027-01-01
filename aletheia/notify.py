@@ -71,6 +71,37 @@ def for_entry(state: RegisterState, entry: Entry) -> list[dict]:
                 scope=s.id,
             )
 
+    elif entry.type == "tier_flagged":
+        found = p["evidence"]
+        name = p.get("name") or p["system"]
+        asserted, suggests = (t.replace("_", " ") for t in (found["asserted"], found["suggests"]))
+        subject = f"{name}'s outages point to {suggests}, not {asserted}"
+        basis = (
+            f"{found['outages']} confirmed outages"
+            + (f" since the tier was asserted on {found['since'][:10]}" if found["since"] else "")
+            + f" cost what an hour down costs for a system of {suggests}."
+        )
+        # The owner, whose assertion it is, where the catalog gives an email
+        # (DESIGN 10.10). Nothing is changed here: only they can.
+        tell(
+            p.get("owner"),
+            "tier",
+            subject,
+            f"{basis} You assert the tier in Nomos: assert it again, the same or another, "
+            "and only later outages will count.",
+            system=p["system"],
+        )
+        for who in _risk_function(state):
+            if who != p.get("owner"):
+                tell(
+                    who,
+                    "tier",
+                    subject,
+                    f"{basis} The tier is its owner's to assert in Nomos; they have been "
+                    "told where the catalog names them.",
+                    system=p["system"],
+                )
+
     elif entry.type == "breach_opened":
         b = p["breach"]
         s = scope(b["scope_id"])

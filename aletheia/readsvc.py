@@ -14,6 +14,7 @@ from . import (
     inference,
     pooling,
     simulation,
+    tiercheck,
 )
 from . import exposure as exp
 from .model import (
@@ -195,6 +196,24 @@ class ReadMixin:
                     )
         items += self._unmet_obligations(state, principal, mine)
         items += self._unnamed_critical_systems(state, principal)
+        if "risk_function" in self._roles(state, principal):
+            for system_id, found in tiercheck.all_evidence(state).items():
+                items.append(
+                    {
+                        "type": "review_system_tier",
+                        **self._systems_view(state, [system_id])[0],
+                        "title": state.systems[system_id].name or system_id,
+                        "owner_email": (state.systems[system_id].owner or {}).get("email"),
+                        "tier_evidence": found,
+                        "how": "Its confirmed outages cost what an hour down costs for the "
+                        "suggested tier. Check the outages (losses) and the tiers' prices; "
+                        "if the tier is wrong, its owner asserts another in Nomos, which "
+                        "clears this. Aletheia changes no tier.",
+                        "since": max(
+                            state.losses[e].recorded_at for e in found["events"]
+                        ).isoformat(),
+                    }
+                )
         now = self.store.clock()
         for risk in state.active_risks():
             if risk.scope_id not in mine:
@@ -975,6 +994,8 @@ class ReadMixin:
                 # What an hour of it being down costs, by the price the risk
                 # function gave its tier (DESIGN 10.10). None: not priced.
                 | {"hour_down_costs": prices.get(system.tier)}
+                # What its confirmed outages say against its tier, if anything.
+                | {"tier_evidence": tiercheck.published(tiercheck.evidence(state, system))}
                 # The third parties it depends on, from Pallas's register. None
                 # where none is recorded: unknown, never "no suppliers".
                 | {"third_parties": parties or None}

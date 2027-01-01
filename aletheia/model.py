@@ -359,13 +359,17 @@ class System(Model):
     owner: dict[str, Any] | None = None
     # The criticality tier the owner asserted (tier_1..tier_3), or None.
     tier: str | None = None
+    # When the owner last asserted it, the same tier or another, as the
+    # catalog says (`criticality.since`). Outages before then are not held
+    # against the tier (DESIGN 10.10).
+    tier_since: datetime | None = None
     status: Literal["active", "retired"] = "active"
     retired_at: datetime | None = None
     # When this register first read it, and last read a change to it.
     known_from: datetime
     updated_at: datetime
 
-    _times_utc = field_validator("retired_at", "known_from", "updated_at")(_in_utc)
+    _times_utc = field_validator("tier_since", "retired_at", "known_from", "updated_at")(_in_utc)
 
 
 class Obligation(Model):
@@ -1247,6 +1251,7 @@ EntryType = Literal[
     "obligations_read",
     "tiers_read",
     "tier_price_set",
+    "tier_flagged",
     "third_parties_read",
     "feed_granted",
     "control_results_counted",

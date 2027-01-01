@@ -14,7 +14,9 @@ FEED = "catalog"
 ARGS = ["--feed", FEED, "--source", "nomos", "--kind", "catalog"]
 
 
-def system(cursor, key, name, tier="tier_1", status="active", op="upsert", retired_at=None):
+def system(
+    cursor, key, name, tier="tier_1", status="active", op="upsert", retired_at=None, since=None
+):
     record = {
         "name": name,
         "status": status,
@@ -23,7 +25,8 @@ def system(cursor, key, name, tier="tier_1", status="active", op="upsert", retir
         "owner": {"person": "per_0002", "item": "person:olu", "class": "Person",
                   "email": "olu@example.test"},
         "attributes": {
-            "criticality": {"value": tier, "basis": "asserted"} if tier else
+            "criticality": {"value": tier, "basis": "asserted"} | ({"since": since} if since else {})
+            if tier else
             {"value": None, "basis": "absent"},
             "data_kinds": {"value": ["cardholder"], "basis": "asserted"},
         },
@@ -68,6 +71,7 @@ def test_the_connector_keeps_what_a_risk_needs():
         "owner": {"person": "per_0002", "item": "person:olu", "class": "Person",
                   "email": "olu@example.test"},
         "tier": "tier_1",
+        "tier_since": None,
         "status": "active",
         "retired_at": None,
     }  # fmt: skip
@@ -92,6 +96,7 @@ def test_reading_the_catalog_again_records_only_changes(company, catalog, capsys
         "controls": [],
         "tier_meaning": None,
         "hour_down_costs": None,
+        "tier_evidence": None,
         "third_parties": None,
     }
     every = s.list_systems(agent("pat"), include_retired=True)

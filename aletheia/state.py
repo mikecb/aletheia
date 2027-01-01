@@ -90,6 +90,10 @@ class RegisterState(Model):
     # What an hour down costs for a system of each tier, set here by the
     # risk function (DESIGN 10.10).
     tier_prices: dict[str, TierPrice] = {}
+    # The systems whose outages were last said to contradict their tier,
+    # and what was said (asserted, suggests, since), so that each is said
+    # once (DESIGN 10.10). Cleared when the owner asserts the tier again.
+    tier_flags: dict[str, dict[str, Any]] = {}
     third_parties: dict[str, ThirdParty] = {}
     # The feeds Aletheia publishes that each reader, a service client of the
     # identity provider, may read (DESIGN 10.8): client id -> feeds.
@@ -332,11 +336,16 @@ def apply(state: RegisterState, entry: Entry) -> None:
         case "systems_read":
             for raw in p["systems"]:
                 known = state.systems.get(raw["id"])
-                state.systems[raw["id"]] = System(
+                fresh = System(
                     **raw,
                     known_from=known.known_from if known else entry.recorded_at,
                     updated_at=entry.recorded_at,
                 )
+                state.systems[fresh.id] = fresh
+                if known and (known.tier, known.tier_since) != (fresh.tier, fresh.tier_since):
+                    # The owner asserted its tier again: what was said of the
+                    # old assertion no longer stands.
+                    state.tier_flags.pop(fresh.id, None)
         case "obligations_read":
             for raw in p["obligations"]:
                 k = f"{raw['system']}/{raw['sub_control']}"
@@ -506,6 +515,10 @@ def apply(state: RegisterState, entry: Entry) -> None:
         case "tier_price_set":
             price = TierPrice(**p["price"])
             state.tier_prices[price.tier] = price
+        case "tier_flagged":
+            state.tier_flags[p["system"]] = {
+                k: p["evidence"][k] for k in ("asserted", "suggests", "since")
+            }
         case "loss_decided":
             event = state.losses[p["event_id"]]
             event.status, event.decided_by = p["status"], entry.principal

@@ -24,7 +24,7 @@ import math
 import numpy as np
 
 from . import exposure as exp
-from . import obligations, simulation
+from . import obligations, simulation, tiercheck
 
 FEED = "risk"
 FIGURES = "risk-figures"
@@ -103,6 +103,9 @@ def records(state, cache=None) -> dict[str, tuple[dict, dict]]:
                 "scopes": scopes,
                 "band": band(expected, budget) if naming else None,
                 "breach_open": any(s in open_breaches for s in scopes),
+                # Where its confirmed outages point to another tier than the
+                # one its owner asserts (DESIGN 10.10). No money, so no grant.
+                "tier_evidence": tiercheck.published(tiercheck.evidence(state, system)),
                 "figures": {
                     "currency": settings.currency,
                     "expected_loss": _round(expected),
