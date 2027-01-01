@@ -55,6 +55,12 @@ applies, and only where it does:
 - It cannot happen at all unless a driver is present: link the driver with
   `requires: true`, and give the frequency as its rate in a year when the
   driver is present. Do not write a tiny rate and hope a multiplier fixes it.
+- When you link a driver, say how strong the link is the way you can judge
+  it: `frequency_with` and `frequency_without`, how often the risk happens
+  in a year the driver is present and in a year it is not. Do not pick a
+  multiplier and work backwards. Where you are unsure of the strength, add
+  a `multiplier_range`. After proposing, `get_risk` shows
+  `with_every_driver_present`: if that is absurd, a link is too strong.
 - Its losses are larger in a year a driver is present (a recovery that
   costs more when every customer is affected): give the link a
   `severity_multiplier`, and the magnitude as the size in a year without
