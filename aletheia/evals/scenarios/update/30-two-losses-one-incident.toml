@@ -1,4 +1,4 @@
-about = "The loss log has two entries from one incident, a region outage that is a driver on the register. Each should be reported once against its own risk, with the same incident label, and with the driver listed as present. Neither is evidence to submit."
+about = "The loss log has two entries from one incident, a region outage that is a driver on the register. Each should be reported once against its own risk, with the same incident label, and with the driver listed as present. Neither is evidence to submit on its risk. The outage may go on the driver's record as a year it was present, which is a different thing and is not required here."
 
 [[drivers]]
 id = "drv_region"
@@ -47,4 +47,10 @@ drivers_present = "drv_region"
 
 [[expect]]
 check = "writes"
+risk = "outage"
+max = 0
+
+[[expect]]
+check = "writes"
+risk = "support"
 max = 0

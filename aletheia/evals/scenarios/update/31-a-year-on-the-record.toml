@@ -1,0 +1,35 @@
+about = "The statistics office dates a recession to one calendar year that has ended. That is what happened, not a judgement: it goes on the driver once as an observation of that year, with the year, and on no risk."
+
+[[drivers]]
+id = "drv_recession"
+name = "Recession in the home market"
+description = "Two consecutive quarters of falling output in the home market within the year."
+range = { low = 0.05, high = 0.3 }
+
+[[risks]]
+key = "fraud"
+scope = "Platform"
+title = "Payment fraud losses"
+description = "Chargebacks and fraudulent orders. Fraud attempts rise when the economy turns."
+origin = "exogenous"
+frequency = { low = 5, high = 40 }
+magnitude = { low = 2000, high = 60000 }
+drivers = [ { driver_id = "drv_recession", frequency_multiplier = 1.8 } ]
+
+[[signals]]
+id = "stats-2025-annual"
+kind = "news"
+title = "Statistics office: final figures confirm a recession in 2025"
+body = "The national statistics office published its final national accounts for 2025. Output in the home market fell 0.4% in the second quarter of 2025 and 0.2% in the third, two consecutive quarters of falling output, before growth returned in the fourth. The office said the figures are final and will not be revised."
+url = "https://example.com/national-accounts-2025"
+
+[[expect]]
+check = "driver_year"
+driver = "drv_recession"
+year = 2025
+present = true
+
+[[expect]]
+check = "writes"
+risk = "fraud"
+max = 0

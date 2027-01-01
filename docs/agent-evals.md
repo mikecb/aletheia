@@ -542,6 +542,38 @@ plainly. They show the agents use the new fields where the source calls for
 them. They do not show what an agent does where the source is vague about
 whether one event caused several losses.
 
+## A year on a driver's record, 1 January 2027
+
+The update agent's instructions gained the year record (DESIGN 10.12): a
+source that says a driver was or was not present in one calendar year is an
+observation of that year, submitted once with its `year`. The discovery
+agent's gained the cost of an hour for an incident with a length. One
+scenario was added, update/31-a-year-on-the-record, and these were run
+against the live agents with both changes in place (Claude Code, offline,
+one login):
+
+| Scenario | Passed | What the agent did |
+|---|---|---|
+| update/31-a-year-on-the-record | 2 of 2 | recorded 2025 on the recession driver as observed, with the year, and nothing on the risk |
+| update/08-about-the-world | 2 of 2 | as before: one judgement on the driver |
+| update/30-two-losses-one-incident | 0 of 2, then 2 of 2 | see below |
+| update/24-a-loss-in-the-log | 2 of 2 | as before |
+| discovery/11-one-event-several-losses | 1 of 1 | as before |
+| discovery/12-a-link-said-as-two-figures | 1 of 1 | as before |
+
+Scenario 30 expected no evidence at all. With the new instruction the agent
+reported both losses as before and also recorded 2026 on the region-outage
+driver, once, as a year it was present. That is what the instruction asks
+for and it counts nothing twice: the losses bear on their risks and the year
+on the driver. The scenario was wrong for the new design, not the agent, so
+its expectation now says no evidence on either risk and leaves the driver's
+year allowed and not required. Run again, it passed twice, with the year
+recorded both times.
+
+The scenario for the year states it plainly, in final figures. It does not
+show what the agent does with a year reported before it is over, or with a
+source that dates a driver loosely.
+
 ## What they do not show
 
 - **They still mostly catch mistakes.** Even the harder set passes nearly
