@@ -280,7 +280,7 @@ and <a href="/risk/{{ d.risk_ids[1] }}">{{ d.titles[1] }}</a> ({{ d.scopes[1] }}
 {% if r.drivers %}<h2>Conditions it depends on</h2><div class="wrap"><table>
 <tr><th>Driver</th><th>Effect when present</th></tr>
 {% for d in r.drivers %}<tr><td>{{ driver_names.get(d.driver_id, d.driver_id) }}</td>
-<td>{% if d.requires %}cannot happen without it{% else %}{{ "%g"|format(d.frequency_multiplier) }} times as often{% endif %}</td></tr>{% endfor %}
+<td>{% if d.requires %}cannot happen without it{% else %}{{ "%g"|format(d.frequency_multiplier) }} times as often{% endif %}{% if d.severity_multiplier %}; each loss {{ "%g"|format(d.severity_multiplier) }} times as large{% endif %}{% if d.strikes %}; as one incident, a {{ "%g"|format(d.strikes * 100) }}% chance of a loss here{% endif %}</td></tr>{% endfor %}
 </table></div>{% endif %}
 {% if r.controls %}<h2>Controls</h2><div class="wrap"><table>
 <tr><th>Control</th><th>Acts on</th><th>Standing</th><th class="n">Works</th><th class="n">Removes</th></tr>

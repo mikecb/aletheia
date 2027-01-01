@@ -1546,8 +1546,9 @@ class ReadMixin:
                             "how": "These risks reach the third party and are not linked to "
                             f"its {driver.event}. For each one it would make likelier, propose "
                             "the link (propose_risk_change, drivers: drivers_now plus this "
-                            "driver with a frequency_multiplier, or requires where the risk "
-                            "cannot happen without it); its owner decides. A linked risk's "
+                            "driver with a frequency_multiplier, requires where the risk "
+                            "cannot happen without it, or strikes where the failure itself "
+                            "would cause it a loss); its owner decides. A linked risk's "
                             "own frequency then reads as its rate in a year without the "
                             "failure, so say so if it was estimated with such years in it.",
                             "since": max(r.created_at for r, _ in unlinked).isoformat(),
@@ -2243,6 +2244,8 @@ class ReadMixin:
                     "title": r.spec.title,
                     "frequency_multiplier": link.frequency_multiplier,
                     "requires": link.requires,
+                    "severity_multiplier": link.severity_multiplier,
+                    "strikes": link.strikes,
                 }
                 for r in state.active_risks()
                 for link in r.spec.drivers

@@ -56,6 +56,12 @@ class ProposalMixin:
         for link in spec.drivers:
             if link.driver_id not in state.drivers:
                 raise AletheiaError("invalid_input", f"unknown driver {link.driver_id!r}")
+            if link.strikes is not None and state.drivers[link.driver_id].persistent:
+                raise AletheiaError(
+                    "invalid_input",
+                    f"{state.drivers[link.driver_id].name} stays once present, so it is "
+                    "not an incident: strikes is for a driver that happens in a year",
+                )
         if spec.harm_class is not None and (before is None or before.harm_class != spec.harm_class):
             self._check_harm_class(state, spec.harm_class)
         seen = set()

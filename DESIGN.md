@@ -1722,8 +1722,8 @@ Built in four steps, each its own change:
 
 Designed 2027-01-01, from a review of the literature
 (`docs/driver-network-review.md`; the sources and how each was read are in
-`docs/research/driver-network/`). Status: steps 1 to 4 are built; the rest
-are designed here only as far as their order.
+`docs/research/driver-network/`). Status: steps 1 to 4 and 6 are built; the
+rest are designed here only as far as their order.
 
 The review's finding is that the network's form is the one to keep.
 Dependence built from named shared causes, each a judgement about one thing
@@ -1817,14 +1817,51 @@ together, and keep a record.
   `list_third_parties` gives each one's `drivers`, and the bracket then
   shows what the failure adds to the tail.
 
+- **Size as well as frequency** (step 6). A driver that only multiplies
+  rates leaves every loss it brings a separate event of unrelated size, and
+  the literature's finding is that shared events and linked sizes move a
+  tail more than shared rates do. A driver link may therefore say two more
+  things, beside or instead of its frequency multiplier:
+  - `severity_multiplier`: each of the risk's losses in a year the driver
+    is present is that many times as large. The risk's magnitude then reads
+    as the size of a loss in a year without the driver, as its frequency
+    already does.
+  - `strikes`: the driver being present in a year is one *incident*, and
+    with this chance it causes one loss on this risk, beside the risk's
+    other events. Every risk the incident strikes has its loss in the same
+    simulated year, which is the shared incident with several losses. The
+    loss is sized from the risk's own magnitude, and part of that draw is
+    the incident's own, shared by every risk it strikes, so the losses are
+    large or small together (`incident_size_dependence`, 0.5: the
+    correlation between the logarithms of the sizes, each against what is
+    usual for its risk). That number is an assumption nothing a company
+    records could fix, so it is a setting.
+
+  What makes a risk's events more or less frequent, its drivers aside (its
+  controls on frequency, controls elsewhere, conditions, the risks that
+  raise it), does the same to the chance it is struck; what acts on the
+  size of its losses acts on this one. Something that cannot be undone
+  still happens once. A driver that stays once present is a state and not
+  an incident, so a link to one may not say `strikes`. The loss counts as
+  an event of the risk for everything that follows from one: what the risk
+  raises, the chance of an intangible harm, the loss to others.
+
+  Decoupling a driver in the bracket parts its incidents too, so what an
+  incident `adds` to the tail is measured like any other shared cause, and
+  `incidents` on the record (step 3) now has something in the simulation
+  to be read beside. Not yet: an incident with a duration of its own, from
+  which the size of each loss would follow (an outage of so many hours
+  against each system's price, 10.10). What is observed of a struck risk is
+  still counted as that risk's events; whether a recorded loss was the
+  incident's is on the record (`incident`, `drivers_present`) and updates
+  nothing.
+
 What follows, in order, each to be designed when it is taken up:
 
 5. **How an edge is asked for.** As two chances (of the effect with the
    cause and without it) from which the multiplier follows, with the implied
    chance when every cause is present shown back, and a range on the
    strength, scored later as every range is.
-6. **Size as well as frequency.** A driver link that also multiplies how
-   large a loss is; then one incident with losses on several risks.
 7. **Memory from year to year.** An outside driver that tends to stay once
    present without being permanent, and a condition's chance of staying
    held as a belief.

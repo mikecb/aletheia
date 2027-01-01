@@ -227,8 +227,43 @@ def simulate_events(
     control_odds: dict[str, np.ndarray] | None = None,
     raised: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Loss events in each trial for one year, and what its controls multiply
-    each loss by. Parameters are drawn from current belief once per trial and
+    """Loss events in each trial for one year, the losses incidents cause
+    among them, and what multiplies each loss."""
+    own, cost_factor, legs = _events(
+        risk_id,
+        beliefs,
+        links,
+        driver_on,
+        settings,
+        controls,
+        year,
+        rate_factor,
+        once,
+        condition_factor,
+        control_odds,
+        raised,
+    )
+    return own + sum(legs.values(), np.zeros(settings.trials, dtype=np.int32)), cost_factor
+
+
+def _events(
+    risk_id: str,
+    beliefs: Beliefs,
+    links: list[DriverLink],
+    driver_on: dict[str, np.ndarray],
+    settings: Settings,
+    controls: tuple[Control, ...] = (),
+    year: int = 1,
+    rate_factor: float = 1.0,
+    once: bool = False,
+    condition_factor: np.ndarray | None = None,
+    control_odds: dict[str, np.ndarray] | None = None,
+    raised: np.ndarray | None = None,
+) -> tuple[np.ndarray, np.ndarray, dict[str, np.ndarray]]:
+    """The risk's own loss events in each trial for one year, what multiplies
+    each loss (its controls on magnitude, and the drivers that act on size),
+    and for each driver that is an incident for it, the trials in which the
+    incident causes it a loss. Parameters are drawn from current belief once per trial and
     hold for every year of it; whether a control works, and how many events
     happen, are drawn for each year.
 
@@ -252,6 +287,15 @@ def simulate_events(
         absent = 0.0 if link.requires else 1.0
         rate = rate * np.where(driver_on[link.driver_id], link.frequency_multiplier, absent)
     cost_factor = np.ones(n)
+    for link in links:
+        if link.severity_multiplier is not None:
+            # A driver that acts on size: every loss in a year it is present.
+            cost_factor = cost_factor * np.where(
+                driver_on[link.driver_id], link.severity_multiplier, 1.0
+            )
+    # What makes the risk's events more or less frequent, its drivers aside:
+    # it does the same to the chance an incident causes it a loss.
+    other: np.ndarray | float = 1.0
     for control in controls:
         odds = control_odds.get(control.id) if control_odds else None
         multiplier = _control_multiplier(control, settings, year, odds)
@@ -260,20 +304,33 @@ def simulate_events(
         else:
             # Losses happen at rate x vulnerability, so a control on either
             # scales the same product.
-            rate = rate * multiplier
+            other = other * multiplier
     # What controls on other risks do to this one while they are in place.
-    rate = rate * rate_factor
+    other = other * rate_factor
     if condition_factor is not None:
         # The bands that conditions inside the company are in, in each trial.
-        rate = rate * condition_factor
+        other = other * condition_factor
     if raised is not None:
-        rate = rate * raised
+        other = other * raised
+    rate = rate * other
     events = stats.poisson.ppf(_uniform(settings, "risk", risk_id, "count", *_year(year)), rate)
     events = np.nan_to_num(events, nan=0.0).astype(np.int32)
     if once:
         # Something that cannot be undone happens at most once.
         events = np.minimum(events, 1)
-    return events, cost_factor
+    legs: dict[str, np.ndarray] = {}
+    taken = events > 0
+    for link in links:
+        if link.strikes is None:
+            continue
+        # The incident is the driver being present; the draw is the risk's own.
+        u = _uniform(settings, "risk", risk_id, "struck", link.driver_id, *_year(year))
+        struck = driver_on[link.driver_id] & (u < np.minimum(link.strikes * other, 1.0))
+        if once:
+            struck = struck & ~taken
+            taken = taken | struck
+        legs[link.driver_id] = struck.astype(np.int32)
+    return events, cost_factor, legs
 
 
 def simulate_risk(
@@ -289,14 +346,20 @@ def simulate_risk(
     condition_factor: np.ndarray | None = None,
     control_odds: dict[str, np.ndarray] | None = None,
     raised: np.ndarray | None = None,
+    incident_order: dict[str, np.ndarray] | None = None,
 ) -> RiskTrials:
     """Simulate one risk over one year: the next 12 months unless `year` says
     a later one. Parameters are drawn from current belief in every trial, so
     uncertainty about the risk is part of its loss distribution; they hold
     across a trial's years, and each year's events and their sizes are drawn
-    afresh."""
+    afresh.
+
+    A loss an incident causes is sized from the risk's own magnitude, with
+    part of the draw the incident's: the same for every risk it strikes in
+    that trial (`incident_size`). `incident_order` puts a driver's incidents
+    in another order of trials for this risk, as its presence was."""
     n = settings.trials
-    events, cost_factor = simulate_events(
+    events, cost_factor, legs = _events(
         risk_id,
         beliefs,
         links,
@@ -311,8 +374,9 @@ def simulate_risk(
         raised,
     )
 
+    total = events + sum(legs.values(), np.zeros(n, dtype=np.int32))
     if beliefs.magnitude is None:
-        return RiskTrials(events=events, loss=None)
+        return RiskTrials(events=total, loss=None)
 
     most = int(events.max(initial=0))
     if most > MAX_EVENTS_PER_TRIAL:
@@ -330,7 +394,26 @@ def simulate_risk(
     for k in range(most):
         z = _stream(settings, "risk", risk_id, "size", str(k), *_year(year)).standard_normal(n)
         loss += np.where(events > k, np.exp(centre + sigma * z), 0.0)
-    return RiskTrials(events=events, loss=loss * cost_factor)
+    share = settings.incident_size_dependence
+    for driver_id, struck in legs.items():
+        shared = incident_size(settings, driver_id, year)
+        if incident_order and driver_id in incident_order:
+            shared = shared[incident_order[driver_id]]
+        own = _stream(
+            settings, "risk", risk_id, "struck", driver_id, "size", *_year(year)
+        ).standard_normal(n)
+        z = share * shared + math.sqrt(1 - share**2) * own
+        loss += np.where(struck > 0, np.exp(centre + sigma * z), 0.0)
+    return RiskTrials(events=total, loss=loss * cost_factor)
+
+
+def incident_size(settings: Settings, driver_id: str, year: int = 1) -> np.ndarray:
+    """How large an incident is in each trial, against what is usual: one
+    draw for the driver, shared by every risk it strikes, so that their
+    losses are large or small together."""
+    return _stream(settings, "driver", driver_id, "incident", "size", *_year(year)).standard_normal(
+        settings.trials
+    )
 
 
 def raise_factor(
@@ -441,11 +524,18 @@ def cache_key(
         "beliefs": beliefs.model_dump(),
         "links": [
             [link.frequency_multiplier, driver_signature(drivers, link.driver_id), link.requires]
+            + (
+                [link.severity_multiplier, link.strikes]
+                if link.severity_multiplier is not None or link.strikes is not None
+                else []
+            )
             for link in links
         ],
         "seed": settings.master_seed,
         "trials": settings.trials,
     }
+    if any(link.strikes is not None for link in links):
+        doc["incident_size_dependence"] = settings.incident_size_dependence
     if controls:
         doc["controls"] = [
             [
