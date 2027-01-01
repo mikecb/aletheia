@@ -886,11 +886,16 @@ def build_server(
         reasoning: str | None = None,
         source: dict[str, Any] | None = None,
         confidence: float | None = None,
+        year: int | None = None,
     ) -> dict:
         """Evidence about how likely a driver is, which moves every risk that
         depends on it. kind "observed": `observations` {years, occurred}, the
         number of years looked at and in how many the condition was present;
-        applied at once. kind "judged": your `confidence` and `reasoning`, and
+        applied at once. For one calendar year, give {years: 1, occurred: 0
+        or 1} and `year`: each year is recorded once, a year still running
+        only as present, and those years are the record that the driver's
+        links and its staying are scored against (`record` on get_risk's
+        links, `stays_record` on get_driver). kind "judged": your `confidence` and `reasoning`, and
         either `observations` it is worth (fractions allowed) or a
         `likelihood_ratio` with a `threshold` probability (the information is
         that many times as probable if the driver's yearly probability is at
@@ -911,6 +916,7 @@ def build_server(
             reasoning,
             source,
             confidence,
+            year,
         )
 
     # --- decisions ---

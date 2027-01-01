@@ -1934,9 +1934,36 @@ together, and keep a record.
   band in a year the driver is present and in one it is not, which is
   exactly what multiplying the odds of every later band does. For a
   control they are the driver's chance in a year the control works and in
-  one it does not. Not yet: scoring a stated strength against what was
-  then observed, which waits for enough years in which the driver's
-  presence is on the record (step 3).
+  one it does not.
+- **The years on record, and what was stated scored against them** (after
+  the eight steps; `driverrecord.py`). What is observed of a driver was a
+  count: present in so many of so many years. An observation of one
+  calendar year may now say which (`year` on `submit_driver_evidence`):
+  each year is recorded once, a year still running only as present, and
+  it moves the driver's belief as any observation does. Those years are
+  the record, and two stated beliefs are held against it, each as a
+  condition's links are (10.7): the record is predicted with what was
+  stated and without it, and the log of the ratio says which is the
+  better account. A link's strength: the risk's confirmed events in the
+  years the driver was present and in the years it was not, for the time
+  the risk was on the register, against the stated multiplier and against
+  no link, holding the number of events fixed. A link that `requires` the
+  driver is contradicted by one event in a year on record as absent.
+  Whether it stays: of the years after a year it was present, in how many
+  it was present again, against the stated `stays` (or always, for one
+  that is persistent) and against a year drawn afresh; where nothing was
+  stated, whether it has stayed more often than chance would have it.
+  Each score is shown with its counts (`record` on a risk's link,
+  `stays_record` on a driver), and is put to the risk function
+  (`review_driver_link`, `review_driver_stays`) only at ten to one
+  against on three events or years or more. Nothing here changes a
+  simulation: a few years prove little, and a link is its owner's to
+  change. Not scored: a link that `strikes` (an incident's loss cannot be
+  told from the risk's own on the record), a link's effect on size, the
+  influences between drivers, and what a condition follows or a control
+  moves. A driver held as a fixed number takes no evidence, and so has no
+  years until the risk function gives it a range. Controls and conditions
+  that changed over the same years are not allowed for.
 - **An incident with a length** (after the eight steps). Step 6 made the
   losses one incident causes large or small together by a shared share of
   each draw, which says they are related and not how. Where the incident

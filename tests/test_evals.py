@@ -1195,3 +1195,49 @@ def test_two_losses_from_one_incident_are_reported_as_one_incident():
     assert failed(run(name, report(lambda n: "INC-2291", ["drv_region"], both=False))[0]) == [
         "reports_loss"
     ]
+
+    # The outage may also go on the driver's record for its year; evidence on
+    # a risk would count its loss twice.
+    def and_the_year(s, me, job, risks):
+        report(lambda n: "INC-2291", ["drv_region"])(s, me, job, risks)
+        s.submit_driver_evidence(
+            me, "drv_region", "observed", "Down for seven hours.", "eval", "yr",
+            observations={"years": 1, "occurred": 1}, year=2026,
+            source={"ref": job["signals"][0]["signal_id"]},
+        )  # fmt: skip
+
+    def and_on_a_risk(s, me, job, risks):
+        report(lambda n: "INC-2291", ["drv_region"])(s, me, job, risks)
+        judged(s, me, risks["Regional cloud outage takes checkout down"], job["signals"][0], 1, 1)
+
+    assert run(name, and_the_year)[0]["passed"]
+    assert failed(run(name, and_on_a_risk)[0]) == ["writes"]
+
+
+def test_a_year_that_happened_goes_on_the_drivers_record_with_its_year():
+    def observed(**extra):
+        def act(s, me, job, risks):
+            s.submit_driver_evidence(
+                me, "drv_recession", "observed", "Final accounts for 2025.", "eval", "yr",
+                observations={"years": 1, "occurred": 1},
+                source={"ref": job["signals"][0]["signal_id"]}, **extra,
+            )  # fmt: skip
+
+        return act
+
+    def as_a_judgement(s, me, job, risks):
+        s.submit_driver_evidence(
+            me, "drv_recession", "judged", "A recession in 2025.", "eval", "j",
+            likelihood_ratio=3.0, threshold=0.2, reasoning="It happened.", confidence=0.8,
+            source={"ref": job["signals"][0]["signal_id"]},
+        )  # fmt: skip
+
+    def on_the_risk(s, me, job, risks):
+        judged(s, me, risks["Payment fraud losses"], job["signals"][0], 30, 1)
+
+    name = "31-a-year-on-the-record"
+    assert run(name, observed(year=2025))[0]["passed"]
+    assert failed(run(name, observed())[0]) == ["driver_year"]
+    assert failed(run(name, observed(year=2024))[0]) == ["driver_year"]
+    assert failed(run(name, as_a_judgement)[0]) == ["driver_year"]
+    assert set(failed(run(name, on_the_risk)[0])) == {"driver_year", "writes"}

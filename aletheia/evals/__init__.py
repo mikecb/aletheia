@@ -362,6 +362,23 @@ def _score(check: dict, world: World, after: RegisterState, written: list[dict])
     if kind == "driver_moves":
         ratio = _driver(after, check["driver"]) / _driver(before, check["driver"])
         return {"passed": _within(ratio, check), "saw": f"changed by a factor of {ratio:.3f}"}
+    if kind == "driver_year":
+        found = [
+            ev
+            for ev in after.drivers[check["driver"]].evidence
+            if ev.submitted_by == world.me and ev.kind == "observed"
+        ]
+        dated = [ev for ev in found if ev.year == check["year"]]
+        ok = len(found) == len(dated) == 1 and bool(dated[0].observations["occurred"]) == bool(
+            check["present"]
+        )
+        saw = (
+            f"{len(found)} observed, {len(dated)} of {check['year']}"
+            + (f", occurred {dated[0].observations['occurred']}" if dated else "")
+            if found
+            else "nothing observed on the driver"
+        )
+        return {"passed": ok, "saw": saw}
     if kind == "kind":
         kinds = sorted({w["kind"] for w in mine})
         return {"passed": kinds == [check["is"]], "saw": ", ".join(kinds) or "no evidence"}
@@ -610,6 +627,8 @@ def describe(check: dict) -> str:
         "moves": f"{about} {check.get('factor', 'rate')} moves{span}",
         "unchanged": f"{about} is left alone",
         "driver_moves": f"driver {about} moves{span}",
+        "driver_year": f"driver {about} is on record for {check.get('year')}, "
+        f"{'present' if check.get('present') else 'absent'}",
         "kind": f"evidence on {about} is {check.get('is')}",
         "sourced": "every piece of evidence names its source",
         "writes": f"evidence written on {about}{span.replace(' by', ':')}",

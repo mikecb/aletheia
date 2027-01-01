@@ -13,6 +13,7 @@ import numpy as np
 from . import (
     calibration,
     dependence,
+    driverrecord,
     inference,
     pooling,
     simulation,
@@ -202,6 +203,7 @@ class ReadMixin:
         items += self._ended_third_parties(state, mine)
         items += self._third_party_gaps(state, principal)
         items += self._possible_links(state, principal)
+        items += self._driver_records(state, principal)
         if "risk_function" in self._roles(state, principal):
             for tier, scored in sorted(
                 ((state.calibration or {}).get("tier_prices") or {}).items()
@@ -1467,6 +1469,64 @@ class ReadMixin:
                 )
         return out
 
+    def _link_record(self, state: RegisterState, risk, link) -> dict:
+        """What the years on record say of a link's strength, where the
+        driver has any while the risk was on the register."""
+        found = driverrecord.link(state, risk, link, self.store.clock())
+        return {"record": found} if found else {}
+
+    def _driver_records(self, state: RegisterState, principal: Principal) -> list[dict]:
+        """For the risk function: what was stated about a driver that the
+        years on record are ten to one against (DESIGN 10.12)."""
+        if "risk_function" not in self._roles(state, principal):
+            return []
+        items = []
+
+        def since(d) -> str:
+            # When its latest year went on the record.
+            return max(ev.recorded_at for ev in d.evidence if ev.year is not None).isoformat()
+
+        for d in sorted(state.drivers.values(), key=lambda d: d.id):
+            found = driverrecord.stays(d)
+            if found and found["flagged"]:
+                items.append(
+                    {
+                        "type": "review_driver_stays",
+                        "driver_id": d.id,
+                        "name": d.name,
+                        "record": found,
+                        "how": "Look at get_driver's years_on_record. Set what the record "
+                        "supports with set-driver (stays, or a range where unsure), or "
+                        "leave it where the years are too few to trust.",
+                        "since": since(d),
+                    }
+                )
+        now = self.store.clock()
+        for risk in sorted(state.active_risks(), key=lambda r: r.id):
+            for link in risk.spec.drivers:
+                found = driverrecord.link(state, risk, link, now)
+                if found and found["flagged"] and link.driver_id in state.drivers:
+                    items.append(
+                        {
+                            "type": "review_driver_link",
+                            "risk_id": risk.id,
+                            "title": risk.spec.title,
+                            "scope": self._scope_name(state, risk.scope_id),
+                            "owner": state.scopes[risk.scope_id].owner,
+                            "driver_id": link.driver_id,
+                            "driver": state.drivers[link.driver_id].name,
+                            "frequency_multiplier": link.frequency_multiplier,
+                            "requires": link.requires,
+                            "record": found,
+                            "how": "The risk's events have not fallen in the years the "
+                            "link says. Its owner can propose the link the record "
+                            "supports, with a range where unsure; a few years prove "
+                            "little either way.",
+                            "since": since(state.drivers[link.driver_id]),
+                        }
+                    )
+        return items
+
     @staticmethod
     def _hourly_offer(state: RegisterState, risk, link) -> dict:
         """For a link that strikes, on a driver whose incident has a length,
@@ -1690,6 +1750,7 @@ class ReadMixin:
                     if v is not None or k not in self._LINK_AS_SAID
                 }
                 | self._hourly_offer(state, risk, link)
+                | self._link_record(state, risk, link)
                 for link in risk.spec.drivers
             ],
             # The Nomos systems it bears on, as Nomos's catalog last said.
@@ -2467,6 +2528,17 @@ class ReadMixin:
                 if link.driver_id == d.id and self._can_see(state, principal, r.scope_id)
             ],
         }
+        on_record = driverrecord.years(d)
+        if on_record:
+            # The calendar years it is on record for, and what they say of
+            # whether it stays once present.
+            out["years_on_record"] = {
+                "present": sorted(y for y, x in on_record.items() if x),
+                "absent": sorted(y for y, x in on_record.items() if not x),
+            }
+            found = driverrecord.stays(d)
+            if found:
+                out["stays_record"] = found
         moved_by = self._movers_view(state, driver=d)
         if moved_by:
             # Controls that act on the driver itself in the years they work.

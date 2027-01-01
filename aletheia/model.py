@@ -116,6 +116,9 @@ class Evidence(Model):
     # measured in when they were run, by condition id.
     in_bands: dict[str, str] = {}
     reasoning: str = ""
+    # For an observation of a driver in one calendar year: which year. These
+    # are the record of when the driver was present (driverrecord.py).
+    year: int | None = None
     auto_applied: bool = False
     job_id: str | None = None
     summary: str
