@@ -1724,8 +1724,7 @@ Built in four steps, each its own change:
 
 Designed 2027-01-01, from a review of the literature
 (`docs/driver-network-review.md`; the sources and how each was read are in
-`docs/research/driver-network/`). Status: steps 1 to 4 and 6 to 8 are built;
-step 5 is designed here only as far as what it is.
+`docs/research/driver-network/`). Status: all eight steps are built.
 
 The review's finding is that the network's form is the one to keep.
 Dependence built from named shared causes, each a judgement about one thing
@@ -1897,12 +1896,40 @@ together, and keep a record.
   again. A pair is offered once, under the first system it shares. Third
   parties are asked about in their own actions (step 4).
 
-What follows, to be designed when it is taken up:
+- **How a link is asked for** (step 5). A multiplier is hard to judge and
+  easy to anchor on. What a person can judge is how often something
+  happens in one kind of year and in another. So a link may be said that
+  way, and the multiplier follows:
+  - a risk's link to a driver as `frequency_with` and `frequency_without`:
+    how often the risk happens in a year the driver is present, and in a
+    year it is not. The multiplier is their ratio.
+  - a driver's influence on another as `chance_with` and `chance_without`:
+    the second driver's chance in a year the first is present, and in a
+    year it is not. The multiplier is the ratio of their odds.
 
-5. **How an edge is asked for.** As two chances (of the effect with the
-   cause and without it) from which the multiplier follows, with the implied
-   chance when every cause is present shown back, and a range on the
-   strength, scored later as every range is.
+  Both figures are kept as said and shown with the link, so that a later
+  reader sees the judgement and not only what was derived from it. Giving
+  the multiplier outright still works; giving both is refused where they
+  disagree.
+
+  *What the links add up to is shown back.* Multipliers stack, and the
+  product is a claim nobody was asked about. `get_risk` gives
+  `with_every_driver_present`: how many times as frequent, and how many
+  events a year, when every driver that makes the risk likelier is present
+  at once. `get_driver` gives `chance_with_every_influence` likewise. Where
+  that figure is absurd, a link is too strong, or the causes are not
+  separate.
+
+  *A range on the strength.* A link may carry a `multiplier_range`. The
+  strength is then drawn once for a simulated future, around the stated
+  multiplier and as wide as the range, and kept for all its years, as every
+  other belief is. Being unsure how much a driver matters then widens the
+  tail in the years the driver is present and changes nothing in the
+  others. With a range and nothing else, the multiplier is the range's
+  middle as a ratio. Not yet: scoring a stated strength against what was
+  then observed, which waits for enough years in which the driver's
+  presence is on the record (step 3), and the same two ways of saying it
+  for the drivers a condition follows and the drivers a control moves.
 
 ## 11. Phasing
 

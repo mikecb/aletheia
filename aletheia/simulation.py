@@ -95,7 +95,19 @@ def simulate_driver(
         odds = (
             p
             / (1 - p)
-            * np.where(influences_on[influence.driver_id], influence.odds_multiplier, 1.0)
+            * np.where(
+                influences_on[influence.driver_id],
+                strength(
+                    settings,
+                    influence.odds_multiplier,
+                    influence.multiplier_range,
+                    "driver",
+                    driver.id,
+                    "influence",
+                    influence.driver_id,
+                ),
+                1.0,
+            )
         )
         p = odds / (1 + odds)
     if moved is not None:
@@ -112,6 +124,18 @@ def simulate_driver(
         held = _uniform(settings, "driver", driver.id, "stays", *_year(year)) < chance
         present = present | (was_present & held)
     return present
+
+
+def strength(settings: Settings, multiplier: float, around: Range | None, *key: str):
+    """A link's multiplier in each trial: the number, or where a range on it
+    is given, a draw made once for a trial and kept for all its years, from
+    a belief centred on the number and as wide as the range."""
+    if around is None:
+        return multiplier
+    width = stats.norm.ppf((1 + around.confidence) / 2)
+    sigma = (math.log(around.high) - math.log(around.low)) / (2 * width)
+    z = stats.norm.ppf(_uniform(settings, *key, "strength"))
+    return multiplier * np.exp(sigma * z)
 
 
 def stays(settings: Settings, kind: str, key: str, number: float | None, belief: Range | None):
@@ -235,7 +259,11 @@ def driver_signature(drivers: dict[str, Driver], driver_id: str) -> list:
         d.id,
         d.probability,
         belief.model_dump() if belief else None,
-        [[driver_signature(drivers, i.driver_id), i.odds_multiplier] for i in d.influenced_by],
+        [
+            [driver_signature(drivers, i.driver_id), i.odds_multiplier]
+            + ([i.multiplier_range.model_dump()] if i.multiplier_range else [])
+            for i in d.influenced_by
+        ],
     ]
 
 
@@ -317,7 +345,16 @@ def _events(
     for link in links:
         # Without a driver it requires, the risk cannot happen.
         absent = 0.0 if link.requires else 1.0
-        rate = rate * np.where(driver_on[link.driver_id], link.frequency_multiplier, absent)
+        by = strength(
+            settings,
+            link.frequency_multiplier,
+            link.multiplier_range,
+            "risk",
+            risk_id,
+            "link",
+            link.driver_id,
+        )
+        rate = rate * np.where(driver_on[link.driver_id], by, absent)
     cost_factor = np.ones(n)
     for link in links:
         if link.severity_multiplier is not None:
@@ -561,6 +598,7 @@ def cache_key(
                 if link.severity_multiplier is not None or link.strikes is not None
                 else []
             )
+            + ([link.multiplier_range.model_dump()] if link.multiplier_range else [])
             for link in links
         ],
         "seed": settings.master_seed,

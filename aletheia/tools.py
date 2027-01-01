@@ -499,7 +499,11 @@ def build_server(
         severity_multiplier (each loss that many times as large in a year the
         driver is present) and strikes (the driver being present is one
         incident, with this chance of causing a loss here, in the same year
-        as on every other risk it strikes)], optional apportionment
+        as on every other risk it strikes); the strength may be said as
+        frequency_with and frequency_without (events per year in a year the
+        driver is present, and in one it is not) in place of the multiplier,
+        and may carry multiplier_range ({low, high}) where it is unsure],
+        optional apportionment
         {scope_id: share} summing to 1, optional starts_on (a date, for a
         risk that cannot happen before it, such as a rule taking effect),
         optional exposure_lasts_years (for a risk whose exposure is banked:
@@ -1153,7 +1157,10 @@ def build_server(
         the risk function to commit in person. `what` is driver, condition,
         indicator or harm_class; `spec` is what `list_drivers`,
         `get_condition` and `list_harm_classes` show for one: a driver's id,
-        name and probability or range, and for one that tends to last
+        name and probability or range, influenced_by ([{driver_id,
+        odds_multiplier}], or said as chance_with and chance_without: its
+        chance in a year the other is present, and in one it is not; with
+        multiplier_range where the strength is unsure), and for one that tends to last
         once present, stays (the chance it is held over a year) or stays_range;
         a condition's id, name, scope_id, bands, chances and stays (or
         stays_range), and `follows` ([{driver_id,
