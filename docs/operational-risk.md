@@ -51,6 +51,31 @@ Each event is a signal identified by its id, read once, so that it is not
 reported twice. A later revision of an event's amounts is not read again;
 correct it on the loss event when it is confirmed.
 
+#### Outages
+
+A loss may say which system was down and for how long. The risk function
+gives each criticality tier a price for an hour down, as a range, in person:
+
+```sh
+uv run aletheia set-tier-price --as rita --tier tier_1 --low 10000 --high 40000 \
+    --rationale "Business impact analysis, 2026"
+```
+
+A loss reported with a system and hours and no cost is then offered one:
+the tier's price times the hours. The offer counts for nothing until a
+person confirms the event, at the middle of the range or with the cost they
+know (DESIGN 10.10). The price sets no risk's magnitude.
+
+```sh
+uv run aletheia report-loss --as alice --kind loss --on 2027-03-02 --risk <risk_id> \
+    --system sys_01JE6Z3K8Q --hours 3 --cost-from-tier --summary "Checkout down"
+uv run aletheia confirm-loss <event_id> --as alice --cost-from-tier   # or --cost 75000
+```
+
+The `list_systems` tool shows each system's tier and what an hour of it down is
+priced at, and the tiers with no price. A loss log has no column for hours
+yet: an outage in it is reported with whatever cost the log gives.
+
 ### Key risk indicators
 
 ```sh

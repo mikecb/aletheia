@@ -1,0 +1,202 @@
+"""Outages priced by tier (DESIGN 10.10, step 1): the price of an hour down
+for each tier, a loss that names what was down and for how long, and the
+cost offered to whoever confirms it."""
+
+import pytest
+
+from aletheia import connectors
+from aletheia.state import fold
+from tests.conftest import agent, person
+from tests.test_calibration import err, report
+from tests.test_horae_feeds import line
+from tests.test_nomos_catalog import catalog  # noqa: F401
+from tests.test_nomos_feeds import publisher  # noqa: F401
+from tests.test_web import Browser, idp  # noqa: F401
+
+PRICE = {"low": 10_000, "high": 40_000}  # the geometric middle is 20,000
+
+
+@pytest.fixture
+def priced(company, catalog):  # noqa: F811
+    """sys_A (Payments) is tier 1, priced; sys_B (Ledger) is tier 2, not."""
+    out = company.service.set_tier_price(person("rita"), "tier_1", PRICE, "BIA 2026", "p1")
+    assert out["per_hour"]["low"] == "10000" and out["was"] is None
+    return company
+
+
+def test_the_risk_function_prices_a_tier_in_person(company, catalog):  # noqa: F811
+    s = company.service
+    assert err(s.set_tier_price, agent("rita"), "tier_1", PRICE, "r", "k").code == (
+        "not_permitted_for_tier"
+    )
+    assert err(s.set_tier_price, person("pat"), "tier_1", PRICE, "r", "k").code == (
+        "not_permitted_for_tier"
+    )
+    assert err(s.set_tier_price, person("rita"), "tier_9", PRICE, "r", "k").code == "invalid_input"
+    for bad in ({"low": 0, "high": 5}, {"low": 9, "high": 3}, {"low": 1, "high": float("inf")}):
+        assert err(s.set_tier_price, person("rita"), "tier_1", bad, "r", "k").code == (
+            "invalid_input"
+        )
+    view = s.list_systems(agent("pat"))
+    assert view["tier_prices"] == {} and view["tiers_not_priced"] == ["tier_1", "tier_2", "tier_3"]
+
+    s.set_tier_price(person("rita"), "tier_1", PRICE, "BIA 2026", "p1")
+    again = s.set_tier_price(person("rita"), "tier_1", PRICE | {"high": 50_000}, "Revised", "p2")
+    assert again["was"]["high"] == "40000" and again["per_hour"]["high"] == "50000"
+    view = s.list_systems(agent("pat"))
+    systems = {x["system_id"]: x for x in view["systems"]}
+    assert systems["sys_A"]["hour_down_costs"]["high"] == "50000"
+    assert systems["sys_A"]["hour_down_costs"]["set_by"] == "rita"
+    assert systems["sys_B"]["hour_down_costs"] is None  # tier 2 has no price
+    assert view["tiers_not_priced"] == ["tier_2", "tier_3"]
+    assert s.verify()["consistent"]
+    assert fold(company.store.entries()).tier_prices["tier_1"].per_hour.high == 50_000
+
+
+def test_a_loss_with_hours_and_no_cost_is_offered_one_and_counts_as_confirmed(priced):
+    s, rid = priced.service, priced.risks["outage"]
+    before = s.get_risk(agent("pat"), rid)
+    out = report(priced, agent("pat"), "o1", risk_id=rid, system="sys_A", hours=3)
+    assert out["outcome"] == "pending_confirmation"
+    assert out["offered_cost"] | {"how": ""} == {
+        "low": "30000", "middle": "60000", "high": "120000", "tier": "tier_1",
+        "per_hour": {"low": "10000", "high": "40000"}, "hours": 3.0, "how": "",
+    }  # fmt: skip
+    # An offer moves nothing.
+    assert s.get_risk(agent("pat"), rid) == before
+    (item,) = s.list_my_actions(agent("pat"))["actions"]
+    assert item["cost"] is None and item["offered_cost"]["middle"] == "60000"
+    assert item["system"]["name"] == "Payments" and item["hours"] == 3
+
+    done = s.decide_loss(person("pat"), out["event_id"], cost_from_tier=True)
+    assert done["cost"] == "60000" and done["cost_from"]["tier"] == "tier_1"
+    (event,) = s.list_losses(agent("pat"))["loss_events"]
+    assert event["cost"] == "60000" and event["offered_cost"] is None
+    assert event["cost_from"]["per_hour"] == {"low": 10_000, "high": 40_000}
+    after = s.get_risk(agent("pat"), rid)
+    assert after["evidence_count"] == before["evidence_count"] + 2  # frequency and magnitude
+    # A later change of price does not move a cost already confirmed.
+    s.set_tier_price(person("rita"), "tier_1", {"low": 1, "high": 2}, "Wrong", "p2")
+    assert s.list_losses(agent("pat"))["loss_events"][0]["cost"] == "60000"
+    assert s.verify()["consistent"]
+
+
+def test_the_cost_that_counts_is_the_one_confirmed(priced):
+    s, rid = priced.service, priced.risks["outage"]
+    offered = report(priced, agent("pat"), "o1", risk_id=rid, system="sys_A", hours=3)
+    done = s.decide_loss(person("pat"), offered["event_id"], cost=75_000)
+    assert done["cost"] == "75000" and done["cost_from"] is None
+
+    # A loss with its own cost is offered nothing, and keeps it unless the
+    # person confirming knows better.
+    own = report(priced, agent("pat"), "o2", risk_id=rid, system="sys_A", hours=3, cost=5_000)
+    assert "offered_cost" not in own
+    assert err(s.decide_loss, person("pat"), own["event_id"], cost_from_tier=True).code == (
+        "invalid_input"
+    )
+    assert s.decide_loss(person("pat"), own["event_id"])["status"] == "confirmed"
+    third = report(priced, agent("pat"), "o3", risk_id=rid, cost=5_000)
+    assert s.decide_loss(person("pat"), third["event_id"], cost=9_000)["cost"] == "9000"
+    costs = {e["cost"] for e in s.list_losses(agent("pat"))["loss_events"]}
+    assert costs == {"75000", "5000", "9000"}
+
+    e = report(priced, agent("pat"), "o4", risk_id=rid, system="sys_A", hours=1)["event_id"]
+    assert err(s.decide_loss, person("pat"), e, "reject", cost=5).code == "invalid_input"
+    assert err(s.decide_loss, person("pat"), e, cost=-1).code == "invalid_input"
+    assert err(s.decide_loss, person("pat"), e, cost=5, cost_from_tier=True).code == (
+        "invalid_input"
+    )
+    assert s.verify()["consistent"]
+
+
+def test_nothing_is_offered_without_a_price_hours_or_a_loss(priced):
+    s, rid = priced.service, priced.risks["outage"]
+    no_price = report(priced, agent("pat"), "n1", risk_id=rid, system="sys_B", hours=3)
+    no_hours = report(priced, agent("pat"), "n2", risk_id=rid, system="sys_A")
+    near = report(priced, agent("pat"), "n3", risk_id=rid, system="sys_A", hours=3,
+                  kind="near_miss")  # fmt: skip
+    for out in (no_price, no_hours, near):
+        assert "offered_cost" not in out
+        assert err(s.decide_loss, person("pat"), out["event_id"], cost_from_tier=True).code == (
+            "invalid_input"
+        )
+    assert err(s.decide_loss, person("pat"), near["event_id"], cost=5).code == "invalid_input"
+    assert err(report, priced, agent("pat"), "n4", risk_id=rid, hours=3).code == "invalid_input"
+    assert err(report, priced, agent("pat"), "n5", risk_id=rid, system="sys_Z").code == (
+        "invalid_input"
+    )
+    for hours in (0, -1, 9000, float("nan")):
+        assert err(report, priced, agent("pat"), "n6", risk_id=rid, system="sys_A",
+                   hours=hours).code == "invalid_input"  # fmt: skip
+
+
+def test_a_person_reporting_may_take_the_offer_at_once(priced):
+    s, rid = priced.service, priced.risks["outage"]
+    assert err(report, priced, agent("pat"), "a1", risk_id=rid, system="sys_A", hours=2,
+               cost_from_tier=True).code == "invalid_input"  # fmt: skip
+    out = report(priced, person("pat"), "a2", risk_id=rid, system="sys_A", hours=2,
+                 cost_from_tier=True)  # fmt: skip
+    assert out["outcome"] == "applied" and out["cost"] == "40000"
+    assert "offered_cost" not in out
+    # Without it the report counts as before, with no cost, and says what was offered.
+    plain = report(priced, person("pat"), "a3", risk_id=rid, system="sys_A", hours=2)
+    assert plain["outcome"] == "applied" and plain["offered_cost"]["how"].startswith("Not taken")
+    events = {e["event_id"]: e for e in s.list_losses(agent("pat"))["loss_events"]}
+    assert events[plain["event_id"]]["cost"] is None
+    assert events[plain["event_id"]]["offered_cost"] is None
+    assert s.verify()["consistent"]
+
+
+def test_an_anomaly_says_how_long_it_lasted_and_its_systems_tier(priced):
+    s = priced.service
+    lines = [line(1, "upsert", "open", system="sys_A"), line(2, "retire", "closed", system="sys_A"),
+             line(3, "upsert", "open", n=9, system="sys_B"),
+             line(4, "upsert", "open", n=10, system=None)]  # fmt: skip
+    signals, _ = connectors.horae_anomalies(lines)
+    assert "Lasted: 0.75 hours" in signals[1]["body"] and "Lasted" not in signals[0]["body"]
+    s.ingest("horae", priced.platform, signals)
+    bodies = {k.split(":", 1)[1]: v.body for k, v in priced.store.read().signals.items()}
+    assert (
+        "System sys_A (Payments) is tier_1; a loss that names it and its hours down is "
+        in (bodies["horae:default:anomaly:412:closed"])
+    )
+    assert (
+        "System sys_B (Ledger) is tier_2; its tier has no price."
+        in (bodies["horae:default:anomaly:9:open"])
+    )
+    assert "is tier" not in bodies["horae:default:anomaly:10:open"]
+
+
+def test_the_approvals_page_offers_the_cost_and_takes_one(priced, idp):  # noqa: F811
+    s, rid = priced.service, priced.risks["outage"]
+    browser = Browser(priced, idp)
+    first = report(priced, agent("pat"), "w1", risk_id=rid, system="sys_A", hours=3)
+    second = report(priced, agent("pat"), "w2", risk_id=rid, system="sys_A", hours=3,
+                    summary="another")  # fmt: skip
+    browser.sign_in("pat")
+    page = browser.client.get("/approvals").text
+    assert "Payments (tier 1)" in page and "was down for 3 hour(s)" in page
+    assert "30,000 to 120,000" in page and "Confirm at 60,000</button>" in page
+
+    def post(event, **data):
+        return browser.client.post(
+            f"/losses/{event['event_id']}", data={"csrf": browser.csrf(), **data}
+        ).headers["location"]
+
+    assert "at%20a%20cost%20of%2060%2C000" in post(first, decision="confirm_offered")
+    assert "not%20a%20number" in post(second, decision="confirm", cost="lots")
+    assert "at%20a%20cost%20of%2081%2C500" in post(second, decision="confirm", cost="81,500")
+    costs = {e["cost"] for e in s.list_losses(agent("pat"))["loss_events"]}
+    assert costs == {"60000", "81500"}
+
+
+def test_the_tool_takes_the_system_and_hours(priced):
+    from aletheia.model import Principal
+    from aletheia.tools import build_server
+    from tests.test_tools import tool
+
+    out = tool(build_server(priced.service, Principal(id="pat")), "report_loss_event", kind="loss",
+               occurred_on=priced.store.clock.now.date().isoformat(), summary="down",
+               rationale="seen", idempotency_key="t1", risk_id=priced.risks["outage"],
+               system="sys_A", hours=1.5)  # fmt: skip
+    assert out["offered_cost"]["middle"] == "30000"

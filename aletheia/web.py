@@ -396,9 +396,19 @@ decide{% endif %}.</p>
  on {{ e.occurred_at[:10] }}{% if e.cost %}, cost {{ e.cost|money }}{% endif %}
  {% if e.risk %}· {{ e.risk }}{% else %}· matches no risk{% endif %}{% if e.scope %} · {{ e.scope }}{% endif %}</p>
 <p class="muted">Reported by {{ e.reported_by }}: “{{ e.untrusted_summary }}”</p>
-<p>{% if fresh %}<form class="inline" method="post" action="/losses/{{ e.event_id }}">
+{% if e.system %}<p>{{ e.system.name or e.system.system_id }}{% if e.system.tier %} ({{ e.system.tier|replace("_", " ") }}){% endif %}
+{% if e.hours %} was down for {{ "%g"|format(e.hours) }} hour(s){% endif %}.</p>{% endif %}
+{% if e.offered_cost %}<p>No cost was reported. At the price of {{ e.offered_cost.tier|replace("_", " ") }}
+ ({{ e.offered_cost.per_hour.low|money }} to {{ e.offered_cost.per_hour.high|money }} an hour), that comes to
+ {{ e.offered_cost.low|money }} to {{ e.offered_cost.high|money }}. The cost that counts is the one you confirm.</p>{% endif %}
+<p>{% if fresh %}{% if e.offered_cost %}<form class="inline" method="post" action="/losses/{{ e.event_id }}">
+<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="confirm_offered">
+<button class="primary">Confirm at {{ e.offered_cost.middle|money }}</button></form>
+{% endif %}<form class="inline" method="post" action="/losses/{{ e.event_id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="confirm">
-<button class="primary">Confirm it happened</button></form>
+{% if e.kind == "loss" %}<input name="cost" inputmode="decimal" size="12" aria-label="Cost, if you know it"
+ placeholder="{{ "Cost you know" if e.cost or e.offered_cost else "Cost, if known" }}"> {% endif %}
+<button{% if not e.offered_cost %} class="primary"{% endif %}>Confirm it happened</button></form>
 <form class="inline" method="post" action="/losses/{{ e.event_id }}">
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="decision" value="reject">
 <button>Reject</button></form>{% else %}{{ again("confirm or reject") }}{% endif %}</p></div>{% endfor %}{% endblock %}""",
@@ -1040,8 +1050,21 @@ def create_app(
 
     @in_person
     async def decide_loss(request: Request, decision: str):
-        out = service.decide_loss(request.state.who, request.path_params["event_id"], decision)
-        return f"The loss event was {out['status']}."
+        given = str((await request.form()).get("cost", "")).replace(",", "").strip()
+        try:
+            cost = float(given) if given and decision == "confirm" else None
+        except ValueError:
+            return "That cost is not a number. Nothing was changed."
+        offered = decision == "confirm_offered"
+        out = service.decide_loss(
+            request.state.who,
+            request.path_params["event_id"],
+            "confirm" if offered else decision,
+            cost,
+            offered,
+        )
+        priced = f", at a cost of {_money(out['cost'])}" if out.get("cost") else ""
+        return f"The loss event was {out['status']}{priced}."
 
     # --- the first-run claim (STACK 8) ---
 

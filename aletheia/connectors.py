@@ -24,7 +24,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from . import http
-from .model import AletheiaError
+from .model import TIERS, AletheiaError
 
 KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 USER_AGENT = "aletheia-connector"
@@ -974,7 +974,15 @@ def horae_anomalies(
                 "already a signal of its own if that event was read; weigh it once."
             )
         if status == "closed" and record.get("end_time"):
-            lines_out.append(f"Ended: {_when(where, number, record['end_time'], 'end_time')}")
+            ended = _when(where, number, record["end_time"], "end_time")
+            lines_out.append(f"Ended: {ended}")
+            lasted = (
+                datetime.fromisoformat(ended) - datetime.fromisoformat(began)
+            ).total_seconds() / 3600
+            if lasted > 0:
+                # If it was an outage, these are the hours to report with it
+                # (DESIGN 10.10). An anomaly by itself is not one.
+                lines_out.append(f"Lasted: {lasted:.2g} hours")
         lines_out.append(
             "Observational: Horae saw this depart from its forecast; it has not been "
             "tested as a cause of anything."
@@ -1061,10 +1069,6 @@ def nomos_inventory_changes(
 def _ignored(record: dict, patterns: list[str]) -> bool:
     names = [str(record[k]).lower() for k in ("entity", "entity_name", "series") if record.get(k)]
     return any(fnmatch.fnmatchcase(n, p) for n in names for p in patterns)
-
-
-# The criticality tiers a Nomos system may carry (Nomos DESIGN 11.1).
-TIERS = ("tier_1", "tier_2", "tier_3")
 
 
 def nomos_catalog(lines, where: str = "catalog") -> tuple[list[dict], str | None]:

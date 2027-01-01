@@ -589,13 +589,19 @@ def build_server(
         scope_id: str | None = None,
         cost: float | None = None,
         cost_to_others: float | None = None,
+        system: str | None = None,
+        hours: float | None = None,
     ) -> dict:
         """Report something that actually happened: a loss (with its cost if
         known, and what it cost people outside the company if that is known)
         or a near miss. Name the risk it belongs to, or only the scope
-        if no risk in the register covers it. It updates estimates once a
-        person has confirmed it; an event that matches no risk is sent to a
-        discovery agent."""
+        if no risk in the register covers it. Where a system was down, name
+        it (`system`, a Nomos system id from `list_systems`) and give the
+        `hours` it was down: with no `cost`, the engine then offers the
+        person confirming it a cost from the price of the system's tier, so
+        do not work one out from the hours yourself. It updates estimates
+        once a person has confirmed it; an event that matches no risk is sent
+        to a discovery agent."""
         return call(
             service.report_loss_event,
             kind,
@@ -607,6 +613,8 @@ def build_server(
             scope_id,
             cost,
             cost_to_others,
+            system,
+            hours,
         )
 
     @server.tool()

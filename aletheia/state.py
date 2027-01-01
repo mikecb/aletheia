@@ -45,6 +45,7 @@ from .model import (
     System,
     ThirdParty,
     Tier,
+    TierPrice,
 )
 
 
@@ -86,6 +87,9 @@ class RegisterState(Model):
     obligations: dict[str, Obligation] = {}
     # Pallas's criticality tiers, by tier, and its third parties, by id.
     tiers: dict[str, Tier] = {}
+    # What an hour down costs for a system of each tier, set here by the
+    # risk function (DESIGN 10.10).
+    tier_prices: dict[str, TierPrice] = {}
     third_parties: dict[str, ThirdParty] = {}
     # The feeds Aletheia publishes that each reader, a service client of the
     # identity provider, may read (DESIGN 10.8): client id -> feeds.
@@ -499,9 +503,15 @@ def apply(state: RegisterState, entry: Entry) -> None:
             event = LossEvent(**p["event"])
             state.losses[event.id] = event
             _apply_loss_evidence(state, p)
+        case "tier_price_set":
+            price = TierPrice(**p["price"])
+            state.tier_prices[price.tier] = price
         case "loss_decided":
             event = state.losses[p["event_id"]]
             event.status, event.decided_by = p["status"], entry.principal
+            if "cost" in p:
+                # The figure its confirmer put in, or took from the tier's price.
+                event.cost, event.cost_from = p["cost"], p.get("cost_from")
             _apply_loss_evidence(state, p)
         case "quiet_period_applied":
             risk = state.risks[p["risk_id"]]

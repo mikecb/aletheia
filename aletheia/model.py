@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import math
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -412,6 +413,37 @@ class Tier(Model):
     updated_at: datetime
 
     _times_utc = field_validator("known_from", "updated_at")(_in_utc)
+
+
+# The criticality tiers a Nomos system may carry (Nomos DESIGN 11.1).
+TIERS = ("tier_1", "tier_2", "tier_3")
+
+
+class TierPrice(Model):
+    """What an hour of a system of a tier being down costs the company, as
+    the risk function put it (DESIGN 10.10). The tier's meaning is Pallas's
+    and a system's tier its owner's; only the price is held here."""
+
+    tier: str
+    per_hour: Range
+    set_by: str
+    set_at: datetime
+
+    _set_utc = field_validator("set_at")(_in_utc)
+
+    @model_validator(mode="after")
+    def _positive(self) -> TierPrice:
+        if self.per_hour.low <= 0:
+            raise ValueError("a price is a positive amount of money for an hour")
+        return self
+
+    def offer(self, hours: float) -> dict[str, float]:
+        """The cost of an outage of that many hours: the range, and its
+        middle (the most likely figure if one was given, or else the
+        geometric middle, since costs spread by ratio)."""
+        r = self.per_hour
+        middle = r.most_likely if r.most_likely is not None else math.sqrt(r.low * r.high)
+        return {"low": r.low * hours, "middle": middle * hours, "high": r.high * hours}
 
 
 class ThirdParty(Model):
@@ -1088,6 +1120,12 @@ class LossEvent(Model):
     # What it cost people outside the company, where that is known. It updates
     # the risk's loss to others, and nothing else.
     cost_to_others: float | None = None
+    # The Nomos system that was down, and for how many hours (DESIGN 10.10).
+    system: str | None = None
+    hours: float | None = Field(default=None, gt=0, le=8784)
+    # Where the cost came from when it was not the reporter's or the
+    # confirmer's own figure: the tier and price it was worked out from.
+    cost_from: dict[str, Any] | None = None
     summary: str = ""
     reported_by: str
     status: Literal["pending", "confirmed", "rejected"] = "pending"
@@ -1208,6 +1246,7 @@ EntryType = Literal[
     "systems_read",
     "obligations_read",
     "tiers_read",
+    "tier_price_set",
     "third_parties_read",
     "feed_granted",
     "control_results_counted",
