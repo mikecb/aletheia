@@ -198,6 +198,7 @@ class ReadMixin:
         items += self._unmet_obligations(state, principal, mine)
         items += self._unnamed_critical_systems(state, principal)
         items += self._ended_third_parties(state, mine)
+        items += self._third_party_gaps(state, principal)
         if "risk_function" in self._roles(state, principal):
             for tier, scored in sorted(
                 ((state.calibration or {}).get("tier_prices") or {}).items()
@@ -1302,6 +1303,64 @@ class ReadMixin:
                     }
                 )
         return out
+
+    def _third_party_gaps(self, state, principal: Principal) -> list[dict]:
+        """The risk function's actions on third parties (DESIGN 10.11): one
+        in use that no active risk reaches, those serving the most critical
+        systems first; and one reached by risks in several scopes where no
+        driver is shared across two of those scopes, which is a shared
+        condition nobody has modelled. Nothing is linked by itself."""
+        if "risk_function" not in self._roles(state, principal):
+            return []
+        unreached, shared = [], []
+        for party in sorted(state.third_parties.values(), key=lambda p: (p.name, p.id)):
+            if party.ended:
+                continue
+            reaching = thirdparties.reaching(state, party)
+            systems = self._systems_view(state, thirdparties.served(party))
+            tiers = [TIERS.index(x["tier"]) for x in systems if x["tier"] in TIERS]
+            base = {
+                "third_party": party.id,
+                "title": party.name,
+                "systems": systems,
+                "most_critical_tier": TIERS[min(tiers)] if tiers else None,
+            }
+            if not reaching:
+                unreached.append(
+                    (
+                        min(tiers, default=len(TIERS)),
+                        base
+                        | {
+                            "type": "name_risks_for_third_party",
+                            "how": "No active risk names it, a system that depends on it, "
+                            "or a third party belonging to it. Name it on the risks it is "
+                            "behind (propose_risk_change, third_parties), or propose the "
+                            "risk that is missing.",
+                            "since": party.known_from.isoformat(),
+                        },
+                    )
+                )
+                continue
+            scopes = sorted({r.scope_id for r, _, _ in reaching})
+            by_driver: dict[str, set[str]] = {}
+            for risk, _, _ in reaching:
+                for link in risk.spec.drivers:
+                    by_driver.setdefault(link.driver_id, set()).add(risk.scope_id)
+            if len(scopes) > 1 and not any(len(s) > 1 for s in by_driver.values()):
+                shared.append(
+                    base
+                    | {
+                        "type": "model_third_party_as_driver",
+                        "risks": [r.id for r, _, _ in reaching],
+                        "scopes": scopes,
+                        "how": "Risks in several scopes depend on it and share no driver, "
+                        "so the model treats its failure in each as unrelated. If one "
+                        "failure would reach them together, make it a driver and link "
+                        "the risks to it (propose_risk_change, drivers).",
+                        "since": max(r.created_at for r, _, _ in reaching).isoformat(),
+                    }
+                )
+        return [item for _, item in sorted(unreached, key=lambda x: x[0])] + shared
 
     @staticmethod
     def _catalog_key(state) -> str | None:
