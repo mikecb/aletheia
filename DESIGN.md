@@ -1937,6 +1937,25 @@ together, and keep a record.
   one it does not. Not yet: scoring a stated strength against what was
   then observed, which waits for enough years in which the driver's
   presence is on the record (step 3).
+- **An incident with a length** (after the eight steps). Step 6 made the
+  losses one incident causes large or small together by a shared share of
+  each draw, which says they are related and not how. Where the incident
+  is an outage, how is known: it lasts some hours, and each thing it stops
+  costs so much an hour. A driver whose being present is one incident may
+  be given its length (`lasts_hours`, a range, by the risk function), and
+  a link that `strikes` may then say what an hour of it costs on that risk
+  (`cost_per_hour`, a range, the risk owner's). The loss the incident
+  causes there is the length times the cost of an hour: the length is
+  drawn once for the incident in a simulated year and is the same for
+  every risk it strikes, and the cost of an hour is each risk's own draw.
+  Both are read as the spread of one quantity, as a magnitude is. A link
+  with no cost of an hour is sized from the risk's magnitude as in step 6,
+  and the risk's own events are untouched. Not for a driver that stays. A
+  tier's price (10.10) still sets no magnitude: where a link strikes and
+  says no cost, `get_risk` shows what the tiers of the systems the risk
+  names would price an hour at, as an offer to its owner. Not yet: hours
+  that cost more the longer the incident runs, and scoring the length and
+  the cost of an hour against confirmed losses that give hours.
 - **Trying the network** (after the eight steps; `what_if`). A what-if may
   hold a driver at a chance of being present in a year (`set_driver`: 1
   for the year it happens, 0 for a world without it), whatever is believed

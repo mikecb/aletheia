@@ -437,6 +437,18 @@ class AdminMixin:
                     f"{struck[0]} is linked to it as an incident (strikes), which a driver "
                     "that stays once present cannot be: change that link first",
                 )
+        if d.lasts_hours is None:
+            hourly = [
+                r.spec.title
+                for r in state.active_risks()
+                if any(x.driver_id == d.id and x.cost_per_hour for x in r.spec.drivers)
+            ]
+            if hourly:
+                raise AletheiaError(
+                    "conflict",
+                    f"{hourly[0]} says what an hour of it costs, which needs its length "
+                    "(lasts_hours): change that link first",
+                )
         restated = existing is None or existing.range != d.range
         new = d.model_copy(
             update={
