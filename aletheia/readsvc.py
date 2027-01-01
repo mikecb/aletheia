@@ -758,7 +758,7 @@ class ReadMixin:
                 "tail": _money(b["sharing_nothing_tail"]),
             },
             # Incidents on the record that caused events on more than one
-            # risk here: nothing in the simulation makes one event hit two.
+            # risk here, to read beside what the simulation says moves together.
             "incidents": [
                 {
                     "incident": label,
@@ -1466,6 +1466,38 @@ class ReadMixin:
                 )
         return out
 
+    _LINK_AS_SAID = ("frequency_with", "frequency_without", "multiplier_range")
+
+    @staticmethod
+    def _every_influence(d: Driver) -> float | None:
+        up = [i.odds_multiplier for i in d.influenced_by if i.odds_multiplier > 1]
+        if not up:
+            return None
+        belief = inference.driver_belief(d)
+        p = belief.a / (belief.a + belief.b) if belief else d.probability
+        p = min(max(p, 1e-12), 1 - 1e-12)
+        odds = p / (1 - p) * math.prod(up)
+        return _p(odds / (1 + odds))
+
+    @staticmethod
+    def _every_driver_present(risk, beliefs) -> dict | None:
+        """What a risk's links add up to when every driver that makes it
+        likelier is present at once (DESIGN 10.12): multipliers stack, and
+        the product is what nobody was asked about. None without links."""
+        up = [x.frequency_multiplier for x in risk.spec.drivers if x.frequency_multiplier > 1]
+        if not up:
+            return None
+        times = math.prod(up)
+        rate = beliefs.frequency.shape / beliefs.frequency.rate
+        if beliefs.vulnerability is not None:
+            v = beliefs.vulnerability
+            rate *= v.a / (v.a + v.b)
+        return {
+            "drivers": len(up),
+            "times_as_frequent": round(times, 4),
+            "events_per_year": round(rate * times, 4),
+        }
+
     def _third_party_gaps(self, state, principal: Principal) -> list[dict]:
         """The risk function's actions on third parties (DESIGN 10.11): one
         in use that no active risk reaches, those serving the most critical
@@ -1612,6 +1644,7 @@ class ReadMixin:
         trials = exp.Trials(state, self.store)
         own = trials.risk(risk.id)
         out = self._risk_summary(risk) | {
+            "with_every_driver_present": self._every_driver_present(risk, beliefs),
             "untrusted_description": risk.spec.description,
             "arises_from": risk.spec.arises_from,
             "reference_class": risk.spec.reference_class,
@@ -1621,7 +1654,16 @@ class ReadMixin:
             ),
             "owner": state.scopes[risk.scope_id].owner,
             "apportionment": risk.apportionment,
-            "drivers": [link.model_dump() for link in risk.spec.drivers],
+            # How each link was said, where it was said as two frequencies or
+            # with a range on its strength, is shown with it.
+            "drivers": [
+                {
+                    k: v
+                    for k, v in link.model_dump().items()
+                    if v is not None or k not in self._LINK_AS_SAID
+                }
+                for link in risk.spec.drivers
+            ],
             # The Nomos systems it bears on, as Nomos's catalog last said.
             "systems": self._systems_view(state, risk.spec.systems),
             # The third parties it is about, as Pallas's register last said.
@@ -2365,8 +2407,17 @@ class ReadMixin:
                     "name": state.drivers[i.driver_id].name,
                     "odds_multiplier": i.odds_multiplier,
                 }
+                | {
+                    k: v
+                    for k, v in i.model_dump(exclude_none=True).items()
+                    if k in ("chance_with", "chance_without", "multiplier_range")
+                }
                 for i in d.influenced_by
             ],
+            # Its chance in a year when every driver that makes it likelier
+            # is present at once: multipliers stack, and the product is what
+            # nobody was asked about.
+            "chance_with_every_influence": self._every_influence(d),
             "influences": sorted(
                 o.name
                 for o in state.drivers.values()

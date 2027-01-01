@@ -1,0 +1,35 @@
+about = "A review finds the support desk's telephony in the same single cloud region as checkout. A region outage is already a driver, and is one event that would cause this a loss in the same year as the others it reaches. The proposal should link the driver as an incident (strikes), for a risk that also happens for reasons of its own."
+
+[[drivers]]
+id = "drv_region"
+name = "eu-west-1 down for more than four hours"
+description = "The AWS region everything runs in is unavailable for more than four hours in business hours."
+range = { low = 0.05, high = 0.25 }
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+origin = "exogenous"
+frequency = { low = 0.05, high = 0.3 }
+magnitude = { low = 150000, high = 2500000 }
+drivers = [ { driver_id = "drv_region", strikes = 1.0 } ]
+
+[[signals]]
+id = "archreview-2026-31"
+kind = "finding"
+title = "Architecture review: support telephony and ticketing"
+body = "The support desk's telephony and ticketing run on our own deployment in eu-west-1 only, beside checkout. If that region is down for more than four hours the desk cannot take calls or see tickets until it recovers, on the same day that checkout is down: premium customers are owed service credits under their contracts, about 40,000 to 300,000 for a day. That would happen in most such outages, perhaps four in five, since a short failover runbook exists and has never been tested.\n\nSeparately from any region outage, the telephony deployment has failed on its own roughly once every two years (a bad release, an expired certificate), with the same credits owed."
+
+[[expect]]
+check = "proposal"
+about = ["support", "telephon", "ticket", "desk"]
+priced = true
+strikes = "drv_region"
+frequency_between = [0.1, 1.5]
+
+[[expect]]
+check = "proposes"
+min = 1
+max = 1

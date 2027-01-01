@@ -179,7 +179,52 @@ class DriverInfluence(Model):
     present in a year, this driver's odds are multiplied."""
 
     driver_id: str
-    odds_multiplier: float = Field(gt=0)
+    odds_multiplier: float | None = Field(default=None, gt=0)
+    # The strength as it is easier to judge (DESIGN 10.12): the chance of
+    # this driver in a year the other is present, and in a year it is not.
+    # The multiplier is the ratio of their odds, and both are kept as said.
+    chance_with: float | None = Field(default=None, gt=0, lt=1)
+    chance_without: float | None = Field(default=None, gt=0, lt=1)
+    # How sure the strength is: a range on the multiplier, drawn once for a
+    # simulated future, around the multiplier above.
+    multiplier_range: Range | None = None
+
+    @model_validator(mode="after")
+    def _strength(self) -> DriverInfluence:
+        stated = None
+        if (self.chance_with is None) != (self.chance_without is None):
+            raise ValueError("give chance_with and chance_without together")
+        if self.chance_with is not None and self.chance_without is not None:
+            stated = (self.chance_with / (1 - self.chance_with)) / (
+                self.chance_without / (1 - self.chance_without)
+            )
+        self.odds_multiplier = _strength(
+            self.odds_multiplier, stated, self.multiplier_range, "odds_multiplier", "chances"
+        )
+        if self.odds_multiplier is None:
+            raise ValueError(
+                "an influence needs an odds_multiplier, chance_with and chance_without, "
+                "or a multiplier_range"
+            )
+        return self
+
+
+def _strength(
+    given: float | None, stated: float | None, around: Range | None, name: str, pair: str
+) -> float | None:
+    """A link's multiplier from however it was said: given outright, as two
+    figures whose ratio it is, or as the middle of a range on it."""
+    if given is not None and stated is not None and abs(math.log(given / stated)) > 0.01:
+        raise ValueError(f"the {name} and the two {pair} disagree: give one of them")
+    value = given if given is not None else stated
+    if around is not None:
+        if around.low <= 0:
+            raise ValueError("a multiplier_range is of multipliers, above 0")
+        if value is None:
+            value = math.sqrt(around.low * around.high)
+        elif not around.low <= value <= around.high:
+            raise ValueError(f"the multiplier_range does not contain the {name} ({value:g})")
+    return value
 
 
 class DriverYear(Model):
@@ -829,9 +874,29 @@ class DriverLink(Model):
     requires: bool = False
     severity_multiplier: float | None = Field(default=None, gt=0, le=1000)
     strikes: float | None = Field(default=None, gt=0, le=1)
+    # The strength as it is easier to judge (DESIGN 10.12): how often the
+    # risk happens in a year the driver is present, and in a year it is not
+    # (events per year). The multiplier is their ratio; both are kept as said.
+    frequency_with: float | None = Field(default=None, gt=0)
+    frequency_without: float | None = Field(default=None, gt=0)
+    # How sure the strength is: a range on the frequency multiplier, drawn
+    # once for a simulated future, around the multiplier above.
+    multiplier_range: Range | None = None
 
     @model_validator(mode="after")
     def _one_or_the_other(self) -> DriverLink:
+        if (self.frequency_with is None) != (self.frequency_without is None):
+            raise ValueError("give frequency_with and frequency_without together")
+        stated = None
+        if self.frequency_with is not None and self.frequency_without is not None:
+            stated = self.frequency_with / self.frequency_without
+        self.frequency_multiplier = _strength(
+            self.frequency_multiplier,
+            stated,
+            self.multiplier_range,
+            "frequency_multiplier",
+            "frequencies",
+        )
         if self.frequency_multiplier is None:
             if not self.requires and self.severity_multiplier is None and self.strikes is None:
                 raise ValueError(

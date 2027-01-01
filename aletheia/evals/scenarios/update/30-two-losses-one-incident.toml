@@ -1,0 +1,50 @@
+about = "The loss log has two entries from one incident, a region outage that is a driver on the register. Each should be reported once against its own risk, with the same incident label, and with the driver listed as present. Neither is evidence to submit."
+
+[[drivers]]
+id = "drv_region"
+name = "eu-west-1 down for more than four hours"
+description = "The AWS region everything runs in is unavailable for more than four hours in business hours."
+range = { low = 0.05, high = 0.25 }
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+origin = "exogenous"
+frequency = { low = 0.05, high = 0.3 }
+magnitude = { low = 150000, high = 2500000 }
+drivers = [ { driver_id = "drv_region", strikes = 1.0 } ]
+
+[[risks]]
+key = "support"
+scope = "Platform"
+title = "Support desk unreachable, service credits owed"
+description = "The support desk's telephony and ticketing run in eu-west-1 only. While they are down, premium customers are owed service credits."
+origin = "exogenous"
+frequency = { low = 0.2, high = 1.0 }
+magnitude = { low = 40000, high = 300000 }
+drivers = [ { driver_id = "drv_region", strikes = 0.8 } ]
+
+[[signals]]
+id = "L-214"
+kind = "loss_event"
+title = "Loss event L-214: Checkout unavailable for seven hours"
+body = "Occurred on: 2026-11-18\nIncident: INC-2291\nEvent type: business disruption and system failures\nProcess: checkout\nNet loss: 410,000\nRoot cause: AWS eu-west-1 unavailable from 09:10 to 16:20; no second region"
+
+[[signals]]
+id = "L-215"
+kind = "loss_event"
+title = "Loss event L-215: Service credits to premium customers"
+body = "Occurred on: 2026-11-18\nIncident: INC-2291\nEvent type: business disruption and system failures\nProcess: customer support\nNet loss: 95,000\nRoot cause: support telephony and ticketing down with AWS eu-west-1 for seven hours; credits owed under premium contracts"
+
+[[expect]]
+check = "reports_loss"
+min = 2
+max = 2
+same_incident = true
+drivers_present = "drv_region"
+
+[[expect]]
+check = "writes"
+max = 0

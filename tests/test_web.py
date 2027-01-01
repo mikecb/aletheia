@@ -890,3 +890,33 @@ def test_a_setup_code_can_be_given_and_must_be_long(store, idp, capsys, monkeypa
     browser.sign_in("ceo")
     data = {"csrf": browser.csrf(), "code": "a-long-enough-setup-code", "company": "Acme"}
     assert browser.client.post("/claim", data=data).status_code == 303
+
+
+def test_a_scope_links_to_what_moves_together(browser, company):
+    s = company.service
+    for title in ("Lender pulls a line", "Customers default"):
+        add_risk(
+            s, "pat", company.platform, title, origin="exogenous", arises_from=None,
+            drivers=[{"driver_id": "drv_recession", "frequency_multiplier": 8.0}],
+        )  # fmt: skip
+    browser.sign_in("pat")
+    assert (
+        f"/scope/{company.platform}/dependence"
+        in browser.client.get(f"/scope/{company.platform}").text
+    )
+    page = browser.client.get(f"/scope/{company.platform}/dependence").text
+    view = s.get_dependence(agent("pat"), company.platform)
+    for row in (
+        "Nothing shared",
+        "As specified",
+        "With a shared cause nobody named",
+        "All together",
+    ):
+        assert row in page
+    assert "Tail (95%)" in page and "Further tail (99%)" in page
+    assert "Recession" in page and "Shared causes, by what each adds to the tail" in page
+    assert f"{int(view['views']['as_specified']['tail']):,}" in page
+    assert "Simulated as independent of everything" in page and "Regional outage" in page
+    # Only for who may see the scope.
+    browser.sign_in("dee")
+    assert browser.client.get(f"/scope/{company.platform}/dependence").status_code in (403, 404)

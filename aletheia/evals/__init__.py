@@ -498,7 +498,25 @@ def _score(check: dict, world: World, after: RegisterState, written: list[dict])
         }
     if kind == "reports_loss":
         found = [e for e in after.losses.values() if e.reported_by == world.me]
-        return {"passed": _within(len(found), check), "saw": f"{len(found)} reported"}
+        saw = [f"{len(found)} reported"]
+        ok = _within(len(found), check)
+        if check.get("same_incident"):
+            labels = {e.incident for e in found}
+            if len(labels) != 1 or None in labels:
+                ok = False
+                saw.append(
+                    "no incident named"
+                    if labels <= {None}
+                    else f"{len(labels)} different incidents, or one left unnamed"
+                )
+        if "drivers_present" in check:
+            without = [
+                e for e in found if check["drivers_present"] not in (e.drivers_present or [])
+            ]
+            if without:
+                ok = False
+                saw.append(f"{len(without)} without {check['drivers_present']} as present")
+        return {"passed": ok, "saw": "; ".join(saw)}
     briefings = [
         n for n in after.notifications.values() if n.sent_by == world.me and n.kind == "briefing"
     ]
@@ -550,6 +568,21 @@ def _misses(spec, check: dict, world: World, after: RegisterState) -> list[str]:
         link.driver_id == check["linked_to"] for link in spec.drivers
     ):
         out.append(f"not linked to {check['linked_to']}")
+    links = {link.driver_id: link for link in spec.drivers}
+    if "strikes" in check and (
+        check["strikes"] not in links or links[check["strikes"]].strikes is None
+    ):
+        out.append(f"does not say {check['strikes']} strikes it as an incident")
+    if "said_as_two" in check and (
+        check["said_as_two"] not in links or links[check["said_as_two"]].frequency_with is None
+    ):
+        out.append("the link's strength is not said as two frequencies")
+    if "link_multiplier_between" in check:
+        link = links.get(check.get("linked_to") or check.get("said_as_two") or "")
+        low, high = check["link_multiplier_between"]
+        if link is None or not low <= link.frequency_multiplier <= high:
+            got = "no link" if link is None else f"{link.frequency_multiplier:g} times"
+            out.append(f"{got}, outside {low:g} to {high:g} times")
     if "starts_in_year" in check and (
         spec.starts_on is None or spec.starts_on.year != check["starts_in_year"]
     ):
