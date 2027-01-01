@@ -44,6 +44,7 @@ ALL_TOOLS = {
     "list_feeds",
     "list_offered_indicators",
     "list_systems",
+    "list_third_parties",
     "list_obligations",
     "record_class_data",
     "merge_reference_classes",
@@ -100,6 +101,7 @@ READ_TOOLS = {
     "list_feeds",
     "list_offered_indicators",
     "list_systems",
+    "list_third_parties",
     "list_obligations",
     "what_if",
     "get_calibration",
@@ -257,9 +259,14 @@ def build_server(
         limit: int = 25,
         as_of: str | None = None,
         system_id: str | None = None,
+        third_party: str | None = None,
     ) -> dict:
         """Risks in a scope, largest contribution to the scope's tail first;
-        with `system_id`, only those that name that Nomos system."""
+        with `system_id`, only those that name that Nomos system; with
+        `third_party` (an id from `list_third_parties`), only those that
+        reach it, each saying how (`reaches_third_party`: `named`,
+        `system` for one that names a system depending on it, or
+        `subsidiary` for one that reaches a third party belonging to it)."""
         return call(
             service.list_risks,
             scope_id,
@@ -271,6 +278,7 @@ def build_server(
             limit,
             as_of,
             system_id,
+            third_party,
         )
 
     @server.tool()
@@ -398,6 +406,19 @@ def build_server(
         return call(service.list_offered_indicators, source, match)
 
     @server.tool()
+    def list_third_parties(include_ended: bool = False) -> dict:
+        """The third parties the company relies on, from Pallas's register:
+        each one's id, legal facts, the systems that depend on it, and the
+        active risks you can see that reach it: by naming it (`named`), by
+        naming a system that depends on it (`system`), or by reaching a
+        third party that belongs to it (`subsidiary`, with
+        `through_subsidiary`). A risk names the
+        third parties it is about by these ids (`third_parties`); a third
+        party is never a scope. Nothing here says how secure one is.
+        `register` says when the register was last read."""
+        return call(service.list_third_parties, include_ended)
+
+    @server.tool()
     def list_systems(include_retired: bool = False) -> dict:
         """The systems the company runs, from Nomos's catalog: each one's
         Nomos system id, name, owner and criticality tier, and the active
@@ -462,7 +483,8 @@ def build_server(
         optional loss_to_others (a range: what one event costs people outside
         the company; shown beside the company's own loss, never added to it),
         optional systems [Nomos system ids from `list_systems`: the systems it
-        bears on; a system is never a scope], optional raises [{risk_id,
+        bears on; a system is never a scope], optional third_parties [ids from
+        `list_third_parties`: the third parties it is about], optional raises [{risk_id,
         frequency_multiplier, years?}: other risks it makes more likely when
         it happens, for the rest of that simulated year and `years` whole
         years after; a consequence with its own owner, controls or harm class
@@ -745,7 +767,8 @@ def build_server(
         """Propose a change to a risk other than to its estimate, for its
         owner to decide: `changes` may set title, description, reference_class,
         arises_from, drivers, apportionment, systems (the Nomos system ids
-        it bears on, from `list_systems`), harm_class (an intangible risk's,
+        it bears on, from `list_systems`), third_parties (the ids of the
+        third parties it is about, from `list_third_parties`), harm_class (an intangible risk's,
         to another id from `list_harm_classes`), or raises ([{risk_id,
         frequency_multiplier, years?}]: the risks it makes more likely when
         it happens; raising a risk in another scope waits for that scope's

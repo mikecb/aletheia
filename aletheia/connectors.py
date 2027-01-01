@@ -327,7 +327,7 @@ def screen_third_parties(
             body.append(
                 "A name match is not proof that this is the same party: compare the "
                 "listing's addresses and identifiers with the register's. The risks that "
-                "name these systems are listed by list_risks with system_id."
+                f"reach it are listed by list_risks with third_party {party.id}."
             )
             out.append(
                 {

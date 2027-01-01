@@ -831,6 +831,9 @@ class RiskSpec(Model):
     # catalog (DESIGN 10.8). A system is something people in a scope run;
     # it is never a scope and has no budget.
     systems: list[str] = []
+    # The third parties it is about, by their identifier in Pallas's
+    # register (DESIGN 10.11). A third party is never a scope either.
+    third_parties: list[str] = []
     # For a risk that cannot happen before a known date: a rule that comes
     # into force, a deadline. Until then it is in the register and in the
     # longer horizon, and not in the 12-month measures.

@@ -50,6 +50,9 @@ class ProposalMixin:
         spec.systems = self._check_systems(
             state, spec.systems, before.systems if before else None, "systems"
         )
+        spec.third_parties = self._check_third_parties(
+            state, spec.third_parties, before.third_parties if before else None
+        )
         for link in spec.drivers:
             if link.driver_id not in state.drivers:
                 raise AletheiaError("invalid_input", f"unknown driver {link.driver_id!r}")
