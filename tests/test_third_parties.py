@@ -175,3 +175,57 @@ def test_a_loss_names_the_third_party_behind_it(company, register, capsys):  # n
     assert (above["losses"], above["cost"], above["through_subsidiaries"]) == (1, "40000", 2)
     assert fold(company.store.entries()).losses[pending["event_id"]].third_party == "ent_acme"
     assert s.verify()["consistent"]
+
+
+def gaps(company, kind, who="rita"):
+    return [a for a in company.service.list_my_actions(agent(who))["actions"] if a["type"] == kind]
+
+
+def test_a_third_party_no_risk_reaches_is_the_risk_functions(company, register, capsys):  # noqa: F811
+    register.changes["third-parties"] = [
+        party(6, "ent_books", "Books & Co", ["sys_B"]),  # serves a tier 2 system
+        party(7, "ent_zed", "A Cleaner Ltd"),  # serves none
+        end("third-parties", 7, 2),
+    ]
+    read(register, capsys, "third-parties")
+    found = gaps(company, "name_risks_for_third_party")
+    # Most critical system served first; the ended one is not asked about.
+    assert [a["third_party"] for a in found] == ["ent_acme", "ent_books", "ent_zed"]
+    assert [a["most_critical_tier"] for a in found] == ["tier_1", "tier_2", None]
+    assert gaps(company, "name_risks_for_third_party", "pat") == []
+    change(company, "g1", systems=["sys_A"])  # reaches Acme through its system
+    left = [a["third_party"] for a in gaps(company, "name_risks_for_third_party")]
+    assert left == ["ent_books", "ent_zed"]
+
+
+def test_a_third_party_behind_several_scopes_with_no_shared_driver(company, register):  # noqa: F811
+    s, state = company.service, company.store.read()
+    outage = state.risks[company.risks["outage"]]
+    other = next(
+        r
+        for r in state.active_risks()
+        if r.scope_id != outage.scope_id and r.spec.harm_class is None
+    )
+    owner = state.scopes[other.scope_id].owner
+
+    def name(risk, who, key, **changes):
+        out = s.propose_risk_change(agent(who), risk.id, "per the register", key, changes=changes)
+        s.decide_proposal(agent(who), out["proposal_id"], "accept", "ok", f"{key}-ok")
+
+    name(outage, "pat", "d1", third_parties=["ent_acme"])
+    assert gaps(company, "model_third_party_as_driver") == []  # one scope only
+    name(other, owner, "d2", third_parties=["ent_acme"])
+    (item,) = gaps(company, "model_third_party_as_driver")
+    assert item["third_party"] == "ent_acme"
+    assert item["risks"] == sorted([outage.id, other.id])
+    assert item["scopes"] == sorted([outage.scope_id, other.scope_id])
+    assert gaps(company, "model_third_party_as_driver", "pat") == []
+
+    # A driver linked from both scopes settles it.
+    driver = next(iter(sorted(company.store.read().drivers)))
+    link = [{"driver_id": driver, "frequency_multiplier": 2.0}]
+    name(outage, "pat", "d3", drivers=link)
+    assert len(gaps(company, "model_third_party_as_driver")) == 1  # only one scope so far
+    name(other, owner, "d4", drivers=link)
+    assert gaps(company, "model_third_party_as_driver") == []
+    assert s.verify()["consistent"]

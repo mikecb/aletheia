@@ -1637,7 +1637,9 @@ of a risk that still names an ended one. Step 2 built: `third_party` on a
 loss event (`report_loss_event`, `report-loss --third-party`), shown to
 whoever confirms it, and each third party's `record` on
 `list_third_parties`: confirmed losses, near misses, their cost and the
-last, counting those that name its subsidiaries.
+last, counting those that name its subsidiaries. Step 3 built: for the
+risk function, `name_risks_for_third_party` (most critical system served
+first) and `model_third_party_as_driver`.
 
 Pallas's register of third parties is read (10.8) and used for one thing:
 sanctions screening. A supplier risk is otherwise a risk like any other,
@@ -1671,10 +1673,11 @@ loss can name, as a system is, and says what is at stake at each.
   still in use that no active risk reaches, by either way, is listed for
   the risk function, those serving the most critical systems first (10.10).
   An ended third party still named by an active risk is an action for the
-  risk's owner. One third party reached by risks in several scopes that
-  share no driver is a shared condition nobody has modelled (10.6): the
-  risk function is asked to make it a driver, and nothing is linked by
-  itself.
+  risk's owner. One third party reached by risks in several scopes, with
+  no driver linked from two of those scopes, is a shared condition nobody
+  has modelled (10.6): the risk function is asked to make it a driver, and
+  nothing is linked by itself. One driver shared across two of the scopes
+  settles it; not every risk on a large system need be linked.
 - **What is at stake is published.** The `risk` feed gains one record for
   each third party in use: how many active risks reach it, in which
   scopes, the band, whether a breach is open, and the money figures under

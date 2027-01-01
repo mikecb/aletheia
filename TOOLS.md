@@ -225,7 +225,10 @@ has predicted no better than no link is flagged to the risk function as
 `review_condition_links` in `list_my_actions`. Unmet obligations
 (`meet_obligations`) are listed for the most critical tier first, and a
 system of the first tier that no active risk names is an action for the risk
-function (`name_risks_for_system`, DESIGN 10.10). A system whose confirmed
+function (`name_risks_for_system`, DESIGN 10.10). So is a third party in
+use that no active risk reaches (`name_risks_for_third_party`), and one
+reached by risks in several scopes that share no driver
+(`model_third_party_as_driver`, DESIGN 10.11). A system whose confirmed
 outages cost what another tier's price says is `review_system_tier` for the
 risk function, and its owner is told; `list_systems` gives the
 `tier_evidence`. Each calibration scores every tier's price against what
