@@ -91,3 +91,44 @@ def all_evidence(state) -> dict[str, dict]:
 def published(found: dict | None) -> dict | None:
     """The evidence as the risk feed carries it: no event ids, no money."""
     return {k: found[k] for k in ("asserted", "suggests", "outages", "since")} if found else None
+
+
+# How many outages a tier needs before its price is scored, and how unlikely
+# its record must be under the price's own claim before it is flagged.
+MIN_SCORED = 3
+SURPRISE = 0.05
+
+
+def coverage(state) -> dict[str, dict]:
+    """Each priced tier's price against what its systems' outages cost an
+    hour, scored for coverage as ranges are (DESIGN 9): a range held with
+    90% confidence should contain about nine outages in ten. A tier is
+    flagged when so few fell inside that its own claim gave that less than
+    a 5% chance, on three outages or more. Costs taken from the price
+    itself are not counted, as for the tier check."""
+    out = {}
+    for tier, price in sorted(state.tier_prices.items()):
+        r = price.per_hour
+        per_hour = [
+            e.cost / e.hours
+            for system in sorted(state.systems.values(), key=lambda s: s.id)
+            if system.tier == tier
+            for e in outages(state, system)
+            if e.cost and e.hours
+        ]
+        inside = sum(r.low <= x <= r.high for x in per_hour)
+        chance = float(stats.binom.cdf(inside, len(per_hour), r.confidence)) if per_hour else None
+        out[tier] = {
+            "outages": len(per_hour),
+            "inside": inside,
+            "below": sum(x < r.low for x in per_hour),
+            "above": sum(x > r.high for x in per_hour),
+            "claimed": r.confidence,
+            # The chance of so few inside if the range were as good as claimed.
+            "chance": round(chance, 6) if chance is not None else None,
+            "flagged": bool(
+                len(per_hour) >= MIN_SCORED and chance is not None and chance < SURPRISE
+            ),
+            "price_set_at": price.set_at.isoformat(),
+        }
+    return out

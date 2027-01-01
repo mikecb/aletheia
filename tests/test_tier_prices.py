@@ -392,3 +392,63 @@ def test_the_risk_feed_carries_the_evidence_without_money(two_prices):
     # It is not a money figure: a reader without risk-figures still sees it.
     line = riskfeed.for_reader({"record": records["sys_A"]}, ["risk"])
     assert "figures" not in line["record"] and line["record"]["tier_evidence"]["outages"] == 2
+
+
+# --- step 4: the price is scored ------------------------------------------------
+
+
+def price_actions(company, who="rita"):
+    return [
+        a for a in company.service.list_my_actions(agent(who))["actions"]
+        if a["type"] == "review_tier_price"
+    ]  # fmt: skip
+
+
+def test_calibration_scores_each_price_and_flags_one_that_has_not_held(priced):
+    s = priced.service
+    # Tier 1 is priced at 10,000 to 40,000 an hour. Three outages cost more.
+    outage(priced, "s1", 200_000)  # 100,000 an hour
+    outage(priced, "s2", 90_000, hours=1)
+    outage(priced, "s3", 30_000, hours=1)  # inside
+    outage(priced, "s4", 500_000, hours=4)
+    assert price_actions(priced) == []  # not scored until calibration
+    s.calibrate()
+    record = priced.store.read().calibration["tier_prices"]["tier_1"]
+    assert (record["outages"], record["inside"], record["below"], record["above"]) == (4, 1, 0, 3)
+    assert record["claimed"] == 0.9 and record["chance"] < 0.05 and record["flagged"]
+    (item,) = price_actions(priced)
+    assert item["tier"] == "tier_1" and item["record"]["above"] == 3
+    assert "1 cost an hour what the price says (0 less, 3 more)" in item["how"]
+    assert price_actions(priced, "pat") == []
+    view = s.list_systems(agent("pat"))["tier_prices"]["tier_1"]
+    assert view["record"]["flagged"] is True
+
+    # Setting the price again clears it until the next calibration scores the new one.
+    s.set_tier_price(person("rita"), "tier_1", {"low": 20_000, "high": 150_000}, "Revised", "p2")
+    assert price_actions(priced) == []
+    assert s.list_systems(agent("pat"))["tier_prices"]["tier_1"]["record"] is None
+    s.calibrate()
+    record = priced.store.read().calibration["tier_prices"]["tier_1"]
+    assert record["inside"] == 4 and not record["flagged"] and price_actions(priced) == []
+    assert s.verify()["consistent"]
+
+
+def test_a_price_is_not_flagged_on_too_few_outages_or_on_its_own_offers(priced):
+    s, rid = priced.service, priced.risks["outage"]
+    outage(priced, "w1", 900_000, hours=1)
+    outage(priced, "w2", 900_000, hours=1)
+    for key in ("w3", "w4", "w5"):
+        report(priced, person("pat"), key, risk_id=rid, system="sys_A", hours=2,
+               cost_from_tier=True)  # fmt: skip
+    s.calibrate()
+    record = priced.store.read().calibration["tier_prices"]["tier_1"]
+    assert record["outages"] == 2 and record["inside"] == 0 and not record["flagged"]
+    assert price_actions(priced) == []
+    # A tier with a price and no outages is scored as having none.
+    s.set_tier_price(person("rita"), "tier_3", LOW, "BIA 2026", "p3")
+    s.calibrate()
+    assert priced.store.read().calibration["tier_prices"]["tier_3"] == {
+        "outages": 0, "inside": 0, "below": 0, "above": 0, "claimed": 0.9, "chance": None,
+        "flagged": False,
+        "price_set_at": priced.store.read().tier_prices["tier_3"].set_at.isoformat(),
+    }  # fmt: skip

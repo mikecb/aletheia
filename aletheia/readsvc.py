@@ -197,6 +197,32 @@ class ReadMixin:
         items += self._unmet_obligations(state, principal, mine)
         items += self._unnamed_critical_systems(state, principal)
         if "risk_function" in self._roles(state, principal):
+            for tier, scored in sorted(
+                ((state.calibration or {}).get("tier_prices") or {}).items()
+            ):
+                price = state.tier_prices.get(tier)
+                # A price set since it was scored has not been scored yet.
+                if (
+                    not scored.get("flagged")
+                    or price is None
+                    or price.set_at.isoformat() != scored["price_set_at"]
+                ):
+                    continue
+                items.append(
+                    {
+                        "type": "review_tier_price",
+                        "tier": tier,
+                        "title": tier.replace("_", " "),
+                        "per_hour": self._price_view(price),
+                        "record": scored,
+                        "how": f"Of {scored['outages']} confirmed outages of its systems, "
+                        f"{scored['inside']} cost an hour what the price says "
+                        f"({scored['below']} less, {scored['above']} more), against a range "
+                        f"held with {scored['claimed']:.0%} confidence. Revise it with "
+                        "set-tier-price, or check whether the systems are in the right tier.",
+                        "since": state.calibration["as_of"],
+                    }
+                )
             for system_id, found in tiercheck.all_evidence(state).items():
                 items.append(
                     {
@@ -958,7 +984,14 @@ class ReadMixin:
         anyone may read it; what is said about a system's risks is not."""
         state = self.store.read()
         out = []
-        prices = {t: self._price_view(p) for t, p in sorted(state.tier_prices.items())}
+        scored = (state.calibration or {}).get("tier_prices") or {}
+        prices = {
+            t: self._price_view(p)
+            # How the price has held against outages, as last calibrated.
+            | {"record": scored.get(t) if (scored.get(t) or {}).get("price_set_at")
+               == p.set_at.isoformat() else None}
+            for t, p in sorted(state.tier_prices.items())
+        }  # fmt: skip
         for system in sorted(state.systems.values(), key=lambda x: (x.name, x.id)):
             if system.status == "retired" and not include_retired:
                 continue

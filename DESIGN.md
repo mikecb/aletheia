@@ -1536,6 +1536,13 @@ when a loss is confirmed or a price set, that tells the owner (at the
 catalog's email) and the risk function once for each assertion and
 suggested tier. A tier with no price is neither checked nor suggested.
 Showing it in Nomos and Pallas is asked of them (Nomos #128, Pallas #79).
+Step 4 built: each calibration scores every priced tier for coverage
+(`tier_prices` in the calibration record): how many of its systems'
+outages cost an hour what the price says, how many less and more, and the
+chance of so few inside if the range were as good as it claims. A tier is
+flagged at under 5%, on three outages or more, as `review_tier_price` in
+the risk function's actions, until the price is set again; `list_systems`
+gives each price's `record`. The price is not yet learned from the record.
 
 A system's tier says how much its failure matters (Pallas DESIGN 4.4), and
 Aletheia reads it (10.8) and does nothing with it. An outage of the
