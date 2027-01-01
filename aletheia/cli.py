@@ -10,7 +10,7 @@ import os
 import sys
 
 from . import schedule
-from .model import AletheiaError, Principal
+from .model import TIERS, AletheiaError, Principal
 from .service import Service
 from .store import PostgresStore
 
@@ -657,6 +657,21 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--scope")
     p.add_argument("--cost", type=float)
     p.add_argument("--cost-to-others", type=float, help="what it cost people outside the company")
+    p.add_argument("--system", help="the Nomos system that was down")
+    p.add_argument("--hours", type=float, help="how long it was down")
+    p.add_argument(
+        "--cost-from-tier",
+        action="store_true",
+        help="with --system and --hours and no --cost: take the cost its tier's price gives",
+    )
+    p = sub.add_parser("set-tier-price", help="say what an hour down costs for a tier's systems")
+    p.add_argument("--as", dest="who", required=True)
+    p.add_argument("--tier", required=True, choices=list(TIERS))
+    p.add_argument("--low", type=float, required=True, help="money for one hour, low end")
+    p.add_argument("--high", type=float, required=True, help="money for one hour, high end")
+    p.add_argument("--most-likely", type=float)
+    p.add_argument("--confidence", type=float, help="how sure of the range (default 0.9)")
+    p.add_argument("--rationale", required=True)
     p = sub.add_parser("losses", help="loss events you can see")
     p.add_argument("--as", dest="who", required=True)
     p.add_argument("--status", choices=["pending", "confirmed", "rejected"])
@@ -664,6 +679,13 @@ def build_parser() -> argparse.ArgumentParser:
         p = sub.add_parser(name, help=f"{name.split('-')[0]} a reported loss event, in person")
         p.add_argument("event_id")
         p.add_argument("--as", dest="who", required=True)
+        if name == "confirm-loss":
+            p.add_argument("--cost", type=float, help="the cost you know, in place of any reported")
+            p.add_argument(
+                "--cost-from-tier",
+                action="store_true",
+                help="take the cost offered from the price of its system's tier",
+            )
     sub.add_parser("calibrate", help="score every source against outcomes (run monthly)")
 
     p = sub.add_parser("notifications", help="what you have been told")
@@ -968,11 +990,28 @@ def _run(args, service: Service, store: PostgresStore):
                 args.scope,
                 args.cost,
                 args.cost_to_others,
+                args.system,
+                args.hours,
+                args.cost_from_tier,
+            )
+        case "set-tier-price":
+            price = {"low": args.low, "high": args.high}
+            for field in ("most_likely", "confidence"):
+                if getattr(args, field) is not None:
+                    price[field] = getattr(args, field)
+            return service.set_tier_price(
+                person(),
+                args.tier,
+                price,
+                args.rationale,
+                f"tier_price:{args.tier}:{json.dumps(price, sort_keys=True)}",
             )
         case "losses":
             return service.list_losses(person(), args.status)
         case "confirm-loss":
-            return service.decide_loss(person(), args.event_id, "confirm")
+            return service.decide_loss(
+                person(), args.event_id, "confirm", args.cost, args.cost_from_tier
+            )
         case "reject-loss":
             return service.decide_loss(person(), args.event_id, "reject")
         case "calibrate":

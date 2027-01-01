@@ -61,6 +61,21 @@ class SignalMixin:
                 raw = dict(raw)
                 facts = raw.pop("facts", None)
                 counted = self._counted_by(tx.state, counting, facts)
+                named = isinstance(facts, dict) and tx.state.systems.get(facts.get("system") or "")
+                if named and named.tier:
+                    # How much the system matters, so an outage of it is
+                    # reported with its system and hours (DESIGN 10.10).
+                    price = tx.state.tier_prices.get(named.tier)
+                    raw["body"] = (
+                        (raw.get("body") or "")
+                        + f"\nSystem {named.id} ({named.name or 'unnamed'}) is {named.tier}"
+                        + (
+                            "; a loss that names it and its hours down is offered a cost "
+                            "from its tier's price."
+                            if price
+                            else "; its tier has no price."
+                        )
+                    )
                 if counted:
                     raw["counted_by"] = [i.id for i in counted]
                     raw["body"] = (

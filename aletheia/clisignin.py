@@ -39,6 +39,7 @@ IN_PERSON = frozenset(
         "set-harm-class",
         "set-condition",
         "set-indicator",
+        "set-tier-price",
         "set-unmodelled",
         "set-diversification",
         "approve",

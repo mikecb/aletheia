@@ -313,7 +313,7 @@ version and be on `main`, and the image for that commit must verify.
 uv run aletheia report-loss --as alice --kind loss --on 2027-03-02 \
     --risk <risk_id> --cost 250000 --summary "Regional outage, 6 hours"
 uv run aletheia losses --as alice --status pending     # reported by agents, awaiting you
-uv run aletheia confirm-loss <event_id> --as alice
+uv run aletheia confirm-loss <event_id> --as alice     # --cost N, or --cost-from-tier
 uv run aletheia calibrate                              # score sources; the worker runs it monthly
 ```
 

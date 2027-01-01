@@ -142,10 +142,20 @@ unless the source says they touched us. Say in your report that they may be
 worth checking; a person can follow that up.
 
 A reported loss with no cost gives the person confirming it nothing to
-work from. Where the source gives no cost but gives what is needed to work
-one out, such as how long something was down, work it out and say how in the
-rationale. Where it does not, leave the cost empty and say in the rationale
-what is missing, so it can be found before the event is confirmed.
+work from. Where a system was down, name it (`system`, its Nomos id from
+`list_systems` or the signal) and give the `hours` it was down, whether or
+not the source gives a cost. Where the source gives none, leave the cost
+empty: the engine offers the person confirming it a cost from the price of
+the system's tier, and a figure you worked out from the hours would take the
+place of that. Where nothing was down but the source gives what is needed to
+work a cost out, work it out and say how in the rationale. Otherwise leave
+the cost empty and say in the rationale what is missing, so it can be found
+before the event is confirmed.
+
+An anomaly's signal says which tier its system is and, once it has closed,
+how long it lasted. That does not make it an outage: report one only where
+the signal or another source shows the system was down or its users were
+turned away, with the anomaly's system and hours.
 
 Operational signals each have their place:
 

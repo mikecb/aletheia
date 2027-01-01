@@ -17,6 +17,7 @@ from . import (
 )
 from . import exposure as exp
 from .model import (
+    TIERS,
     AletheiaError,
     Control,
     Driver,
@@ -937,6 +938,7 @@ class ReadMixin:
         anyone may read it; what is said about a system's risks is not."""
         state = self.store.read()
         out = []
+        prices = {t: self._price_view(p) for t, p in sorted(state.tier_prices.items())}
         for system in sorted(state.systems.values(), key=lambda x: (x.name, x.id)):
             if system.status == "retired" and not include_retired:
                 continue
@@ -969,6 +971,9 @@ class ReadMixin:
                 # What the tier means, as Pallas's governance function worded it.
                 | {"tier_meaning": {"untrusted_definition": tier.definition,
                                     "version": tier.version} if tier else None}
+                # What an hour of it being down costs, by the price the risk
+                # function gave its tier (DESIGN 10.10). None: not priced.
+                | {"hour_down_costs": prices.get(system.tier)}
                 # The third parties it depends on, from Pallas's register. None
                 # where none is recorded: unknown, never "no suppliers".
                 | {"third_parties": parties or None}
@@ -976,6 +981,9 @@ class ReadMixin:
         return {
             "systems": out,
             "catalog": self._feed_health(self._catalog_key(state)),
+            # The price of an hour down for each tier, and the tiers with none.
+            "tier_prices": prices,
+            "tiers_not_priced": [t for t in TIERS if t not in prices],
         }
 
     # How many of a system's unmet obligations an action names; the rest are

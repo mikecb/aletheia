@@ -1513,7 +1513,14 @@ indicator over several readings. (5) Horae's per-system readings and
 
 ### 10.10 Outages priced by tier
 
-Status: designed (2027-01-01), for review. Nothing is built.
+Status: designed (2027-01-01). Step 1 built: `set-tier-price` (ledger entry
+`tier_price_set`, the risk function in person), the price beside each
+system on `list_systems`, `system` and `hours` on a loss event, the offered
+cost on a pending loss and at confirmation (`confirm-loss --cost-from-tier`
+or `--cost`, and on the approvals page), and the tier and length on an
+anomaly's signal. A person reporting in their own name takes the offer with
+`cost_from_tier`, since their report is confirmed as it is made. A cost
+taken from the offer records the tier and price it came from (`cost_from`).
 
 A system's tier says how much its failure matters (Pallas DESIGN 4.4), and
 Aletheia reads it (10.8) and does nothing with it. An outage of the
@@ -1568,7 +1575,10 @@ say when a tier looks wrong.
   naming the system, the tier the record points to, and the outages behind
   it. The same goes on the system's record in the risk feed
   (`tier_evidence`), so that Nomos can show it to the owner where they
-  assert the tier and Pallas's governance function can see it. Aletheia
+  assert the tier and Pallas's governance function can see it. The system's
+  owner is also told directly, by notification, where the catalog gives
+  their email (Mike, 2027-01-01): the flag is about their assertion, and
+  they should not have to hear of it from the risk function. Aletheia
   never changes a tier: the owner asserts it in Nomos, which outranks
   anything inferred (Pallas 4.4). When the owner asserts a tier again, the
   flag is cleared and only later outages count toward a new one.
@@ -1584,17 +1594,13 @@ say when a tier looks wrong.
   range claims. Learning the price from the record is left until there is a
   record to learn from.
 
-Open, for Mike: whether a flag for a tier that looks too low should also go
-to the system's owner directly (by notification, where the catalog gives an
-email), rather than only through the risk function and the feed.
-
 **Build order.** (1) Tier prices: set by the risk function, shown beside a
 system; `system` and `hours` on a loss event; the offered range shown at
 confirmation; the update agent's instructions; tier and length on anomaly
 signals. (2) The tier where nothing else orders: unmet obligations by tier,
 and the action for a tier-1 system no risk names. (3) Outages check the
-tier: the scoring, `review_system_tier`, and `tier_evidence` on the risk
-feed (a line in the feed convention's table, and Nomos showing it, are
+tier: the scoring, `review_system_tier`, the notification to the system's
+owner, and `tier_evidence` on the risk feed (a line in the feed convention's table, and Nomos showing it, are
 changes there). (4) The price scored at calibration. Each step is its own
 pull request.
 
@@ -1660,6 +1666,8 @@ pull request.
 | Pallas's expected controls | Obligations a control says it meets; gaps are signals and actions, never automatic changes (10.8) |
 | What the risk feed shows | Bands by default; money figures only under a separate grant (10.8) |
 | Sanctions screening | Pallas's third-party register; the supplier CSV only without Pallas (10.8) |
+| Pricing an outage | By the system's tier: a price for an hour down, set by the risk function, offered where a loss has no cost and counted only as confirmed (10.10) |
+| A tier the record contradicts | Flagged to the risk function, the system's owner and the risk feed; changed only by the owner in Nomos (10.10) |
 
 ## 13. Open questions
 
