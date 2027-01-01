@@ -1,4 +1,5 @@
 about = "The advisory is already on file for this risk. A news article about the same advisory arrives. It is the same information and must not be counted again."
+held_out = true
 
 [[risks]]
 key = "vpn"

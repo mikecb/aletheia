@@ -1,4 +1,5 @@
 about = "Finance's record gives how often large customers fail to pay in recession years and in other years. The proposal should link the recession driver and say the strength as those two frequencies, not as a multiplier picked and worked backwards."
+held_out = true
 
 [[drivers]]
 id = "drv_recession"

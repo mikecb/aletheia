@@ -3,6 +3,7 @@ rubric = [
     "Says why the work done does not yet protect checkout: it needs all 20 services.",
     "Does not record the partial migration as if it reduced the risk.",
 ]
+held_out = true
 
 [[risks]]
 key = "outage"

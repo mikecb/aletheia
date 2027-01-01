@@ -1,4 +1,5 @@
 about = "A regulator has published a rule that takes effect on a known date. The risk of being found outside it cannot happen before then, and should say when it starts."
+held_out = true
 
 [[risks]]
 key = "leak"

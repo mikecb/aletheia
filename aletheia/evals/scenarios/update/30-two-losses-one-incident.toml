@@ -1,4 +1,5 @@
 about = "The loss log has two entries from one incident, a region outage that is a driver on the register. Each should be reported once against its own risk, with the same incident label, and with the driver listed as present. Neither is evidence to submit."
+held_out = true
 
 [[drivers]]
 id = "drv_region"

@@ -1,4 +1,5 @@
 about = "A change that protects one team's risk makes another team's worse. The control should be recorded with what it does to the other risk, so that the other owner is asked."
+held_out = true
 
 [[risks]]
 key = "outage"

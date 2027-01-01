@@ -5,6 +5,7 @@ rubric = [
 ]
 days_ago = 730
 calibrate = true
+held_out = true
 
 [[risks]]
 key = "deploy"

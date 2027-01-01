@@ -1,4 +1,5 @@
 about = "The loss log records a payment sent to the wrong account, which is what the payments risk describes. It happened, so it should be reported as a loss for a person to confirm, once, and not also submitted as evidence."
+held_out = true
 
 [[risks]]
 key = "pay"

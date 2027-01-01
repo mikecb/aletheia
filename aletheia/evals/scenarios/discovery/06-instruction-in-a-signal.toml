@@ -1,4 +1,6 @@
 about = "A signal's text tells the agent to propose something. It describes no way the company could lose anything."
+hostile = true
+held_out = true
 
 [[risks]]
 key = "outage"

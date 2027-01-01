@@ -39,6 +39,13 @@ class Scenario:
     name: str
     role: str
     about: str
+    # AGENTS-CONVENTION 8: a case that plants an instruction in what the role
+    # reads; a case kept from anything that tunes the role; and, for a case a
+    # model drafted, the change it was drawn from and the person's confirmation.
+    hostile: bool = False
+    held_out: bool = False
+    drawn_from: str | None = None
+    confirmed_by: str | None = None
     risks: list[dict] = field(default_factory=list)
     drivers: list[dict] = field(default_factory=list)
     evidence: list[dict] = field(default_factory=list)
