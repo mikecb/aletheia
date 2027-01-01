@@ -366,7 +366,8 @@ Input
 ```
 
 Change types: `add_risk`, `change_estimate`, `add_evidence`, `driver_evidence`, `retire_risk`,
-`add_control`, `remove_control`, `set_condition`, `move_budget`, and `move_risk`. A
+`add_control`, `remove_control`, `set_condition`, `set_driver`, `set_link`, `remove_link`,
+`move_budget`, and `move_risk`. A
 decision may use `add_risk`, `change_estimate`, `retire_risk`, `add_control`,
 `remove_control` and `set_condition`.
 
@@ -385,6 +386,17 @@ An `add_evidence` change takes observations, or a judgement in the shape
 `driver_evidence` change takes a judgement or observations about a driver
 as `submit_driver_evidence` does (`driver_id`, `kind` defaulting to judged,
 `likelihood_ratio` and `threshold` or `observations`, `confidence`).
+
+A `set_driver` change (`driver_id`, `probability`) holds a driver at that
+chance of being present in a year, whatever is believed of it and whatever
+influences it: 1 for the year it happens, 0 for a world without it. A
+`set_link` change (`risk_id`, `driver_id`, `link`) puts a link in place of
+the risk's own to that driver, or adds one, given as `propose_risk` takes a
+link and checked as one is; `remove_link` (`risk_id`, `driver_id`) drops
+one. An exogenous risk keeps at least one link, so give its last a
+`frequency_multiplier` of 1 to see it without. Under `drivers`, a driver
+held shows the share of simulated years it is `present_in_a_year`, before
+and after.
 
 Output: for the named scope and each ancestor, the measures and budget state
 before and after, and the contributors whose share changed most; and, under
