@@ -70,7 +70,12 @@ applies, and only where it does:
   `strikes`, the chance that event causes a loss here. Its loss then falls
   in the same year as the other risks the event strikes. The frequency is
   then the rate of the risk's other events. Not for a driver that stays
-  once present.
+  once present. Where the driver has a length (`lasts_hours` on
+  `get_driver`) and the source says what an hour of it costs here, give
+  the link `cost_per_hour` as a range: the loss is then the incident's
+  length times that, so a long incident is large on every risk it strikes.
+  `get_risk` shows what the tier of a system the risk names would price an
+  hour at; use it only where the source gives nothing better, and say so.
 - It would happen once and could not be undone: set `irreversible`. Name a
   `precursor` if there is something observable that would be expected first,
   and how often; it is the only thing such an estimate can ever be checked

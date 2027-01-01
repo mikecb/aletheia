@@ -499,7 +499,10 @@ def build_server(
         severity_multiplier (each loss that many times as large in a year the
         driver is present) and strikes (the driver being present is one
         incident, with this chance of causing a loss here, in the same year
-        as on every other risk it strikes); the strength may be said as
+        as on every other risk it strikes; where the driver has a length,
+        lasts_hours, the link may give cost_per_hour ({low, high}, money),
+        and that loss is then the incident's length times it); the strength
+        may be said as
         frequency_with and frequency_without (events per year in a year the
         driver is present, and in one it is not) in place of the multiplier,
         and may carry multiplier_range ({low, high}) where it is unsure],
@@ -1164,7 +1167,9 @@ def build_server(
         odds_multiplier}], or said as chance_with and chance_without: its
         chance in a year the other is present, and in one it is not; with
         multiplier_range where the strength is unsure), and for one that tends to last
-        once present, stays (the chance it is held over a year) or stays_range;
+        once present, stays (the chance it is held over a year) or stays_range,
+        and for one whose being present is one incident, lasts_hours ({low,
+        high}: how long it lasts, which risks it strikes may price by the hour);
         a condition's id, name, scope_id, bands, chances and stays (or
         stays_range), and `follows` ([{driver_id,
         odds_multiplier}]: drivers that, in a year they are present, multiply

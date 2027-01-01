@@ -144,3 +144,84 @@ def test_a_driver_that_stays_is_not_an_incident(company):
     with pytest.raises(AletheiaError) as e:
         s.set_driver(person("rita"), OUTAGE | {"persistent": True}, "t", "again")
     assert e.value.code == "conflict"
+
+
+HOURS = {"low": 2, "high": 24}
+RARE = {"frequency": {"low": 0.0001, "high": 0.001}}
+
+
+def hourly(company, title, **link):
+    return add_risk(
+        company.service, "pat", company.platform, title, origin="exogenous", arises_from=None,
+        drivers=[{"driver_id": "drv_cloud", "strikes": 1.0} | link], **RARE,
+    )  # fmt: skip
+
+
+def test_an_incident_with_a_length_sizes_each_loss_by_the_hour(company):
+    from aletheia import simulation
+
+    s = company.service
+    driver(company, lasts_hours=HOURS)
+    orders = hourly(company, "Orders lost", cost_per_hour={"low": 10_000, "high": 40_000})
+    support = hourly(company, "Support swamped", cost_per_hour={"low": 1_000, "high": 4_000})
+    plain = hourly(company, "Sized as it always was")
+    (a, on), (b, _), (c, _) = (trials(company, r) for r in (orders, support, plain))
+    once = on & (a.events == 1) & (b.events == 1) & (c.events == 1)
+    assert once.sum() > 100
+    settings = company.store.read().settings
+    hours = simulation._lognormal(
+        company.store.read().drivers["drv_cloud"].lasts_hours,
+        simulation.incident_size(settings, "drv_cloud"),
+    )
+    # The length is within what was said, and each loss is it times an hour's cost.
+    assert np.median(hours) == pytest.approx((2 * 24) ** 0.5, rel=0.1)
+    assert np.median(a.loss[once] / hours[once]) == pytest.approx(20_000, rel=0.15)
+    assert np.median(b.loss[once] / hours[once]) == pytest.approx(2_000, rel=0.15)
+    # A long incident is large on both: they move together more than with one
+    # sized from its own magnitude.
+    la, lb, lc = (np.log(x.loss[once]) for x in (a, b, c))
+    assert np.corrcoef(la, lb)[0, 1] > 0.6 > np.corrcoef(la, lc)[0, 1]
+
+    # Twice as long is twice the loss where it is priced by the hour, and
+    # nothing to the one that is not.
+    s.set_driver(person("rita"), OUTAGE | {"lasts_hours": {"low": 4, "high": 48}}, "t", "longer")
+    (a2, _), (c2, _) = trials(company, orders), trials(company, plain)
+    assert np.allclose(a2.loss[once], 2 * a.loss[once])
+    assert np.allclose(c2.loss, c.loss) and (a2.events == a.events).all()
+
+    view = s.get_risk(agent("pat"), orders)["drivers"][0]
+    assert view["cost_per_hour"]["low"] == 10_000 and view["strikes"] == 1.0
+    assert "cost_per_hour" not in s.get_risk(agent("pat"), plain)["drivers"][0]
+    assert s.get_driver(agent("pat"), "drv_cloud")["lasts_hours"] == {
+        "low": 4.0,
+        "high": 48.0,
+        "confidence": 0.9,
+    }
+    assert s.get_horizon(agent("pat"), company.platform) and s.verify()["consistent"]
+
+
+def test_an_hour_is_priced_only_where_there_are_hours(company):
+    s = company.service
+    driver(company)
+    with pytest.raises(AletheiaError) as e:
+        hourly(company, "No length to price", cost_per_hour={"low": 10, "high": 40})
+    assert e.value.code == "invalid_input" and "lasts_hours" in e.value.message
+    with pytest.raises(AletheiaError) as e:
+        risk(
+            company, "Not an incident", frequency_multiplier=2, cost_per_hour={"low": 1, "high": 4}
+        )
+    assert "goes with strikes" in e.value.message
+    driver(company, lasts_hours=HOURS)
+    with pytest.raises(AletheiaError) as e:
+        hourly(company, "Free", cost_per_hour={"low": 0, "high": 40})
+    assert "above 0" in e.value.message
+    hourly(company, "Priced", cost_per_hour={"low": 10, "high": 40})
+    # Its length cannot be taken away while a risk is priced by it.
+    with pytest.raises(AletheiaError) as e:
+        s.set_driver(person("rita"), OUTAGE, "t", "no length")
+    assert e.value.code == "conflict" and "lasts_hours" in e.value.message
+    for bad in ({"persistent": True}, {"lasts_hours": {"low": 0, "high": 5}}):
+        with pytest.raises(AletheiaError):
+            s.set_driver(
+                person("rita"), OUTAGE | {"id": "drv_x", "lasts_hours": HOURS} | bad, "t", str(bad)
+            )

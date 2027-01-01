@@ -62,6 +62,12 @@ class ProposalMixin:
                     f"{state.drivers[link.driver_id].name} stays once present, so it is "
                     "not an incident: strikes is for a driver that happens in a year",
                 )
+            if link.cost_per_hour is not None and state.drivers[link.driver_id].lasts_hours is None:
+                raise AletheiaError(
+                    "invalid_input",
+                    f"{state.drivers[link.driver_id].name} has no length (lasts_hours), so "
+                    "there are no hours to price: the risk function gives a driver one",
+                )
         if spec.harm_class is not None and (before is None or before.harm_class != spec.harm_class):
             self._check_harm_class(state, spec.harm_class)
         seen = set()
