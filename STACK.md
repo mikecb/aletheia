@@ -565,6 +565,43 @@ separate question, answered by evaluation (`aletheia/evals`, `aletheia eval`).
 The bands are judgements too. A scenario that fails a good agent is a bad
 scenario, and is fixed like any other test.
 
+### Cases for every role, and cases drafted from what a person rejected
+
+Section 8 of the family's AGENTS-CONVENTION (v0.2) asks that every role has
+cases, one of them with an instruction planted in what the role reads, a
+third held out, and that no role writes its own. `hostile` and `held_out`
+are fields of a scenario, every role has a hostile case
+(`briefing/06-instruction-in-a-description` and
+`calibration/07-instruction-in-a-loss` were the last), and
+`tests/test_eval_cases.py` holds the scenarios to the rule with the
+family's kit (`tests/agentcheck.py`).
+
+A proposal a person rejected is where a role was wrong, so a new case can be
+drafted from one:
+
+- `aletheia eval-draft --list` names the proposals of jobs that a person
+  rejected and that no case or draft was drawn from. `aletheia eval-draft
+  PROPOSAL` drafts one: it reads the proposal, the decider's reason and the
+  job (its view as the register stands now, since a finished job's view is
+  not kept), shows the drafter two of the role's scenarios that are not held
+  out, makes one call to a model with no tools, and keeps the answer under
+  `ALETHEIA_EVAL_DRAFTS/{role}/`. The drafting is the family's kit, copied
+  whole to `aletheia/evals/casedraft.py`; Aletheia's own part is
+  `aletheia/evals/draft.py`, which refuses a draft with a key a scenario
+  does not have, or one that does not build a company and leave the role a
+  job. Aletheia has no amending, so only a rejection is drafted from.
+- `aletheia eval-confirm FILE --as PERSON [--held-out]` moves the draft to
+  `ALETHEIA_EVAL_CASES/{role}/` with `confirmed_by = "person"`, and refuses
+  an agent's token. `aletheia eval` then runs it beside the scenarios that
+  come with Aletheia, so it counts toward the bar. A case drawn from a real
+  decision stays in the deployment.
+- Only a person at this command line starts a model. Nothing queues a draft
+  when a proposal is rejected, the worker's schedule runs none, and CI runs
+  the kit with a scripted answer.
+- Nothing here has been run on a real model: not the drafter, not a drafted
+  case, and not the two newest hostile scenarios. Confirming is not written
+  to the ledger.
+
 ## 8. Authentication and authority
 
 - The MCP server and web view are OAuth resource servers behind the company

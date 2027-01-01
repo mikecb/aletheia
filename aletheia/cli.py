@@ -627,6 +627,25 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--limit", type=int)
     p.add_argument("--model")
+    p = sub.add_parser(
+        "eval-draft",
+        help="draft an evaluation case from a proposal a person rejected; one call to a "
+        "model, started here and never by Aletheia itself",
+    )
+    p.add_argument("proposal", nargs="?", help="the rejected proposal's id")
+    p.add_argument("--list", action="store_true", help="rejected proposals with no case yet")
+    p.add_argument("--backend", default="claude-code", choices=["claude-code", "claude-api"])
+    p.add_argument("--model")
+    p = sub.add_parser(
+        "eval-confirm", help="confirm a drafted case you have read, so that it counts"
+    )
+    p.add_argument("draft")
+    p.add_argument("--as", dest="who", required=True)
+    p.add_argument(
+        "--held-out",
+        action="store_true",
+        help="keep it from anything that tunes the role; a third of a role's cases must be",
+    )
     p = sub.add_parser("eval", help="run an agent against scenarios with known answers")
     p.add_argument(
         "--role", default="update", choices=["update", "discovery", "calibration", "briefing"]
@@ -1000,6 +1019,37 @@ def _run(args, service: Service, store: PostgresStore):
             else:
                 runner = ClaudeCodeRunner(model=args.model)
             return run_queued(service, runner, args.limit)
+        case "eval-draft":
+            from .agents.runners import DEFAULT_MODEL
+            from .evals import casedraft, draft
+
+            if args.list or not args.proposal:
+                return draft.waiting(service)
+            model = args.model or DEFAULT_MODEL
+            ask = (
+                casedraft.claude_api_ask(model)
+                if args.backend == "claude-api"
+                else casedraft.claude_code_ask(model)
+            )
+            try:
+                path = draft.draft(service, args.proposal, ask)
+            except casedraft.DraftFailed as e:
+                raise SystemExit(f"No draft: {e}") from e
+            return {"draft": str(path), "next": f"read it, then: aletheia eval-confirm {path}"}
+        case "eval-confirm":
+            from pathlib import Path
+
+            from .evals import casedraft, draft
+
+            if not person().human:
+                raise SystemExit(
+                    "A person confirms a case, under their own name; an agent's token does not."
+                )
+            try:
+                path = draft.confirm(Path(args.draft), args.held_out)
+            except (casedraft.DraftFailed, OSError, ValueError) as e:
+                raise SystemExit(f"Not confirmed: {e}") from e
+            return {"confirmed_by": args.who, "case": str(path)}
         case "eval":
             if args.record_from:
                 if not args.who:

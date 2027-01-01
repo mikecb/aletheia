@@ -587,6 +587,11 @@ whether data went in as data. The summary prints; the full record, with every
 piece of evidence and the agent's own report, goes to `.aletheia/evals/`. It
 uses its own database, `aletheia_eval`, which it erases between runs.
 
+A new scenario can be drafted from a proposal a person rejected
+(`aletheia eval-draft`, one call to a model that a person starts) and counts
+once a person has read and confirmed it (`aletheia eval-confirm`). See
+"Cases for every role" in STACK.md.
+
 With `ALETHEIA_EVAL_BAR` set (such as 0.8), an agent's judged evidence
 applies at once only while its role's result meets the bar on the model the
 agents run; otherwise the owner decides. A person in the risk function
