@@ -1,4 +1,4 @@
-"""The world model: drivers held as beliefs, and drivers that move together."""
+"""The driver network: drivers held as beliefs, and drivers that move together."""
 
 from datetime import timedelta
 

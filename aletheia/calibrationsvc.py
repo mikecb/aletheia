@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta
 from typing import Any
 
@@ -61,6 +62,15 @@ class CalibrationMixin:
             "third_party": (
                 self._third_parties_view(state, [e.third_party])[0] if e.third_party else None
             ),
+            # The incident it was part of, and the other records of it.
+            "incident": e.incident,
+            "same_incident": sorted(
+                x.id
+                for x in state.losses.values()
+                if e.incident and x.incident == e.incident and x.id != e.id
+            ),
+            # Which drivers were present when it happened; None where nobody said.
+            "drivers_present": e.drivers_present,
             "offered_cost": (
                 self._offer_view(self._offered_cost(state, e)) if e.status == "pending" else None
             ),
@@ -263,8 +273,14 @@ class CalibrationMixin:
         hours: float | None = None,
         cost_from_tier: bool = False,
         third_party: str | None = None,
+        incident: str | None = None,
+        drivers_present: list[str] | None = None,
     ) -> dict:
-        """`third_party` is the third party behind it, by its id in Pallas's
+        """`incident` is a label the records of one incident share, where one
+        incident caused several losses; `drivers_present` is which drivers
+        were present when it happened, and an empty list says none was
+        (DESIGN 10.12). Both are kept as a record and update nothing.
+        `third_party` is the third party behind it, by its id in Pallas's
         register (DESIGN 10.11), whether or not the relationship has since
         ended. `system` is the Nomos system that was down and `hours` for how
         long (DESIGN 10.10). With those and no cost, a loss is offered one
@@ -291,12 +307,30 @@ class CalibrationMixin:
             raise AletheiaError("invalid_input", "cost must be a positive amount")
         if kind == "near_miss" and cost is not None:
             raise AletheiaError("invalid_input", "a near miss has no cost; record a loss instead")
+        if incident is not None and not re.fullmatch(
+            r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}", str(incident)
+        ):
+            raise AletheiaError(
+                "invalid_input",
+                "incident is a short label (letters, digits, . _ : -) that the records of "
+                "one incident share",
+            )
+        if drivers_present is not None and (
+            not isinstance(drivers_present, list)
+            or not all(isinstance(d, str) for d in drivers_present)
+        ):
+            raise AletheiaError("invalid_input", "drivers_present is a list of driver ids")
         when = self._when(occurred_on, "occurred_on")
 
         def run(tx, record):
             state = tx.state
             now = self.store.clock()
             occurred = when
+            for driver_id in drivers_present or []:
+                if driver_id not in state.drivers:
+                    raise AletheiaError(
+                        "invalid_input", f"unknown driver {driver_id!r}: see list_drivers"
+                    )
             if occurred > now and len(str(occurred_on)) == 10 and occurred.date() == now.date():
                 occurred = now  # "today" means up to now, not the end of the day
             if occurred > now:
@@ -335,6 +369,10 @@ class CalibrationMixin:
                 system=system,
                 hours=float(hours) if hours is not None else None,
                 third_party=third_party,
+                incident=incident,
+                drivers_present=(
+                    sorted(set(drivers_present)) if drivers_present is not None else None
+                ),
                 summary=summary or "",
                 reported_by=principal.id,
                 status="confirmed" if confirmed else "pending",

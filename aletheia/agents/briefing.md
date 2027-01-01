@@ -18,6 +18,8 @@ owner must respond by a deadline. Before you write:
 - `get_scope` and `list_risks` show what is contributing most now.
 - `get_horizon` shows what the position adds up to over five and ten years,
   which plans are counted and from when, and which are overdue.
+- `get_dependence` shows how much of a scope's tail is there because risks
+  share causes, and which cause adds most.
 - `what_if` lets you test what a response would achieve, such as retiring a
   risk or adding a control, so that the options you describe come with their
   effect. Only test options that are plausible for this scope.

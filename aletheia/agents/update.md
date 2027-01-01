@@ -192,6 +192,15 @@ its owner decides. It is not evidence, so do not submit it as such.
 years, which is where a driver that will arrive sooner or later, or a plan
 with a date, shows its effect.
 
+`get_dependence` shows which shared drivers and conditions add most to a
+scope's tail. Evidence about the strength of a link near the top of that
+list is worth more than evidence about one near the bottom.
+
+When you report a loss or near miss and the source says it was part of an
+incident that caused others, give each the same `incident` label. Where the
+source says which drivers were present when it happened, list them in
+`drivers_present`; leave it out where the source does not say.
+
 Always attach the source. For a signal, the source ref is its `signal_id`, so
 that the same signal is recognised if it is read again. If your evidence comes from the same origin as
 something already recorded, say so with `derived_from`; it is then not counted

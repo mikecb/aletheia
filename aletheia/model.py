@@ -1132,6 +1132,12 @@ class LossEvent(Model):
     hours: float | None = Field(default=None, gt=0, le=8784)
     # The third party behind it, by its id in Pallas's register (DESIGN 10.11).
     third_party: str | None = None
+    # A label the loss records of one incident share, where one incident
+    # caused several (DESIGN 10.12).
+    incident: str | None = Field(default=None, pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
+    # Of the drivers in the catalogue, those present when it happened, as
+    # the reporter said; None where nothing was said, which is not "none".
+    drivers_present: list[str] | None = None
     # Where the cost came from when it was not the reporter's or the
     # confirmer's own figure: the tier and price it was worked out from.
     cost_from: dict[str, Any] | None = None
@@ -1208,6 +1214,12 @@ class Settings(Model):
     # Time without a recorded loss is counted as evidence in steps this long.
     quiet_period_days: float = 30.0
     max_signals_per_job: int = 25
+    # The shared cause nobody named, for the dependence bracket (DESIGN
+    # 10.12): the share of years it is present in, and what it multiplies
+    # every risk's frequency by when it is. An assumption, shown beside the
+    # measures and never part of them.
+    unnamed_cause_probability: float = Field(default=0.1, gt=0, lt=1)
+    unnamed_cause_multiplier: float = Field(default=3.0, ge=1, le=100)
     response_business_days: int = 10
     intangible_response_business_days: int = 2
 

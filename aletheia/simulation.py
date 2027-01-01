@@ -34,6 +34,21 @@ def _uniform(settings: Settings, *key: str) -> np.ndarray:
     return np.clip(u, 1e-12, 1 - 1e-12)
 
 
+def shuffle(settings: Settings, cause: str, risk_id: str) -> np.ndarray:
+    """An ordering of the trials, fixed for one shared cause and one risk: the
+    risk sees the cause in the same share of years, and in different ones
+    from every other risk (the dependence bracket, DESIGN 10.12)."""
+    return _stream(settings, "dependence", "decouple", cause, risk_id).permutation(settings.trials)
+
+
+def unnamed_cause(settings: Settings, probability: float, multiplier: float) -> np.ndarray:
+    """What a shared cause nobody named multiplies every risk's frequency by
+    in each trial: `multiplier` in the share of years it is present, scaled
+    so that the mean over all years is 1."""
+    on = _uniform(settings, "dependence", "unnamed") < probability
+    return np.where(on, multiplier, 1.0) / (1 + probability * (multiplier - 1))
+
+
 def _year(year: int) -> tuple[str, ...]:
     """What a yearly draw's stream is keyed by beyond its own name. The first
     year adds nothing, so a horizon's first year is the 12-month simulation."""

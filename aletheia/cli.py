@@ -660,6 +660,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--system", help="the Nomos system that was down")
     p.add_argument("--hours", type=float, help="how long it was down")
     p.add_argument("--third-party", help="the third party behind it, by its id in the register")
+    p.add_argument("--incident", help="a label the records of one incident share")
+    p.add_argument(
+        "--driver-present",
+        action="append",
+        metavar="DRIVER",
+        help="a driver that was present when it happened (repeat; see also --no-driver-present)",
+    )
+    p.add_argument(
+        "--no-driver-present",
+        action="store_true",
+        help="no driver in the catalogue was present when it happened",
+    )
     p.add_argument(
         "--cost-from-tier",
         action="store_true",
@@ -995,6 +1007,8 @@ def _run(args, service: Service, store: PostgresStore):
                 args.hours,
                 args.cost_from_tier,
                 args.third_party,
+                args.incident,
+                [] if args.no_driver_present else args.driver_present,
             )
         case "set-tier-price":
             price = {"low": args.low, "high": args.high}

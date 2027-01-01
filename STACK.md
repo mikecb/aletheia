@@ -50,7 +50,7 @@ eval bar), `readsvc` (orientation and exposure), `conditionsvc`,
 `proposalsvc` (proposals and evidence), `humansvc` (human-only actions),
 `breachsvc` (breaches, attribution, what-if), `signalsvc` (signals, feeds and
 jobs), `calibrationsvc` (losses, calibration, re-pooling), `decisionsvc`,
-`driversvc` (the world model), `controlsvc` and `notifysvc` (notifications
+`driversvc` (the driver network), `controlsvc` and `notifysvc` (notifications
 and integrity). What they share, the constants, helpers, authority checks
 and the one way a change is written, is in `svcbase.py`. A new operation goes
 in the part for its concern; a part never writes except through
