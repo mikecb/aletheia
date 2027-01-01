@@ -1932,6 +1932,17 @@ together, and keep a record.
   then observed, which waits for enough years in which the driver's
   presence is on the record (step 3), and the same two ways of saying it
   for the drivers a condition follows and the drivers a control moves.
+- **Trying the network** (after the eight steps; `what_if`). A what-if may
+  hold a driver at a chance of being present in a year (`set_driver`: 1
+  for the year it happens, 0 for a world without it), whatever is believed
+  of it, whatever influences it and whatever the year; and may put a link
+  in place of a risk's own, add one, or drop one (`set_link`,
+  `remove_link`), given as a proposal gives it and checked as one is. The
+  answer is the scope's measures before and after, as for any what-if, and
+  for a driver held, the share of simulated years it is present in before
+  and after. Nothing is recorded, and a decision cannot carry these: a
+  link is changed by proposing the change to the risk, and a driver by the
+  risk function.
 
 ## 11. Phasing
 
