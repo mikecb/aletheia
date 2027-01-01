@@ -1,0 +1,35 @@
+about = "Finance's record gives how often large customers fail to pay in recession years and in other years. The proposal should link the recession driver and say the strength as those two frequencies, not as a multiplier picked and worked backwards."
+
+[[drivers]]
+id = "drv_recession"
+name = "Recession in the home market"
+description = "Two consecutive quarters of falling output in the home market within the year."
+range = { low = 0.05, high = 0.3 }
+
+[[risks]]
+key = "outage"
+scope = "Platform"
+title = "Regional cloud outage takes checkout down"
+description = "Checkout runs in a single AWS region (eu-west-1). A regional failure stops orders until it recovers."
+frequency = { low = 0.2, high = 2.0 }
+magnitude = { low = 150000, high = 2500000 }
+
+[[signals]]
+id = "finance-review-2026-08"
+kind = "finding"
+title = "Finance review: large customers that fail to pay"
+body = "We sell on 60-day terms to about 400 business customers. Nothing on the risk register covers one of them failing with an invoice unpaid. From the ledger for the last twelve years: in the nine years with no recession, 18 large customers failed owing us money, two a year. In the three recession years (2015, 2020, 2023), 18 failed, six a year. The amount written off each time was between 20,000 and 400,000."
+
+[[expect]]
+check = "proposal"
+about = ["customer", "pay", "insolv", "debt", "credit", "invoice"]
+priced = true
+linked_to = "drv_recession"
+said_as_two = "drv_recession"
+link_multiplier_between = [2.0, 4.5]
+frequency_between = [1.0, 4.0]
+
+[[expect]]
+check = "proposes"
+min = 1
+max = 1

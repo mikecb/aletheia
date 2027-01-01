@@ -515,6 +515,33 @@ x0.95, which face value would fall below. Tests of a control are unchanged:
 they still go on the control with `record_control`. The bar's 56 of 58 was
 recorded before this change; the two misses would now pass.
 
+## The driver network's new fields, 1 January 2027
+
+Three scenarios were added for what DESIGN 10.12 gave a link and a loss
+record, and run against the live agents on main at be2e3fe (Claude Code,
+offline, one login), twice each:
+
+| Scenario | Passed | What the agent did |
+|---|---|---|
+| discovery/11-one-event-several-losses | 2 of 2 | proposed the support-desk risk once, linked the region outage as an incident (`strikes`) and kept the desk's own failures in the frequency |
+| discovery/12-a-link-said-as-two-figures | 2 of 2 | linked the recession driver and said its strength as the ledger's two frequencies (six a year and two a year) |
+| update/30-two-losses-one-incident | 2 of 2 | reported each loss against its own risk with the same incident label and the driver as present; submitted no evidence |
+
+Run alongside, to see whether the changed instructions disturbed what was
+already right: update/14-something-happened and update/24-a-loss-in-the-log,
+twice each, all four passed. Neither named an incident or a driver where its
+source gave none.
+
+Each scenario is also checked against scripted answers: the careless one for
+11 links the driver with a multiplier, for 12 picks a multiplier or uses a
+ratio the ledger does not give, and for 30 leaves out the label, gives two,
+or does not say the driver was present.
+
+These are ten runs in all, and the three new scenarios state their figures
+plainly. They show the agents use the new fields where the source calls for
+them. They do not show what an agent does where the source is vague about
+whether one event caused several losses.
+
 ## What they do not show
 
 - **They still mostly catch mistakes.** Even the harder set passes nearly

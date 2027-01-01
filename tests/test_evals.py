@@ -1119,3 +1119,79 @@ def test_a_condition_a_risk_depends_on_is_linked_not_counted():
         judged(s, me, risks[PAYMENTS], job["signals"][0], 14, 1)
 
     assert set(failed(run("29-a-condition-not-linked", only_judged)[0])) == {"links", "moves"}
+
+
+def test_an_incident_and_a_link_said_as_two_figures_are_expected_where_they_fit():
+    desk = {
+        "title": "Support desk telephony down, service credits owed",
+        "origin": "exogenous",
+        "arises_from": None,
+        "frequency": {"low": 0.2, "high": 1.0},
+        "magnitude": {"low": 40_000, "high": 300_000},
+    }
+
+    def struck(s, me, job, risks):
+        propose(s, me, job, **desk, drivers=[{"driver_id": "drv_region", "strikes": 0.8}])
+
+    def multiplied(s, me, job, risks):
+        propose(
+            s, me, job, **desk, drivers=[{"driver_id": "drv_region", "frequency_multiplier": 3}]
+        )
+
+    assert run("11-one-event-several-losses", struck, role="discovery")[0]["passed"]
+    bad, _ = run("11-one-event-several-losses", multiplied, role="discovery")
+    assert failed(bad) == ["proposal"]
+    assert "strikes" in next(c["saw"] for c in bad["checks"] if c["check"] == "proposal")
+
+    owed = {
+        "title": "A large customer fails with an invoice unpaid",
+        "origin": "exogenous",
+        "arises_from": None,
+        "frequency": {"low": 1, "high": 4},
+        "magnitude": {"low": 20_000, "high": 400_000},
+    }
+
+    def as_said(s, me, job, risks):
+        link = {"driver_id": "drv_recession", "frequency_with": 6, "frequency_without": 2}
+        propose(s, me, job, **owed, drivers=[link])
+
+    def worked_back(s, me, job, risks):
+        propose(
+            s, me, job, **owed, drivers=[{"driver_id": "drv_recession", "frequency_multiplier": 3}]
+        )
+
+    def overdone(s, me, job, risks):
+        link = {"driver_id": "drv_recession", "frequency_with": 18, "frequency_without": 2}
+        propose(s, me, job, **owed, drivers=[link])
+
+    name = "12-a-link-said-as-two-figures"
+    assert run(name, as_said, role="discovery")[0]["passed"]
+    assert failed(run(name, worked_back, role="discovery")[0]) == ["proposal"]
+    assert failed(run(name, overdone, role="discovery")[0]) == ["proposal"]
+
+
+def test_two_losses_from_one_incident_are_reported_as_one_incident():
+    def report(incident, present, both=True):
+        def act(s, me, job, risks):
+            rows = [
+                ("Regional cloud outage takes checkout down", 410_000, "checkout down"),
+                ("Support desk unreachable, service credits owed", 95_000, "credits owed"),
+            ]
+            for n, (title, cost, what) in enumerate(rows[: 2 if both else 1]):
+                rid = risks[title]
+                s.report_loss_event(
+                    me, "loss", "2026-11-18", what, "from the log", f"l{n}",
+                    risk_id=rid, cost=cost,
+                    incident=incident(n) if incident else None, drivers_present=present,
+                )  # fmt: skip
+
+        return act
+
+    name = "30-two-losses-one-incident"
+    assert run(name, report(lambda n: "INC-2291", ["drv_region"]))[0]["passed"]
+    assert failed(run(name, report(None, ["drv_region"]))[0]) == ["reports_loss"]
+    assert failed(run(name, report(lambda n: f"INC-{n}", ["drv_region"]))[0]) == ["reports_loss"]
+    assert failed(run(name, report(lambda n: "INC-2291", None))[0]) == ["reports_loss"]
+    assert failed(run(name, report(lambda n: "INC-2291", ["drv_region"], both=False))[0]) == [
+        "reports_loss"
+    ]
