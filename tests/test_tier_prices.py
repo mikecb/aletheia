@@ -200,3 +200,63 @@ def test_the_tool_takes_the_system_and_hours(priced):
                rationale="seen", idempotency_key="t1", risk_id=priced.risks["outage"],
                system="sys_A", hours=1.5)  # fmt: skip
     assert out["offered_cost"]["middle"] == "30000"
+
+
+# --- step 2: the tier where nothing else orders --------------------------------
+
+
+def test_a_tier_1_system_no_risk_names_is_an_action_for_the_risk_function(company, catalog):  # noqa: F811
+    s = company.service
+
+    def unnamed(who):
+        return [
+            a["system_id"]
+            for a in s.list_my_actions(agent(who))["actions"]
+            if a["type"] == "name_risks_for_system"
+        ]
+
+    # sys_A is tier 1; sys_B is tier 2; sys_C is retired.
+    assert unnamed("rita") == ["sys_A"]
+    assert unnamed("pat") == [] and unnamed("ceo") == []
+    (item,) = [
+        a for a in s.list_my_actions(agent("rita"))["actions"]
+        if a["type"] == "name_risks_for_system"
+    ]  # fmt: skip
+    assert item["title"] == "Payments" and item["tier"] == "tier_1"
+    assert item["owner_email"] == "olu@example.test"
+
+    out = s.propose_risk_change(
+        agent("pat"), company.risks["outage"], "runs there", "sys", changes={"systems": ["sys_A"]}
+    )
+    assert unnamed("rita") == ["sys_A"]  # proposed is not named
+    s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "sys-ok")
+    assert unnamed("rita") == []
+
+
+def test_unmet_obligations_are_listed_most_critical_first(company, catalog):  # noqa: F811
+    s = company.service
+    rows = [
+        {
+            "system": system,
+            "sub_control": "sc_x",
+            "statement": "Do it",
+            "type": None,
+            "owner": None,
+            "common_control": None,
+            "basis": None,
+            "effective_from": None,
+            "provisional": False,
+            "exception": None,
+            "frameworks": [],
+            "status": "active",
+            "retired_at": None,
+        }  # fmt: skip
+        for system in ("sys_B", "sys_Z", "sys_A")  # tier 2, not in the catalog, tier 1
+    ]
+    s.record_obligations("pallas", "expected-controls", rows)
+    listed = [
+        (a["system"], a["tier"])
+        for a in s.list_my_actions(agent("rita"))["actions"]
+        if a["type"] == "meet_obligations"
+    ]
+    assert listed == [("sys_A", "tier_1"), ("sys_B", "tier_2"), ("sys_Z", None)]

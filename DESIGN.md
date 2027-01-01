@@ -1521,6 +1521,10 @@ or `--cost`, and on the approvals page), and the tier and length on an
 anomaly's signal. A person reporting in their own name takes the offer with
 `cost_from_tier`, since their report is confirmed as it is made. A cost
 taken from the offer records the tier and price it came from (`cost_from`).
+Step 2 built: `meet_obligations` actions are listed most critical tier
+first and carry the tier, and `name_risks_for_system` is an action for the
+risk function for each active system of the first tier that no active risk
+names.
 
 A system's tier says how much its failure matters (Pallas DESIGN 4.4), and
 Aletheia reads it (10.8) and does nothing with it. An outage of the
