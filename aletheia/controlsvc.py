@@ -722,6 +722,7 @@ class ControlMixin:
         "precursor",
         "loss_to_others",
         "systems",
+        "third_parties",
         # For an intangible risk: the harm class it is in, to another defined one.
         "harm_class",
         # Other risks it makes more likely when it happens.

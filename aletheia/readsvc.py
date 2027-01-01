@@ -14,6 +14,7 @@ from . import (
     inference,
     pooling,
     simulation,
+    thirdparties,
     tiercheck,
 )
 from . import exposure as exp
@@ -196,6 +197,7 @@ class ReadMixin:
                     )
         items += self._unmet_obligations(state, principal, mine)
         items += self._unnamed_critical_systems(state, principal)
+        items += self._ended_third_parties(state, mine)
         if "risk_function" in self._roles(state, principal):
             for tier, scored in sorted(
                 ((state.calibration or {}).get("tier_prices") or {}).items()
@@ -924,6 +926,7 @@ class ReadMixin:
             "irreversible": risk.spec.irreversible,
             "evidence_count": len(risk.evidence),
             "systems": list(risk.spec.systems),
+            "third_parties": list(risk.spec.third_parties),
         } | ({"duplicate_of": risk.duplicate_of} if risk.duplicate_of else {})
 
     def list_risks(
@@ -938,9 +941,15 @@ class ReadMixin:
         limit: int = 25,
         as_of: str | None = None,
         system_id: str | None = None,
+        third_party: str | None = None,
     ) -> dict:
         state, _ = self._read(as_of)
         scope = self._scope(state, principal, scope_id)
+        party = state.third_parties.get(third_party) if third_party else None
+        if third_party and party is None:
+            raise AletheiaError(
+                "invalid_input", f"unknown third party {third_party!r}: see list_third_parties"
+            )
         inside = state.subtree(scope.id) if include_descendants else {scope.id}
         trials = exp.Trials(state, self.store)
         e = exp.scope_exposure(state, trials, scope.id)
@@ -957,8 +966,14 @@ class ReadMixin:
                 continue
             if system_id and system_id not in risk.spec.systems:
                 continue
+            reaches = thirdparties.how(party, risk) if party else None
+            if party and not reaches:
+                continue
             eal, tail = e.contributions.get(risk.id, (0.0, 0.0))
             row = self._risk_summary(risk)
+            if party:
+                # Whether it names the third party or a system that depends on it.
+                row["reaches_third_party"] = reaches
             if risk.spec.harm_class is None:
                 row |= {"eal": _money(eal), "tail_contribution": _money(tail)}
             else:
@@ -975,6 +990,48 @@ class ReadMixin:
             "risks": [r[2] for r in page],
             "next_cursor": str(start + size) if start + size < len(rows) else None,
             "total": len(rows),
+        }
+
+    def list_third_parties(self, principal: Principal, include_ended: bool = False) -> dict:
+        """Pallas's third parties, as its register last said (DESIGN 10.11),
+        each with the systems that depend on it and the active risks that
+        reach it among those the caller can see: by naming it (`named`) or
+        by naming a system that depends on it (`system`). The register is
+        the company's list of who it relies on, so anyone may read it; what
+        is said about a third party's risks is not."""
+        state = self.store.read()
+        out = []
+        for party in sorted(state.third_parties.values(), key=lambda p: (p.name, p.id)):
+            if party.ended and not include_ended:
+                continue
+            links = {x["system_id"]: x.get("service") for x in party.systems}
+            risks = [
+                {"risk_id": r.id, "title": r.spec.title, "scope_id": r.scope_id, "reaches": way}
+                for r, way in thirdparties.reaching(state, party)
+                if self._can_see(state, principal, r.scope_id)
+            ]
+            out.append(
+                {
+                    "third_party": party.id,
+                    "name": party.name,
+                    "parent": party.parent,
+                    "jurisdictions": party.jurisdictions,
+                    "data_kinds": party.data_kinds,
+                    "services": party.services,
+                    "contract": party.contract,
+                    "ended": party.ended,
+                    # None where none is recorded: unknown, never "no systems".
+                    "systems": [
+                        view | {"service": links[view["system_id"]]}
+                        for view in self._systems_view(state, sorted(links))
+                    ]
+                    or None,
+                    "risks": risks,
+                }
+            )
+        return {
+            "third_parties": out,
+            "register": self._feed_health(self._register_key(state)),
         }
 
     def list_systems(self, principal: Principal, include_retired: bool = False) -> dict:
@@ -1195,6 +1252,38 @@ class ReadMixin:
         }
 
     @staticmethod
+    def _register_key(state) -> str | None:
+        """The feed the third-party register was read from, if it has been."""
+        return next((k for k in sorted(state.feed_cursors) if k.endswith("/third-parties")), None)
+
+    def _ended_third_parties(self, state, mine: set[str]) -> list[dict]:
+        """An active risk that still names a third party the relationship
+        with which has ended (DESIGN 10.11): for the risk's owner."""
+        out = []
+        for risk in sorted(state.active_risks(), key=lambda r: r.id):
+            if risk.scope_id not in mine:
+                continue
+            for name in risk.spec.third_parties:
+                party = state.third_parties.get(name)
+                if party is None or not party.ended:
+                    continue
+                out.append(
+                    {
+                        "type": "review_ended_third_party",
+                        "risk_id": risk.id,
+                        "title": risk.spec.title,
+                        "scope": self._scope_name(state, risk.scope_id),
+                        "third_party": party.id,
+                        "name": party.name,
+                        "how": "Pallas's register says the relationship has ended. If the "
+                        "risk is gone with it, retire the risk; if it is now about another "
+                        "third party, name that one (propose_risk_change, third_parties).",
+                        "since": party.updated_at.isoformat(),
+                    }
+                )
+        return out
+
+    @staticmethod
     def _catalog_key(state) -> str | None:
         """The feed the catalog was read from, if it has been."""
         return next((k for k in sorted(state.feed_cursors) if k.endswith("/catalog")), None)
@@ -1218,6 +1307,8 @@ class ReadMixin:
             "drivers": [link.model_dump() for link in risk.spec.drivers],
             # The Nomos systems it bears on, as Nomos's catalog last said.
             "systems": self._systems_view(state, risk.spec.systems),
+            # The third parties it is about, as Pallas's register last said.
+            "third_parties": self._third_parties_view(state, risk.spec.third_parties),
             # Conditions inside the company it depends on: what each band after
             # the first multiplies its frequency by, and the band measured now.
             # Its estimate is its rate in each condition's first band.

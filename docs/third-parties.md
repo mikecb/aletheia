@@ -24,6 +24,12 @@ A second source is a **control** on the magnitude of a supplier stopping, not
 on its frequency. Qualifying one is a planned control; when it ships its first
 run it is in place.
 
+Where Pallas's register is read, a risk names the third parties it is about
+(`third_parties`, ids from `list_third_parties`), as it names systems. A
+risk also reaches a third party through any system the register says
+depends on it. `list_third_parties` shows both, and `list_risks` with
+`third_party` lists them.
+
 One supplier behind several risks is a shared condition: make it a
 **driver**, so that what is learnt about it (a downgrade, a missed payment)
 reaches every risk that depends on it once.

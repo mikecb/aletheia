@@ -328,6 +328,48 @@ class ServiceBase:
             )
         return out
 
+    @staticmethod
+    def _check_third_parties(state, names, before) -> list[str]:
+        """The third parties a risk names (DESIGN 10.11): each one in
+        Pallas's register, named once. One whose relationship has ended may
+        stay named where it already was, and is never newly named."""
+        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+            raise AletheiaError(
+                "invalid_input", "third_parties is a list of ids from Pallas's register"
+            )
+        names = [n.strip() for n in names]
+        if len(set(names)) != len(names):
+            raise AletheiaError("invalid_input", "third_parties names a third party twice")
+        for name in names:
+            party = state.third_parties.get(name)
+            if party is None:
+                raise AletheiaError(
+                    "invalid_input",
+                    f"third_parties: {name!r} is not in Pallas's register: see "
+                    "list_third_parties"
+                    + ("" if state.third_parties else "; no register has been read yet"),
+                )
+            if party.ended and name not in (before or []):
+                raise AletheiaError(
+                    "invalid_input",
+                    f"third_parties: the relationship with {name} ({party.name}) has ended",
+                )
+        return names
+
+    def _third_parties_view(self, state, names: list[str]) -> list[dict]:
+        """The third parties a risk names, as Pallas's register last said."""
+        out = []
+        for name in names:
+            party = state.third_parties.get(name) if state is not None else None
+            out.append(
+                {
+                    "third_party": name,
+                    "name": party.name if party else None,
+                    "ended": bool(party and party.ended),
+                }
+            )
+        return out
+
     def _systems_view(self, state, names: list[str]) -> list[dict]:
         """The systems a risk or control names, as Nomos's catalog last said."""
         out = []

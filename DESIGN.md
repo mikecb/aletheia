@@ -1626,6 +1626,70 @@ owner, and `tier_evidence` on the risk feed (a line in the feed convention's tab
 changes there). (4) The price scored at calibration. Each step is its own
 pull request.
 
+### 10.11 Third parties as the subjects of risk
+
+Status: designed (2027-01-01). Step 1 built: `third_parties` on a risk,
+checked against the register; `list_third_parties`; `list_risks` with
+`third_party`, each risk saying how it reaches it; a sanctions match names
+the third party to list by; and `review_ended_third_party` for the owner
+of a risk that still names an ended one.
+
+Pallas's register of third parties is read (10.8) and used for one thing:
+sanctions screening. A supplier risk is otherwise a risk like any other,
+with the supplier's name in its title, so nothing can say which risks a
+supplier is behind, what it has cost, or which suppliers nobody has
+thought about. This section makes a third party something a risk and a
+loss can name, as a system is, and says what is at stake at each.
+
+- **A risk names the third parties it is about.** Beside `systems`, a risk
+  has `third_parties`: identifiers from Pallas's register. Each must be in
+  the register, named once; one whose relationship has ended may stay named
+  where it already was and is never newly named. A third party is never a
+  scope: the risk belongs to whoever in the company relies on it.
+- **A risk reaches a third party in two ways** (Mike, 2027-01-01): by
+  naming it, or by naming a system the register says depends on it. Both
+  count towards what is at stake at the third party, and every view says
+  which way each risk reaches it. A risk on a large system therefore counts
+  at each of that system's suppliers; the figure is what rides on systems
+  the supplier serves, not a share of blame, and the views word it so.
+- **A loss names the third party behind it.** A reported loss or near miss
+  may name a third party, as it may name a system. The record of what a
+  supplier has cost is then kept where the supplier is, and is there when
+  its risks are estimated again and when its contract is renewed.
+- **A third party nobody has thought about is an action.** A third party
+  still in use that no active risk reaches, by either way, is listed for
+  the risk function, those serving the most critical systems first (10.10).
+  An ended third party still named by an active risk is an action for the
+  risk's owner. One third party reached by risks in several scopes that
+  share no driver is a shared condition nobody has modelled (10.6): the
+  risk function is asked to make it a driver, and nothing is linked by
+  itself.
+- **What is at stake is published.** The `risk` feed gains one record for
+  each third party in use: how many active risks reach it, in which
+  scopes, the band, whether a breach is open, and the money figures under
+  the `risk-figures` grant, as for a system (10.8). Pallas can show it on
+  the third party's record and where its contract is decided; Nomos beside
+  its third-party inventory.
+- **What Aletheia does not hold.** How secure a third party is. Pallas
+  holds legal facts only, and Nomos's third-party posture is an idea there,
+  not yet a feed. When Nomos publishes posture for each third party it is
+  read as readings of a condition (10.9), keyed to the register's
+  identifier; nothing here waits for it.
+
+Built in four steps, each its own change:
+
+1. Risks name third parties: `third_parties` on a risk, checked against
+   the register; `list_third_parties` (legal facts, the systems each
+   serves, the risks that reach it and how); `list_risks` by third party;
+   a sanctions match carries the third party so it is shown on the risks
+   that reach it; an ended third party still named is an action.
+2. Losses name a third party, and `list_third_parties` gives what each has
+   cost in confirmed losses.
+3. The risk function's actions: a third party in use that no risk reaches,
+   and one reached from several scopes with no driver in common.
+4. The third-party record on the risk feed, and the asks of Pallas and
+   Nomos to show it.
+
 ## 11. Phasing
 
 1. **Core.** Scope tree, register, ledger, simulation, roll-up, budgets and
@@ -1691,6 +1755,8 @@ pull request.
 | Pricing an outage | By the system's tier: a price for an hour down, set by the risk function, offered where a loss has no cost and counted only as confirmed (10.10) |
 | A tier the record contradicts | Flagged to the risk function, the system's owner and the risk feed; changed only by the owner in Nomos (10.10) |
 
+| What is at stake at a third party | The risks that name it and the risks on systems that depend on it, each marked with which; published on the risk feed (10.11) |
+
 ## 13. Open questions
 
 Upside is carried by decisions, weighed beside risk and never netted (10.5).
@@ -1707,9 +1773,8 @@ Not decided; recorded so they are not lost.
    to operational conditions, and to third parties.
 3. **Operational risk from tiers and checks.** Taken up: designed in 10.10
    (2027-01-01).
-4. **Third parties as entities.** Pallas's register is read for sanctions
-   (10.8); the idea is to go further and make them the subjects of
-   third-party risk, joined to the third-party posture Nomos holds.
+4. **Third parties as entities.** Taken up: designed in 10.11
+   (2027-01-01).
 
 ## 14. References
 
