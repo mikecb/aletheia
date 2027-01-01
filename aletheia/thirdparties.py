@@ -1,8 +1,9 @@
 """Third parties as the subjects of risk (DESIGN 10.11).
 
-A risk reaches a third party in two ways: it names the third party, or it
-names a system that Pallas's register says depends on it. Both count
-towards what is at stake there, and every view says which.
+A risk reaches a third party in three ways: it names the third party, it
+names a system that Pallas's register says depends on it, or it reaches a
+third party the register says belongs to it (a subsidiary, at any depth).
+All count towards what is at stake there, and every view says which.
 """
 
 from __future__ import annotations
@@ -15,9 +16,25 @@ def served(party: ThirdParty) -> list[str]:
     return sorted({link["system_id"] for link in party.systems})
 
 
-def how(party: ThirdParty, risk: Risk) -> str | None:
-    """How a risk reaches a third party: "named", "system" (through a system
-    that depends on it), or None."""
+def subsidiaries(state, party: ThirdParty) -> list[ThirdParty]:
+    """The third parties in use that belong to this one, at any depth, by
+    the register's `parent`. A register that makes a party its own ancestor
+    is followed once round and no further."""
+    out: dict[str, ThirdParty] = {}
+    frontier = [party.id]
+    while frontier:
+        above = frontier.pop()
+        for other in sorted(state.third_parties.values(), key=lambda p: p.id):
+            if other.parent != above or other.ended:
+                continue
+            if other.id == party.id or other.id in out:
+                continue
+            out[other.id] = other
+            frontier.append(other.id)
+    return [out[k] for k in sorted(out)]
+
+
+def _direct(party: ThirdParty, risk: Risk) -> str | None:
     if party.id in risk.spec.third_parties:
         return "named"
     if set(risk.spec.systems) & set(served(party)):
@@ -25,11 +42,26 @@ def how(party: ThirdParty, risk: Risk) -> str | None:
     return None
 
 
-def reaching(state, party: ThirdParty) -> list[tuple[Risk, str]]:
-    """The active risks that reach a third party, and how each does."""
+def how(state, party: ThirdParty, risk: Risk) -> tuple[str, str | None] | None:
+    """How a risk reaches a third party: ("named", None), ("system", None)
+    for one that names a system depending on it, ("subsidiary", its id) for
+    one that reaches a third party belonging to it, or None. The nearest
+    way is given: naming before a system, and either before a subsidiary."""
+    direct = _direct(party, risk)
+    if direct:
+        return direct, None
+    for below in subsidiaries(state, party):
+        if _direct(below, risk):
+            return "subsidiary", below.id
+    return None
+
+
+def reaching(state, party: ThirdParty) -> list[tuple[Risk, str, str | None]]:
+    """The active risks that reach a third party, each once, with how it
+    does and, through a subsidiary, which."""
     out = []
     for risk in sorted(state.active_risks(), key=lambda r: r.id):
-        way = how(party, risk)
+        way = how(state, party, risk)
         if way:
-            out.append((risk, way))
+            out.append((risk, *way))
     return out

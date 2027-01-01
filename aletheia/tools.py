@@ -264,8 +264,9 @@ def build_server(
         """Risks in a scope, largest contribution to the scope's tail first;
         with `system_id`, only those that name that Nomos system; with
         `third_party` (an id from `list_third_parties`), only those that
-        reach it, each saying how (`reaches_third_party`: `named`, or
-        `system` for one that names a system depending on it)."""
+        reach it, each saying how (`reaches_third_party`: `named`,
+        `system` for one that names a system depending on it, or
+        `subsidiary` for one that reaches a third party belonging to it)."""
         return call(
             service.list_risks,
             scope_id,
@@ -408,8 +409,10 @@ def build_server(
     def list_third_parties(include_ended: bool = False) -> dict:
         """The third parties the company relies on, from Pallas's register:
         each one's id, legal facts, the systems that depend on it, and the
-        active risks you can see that reach it, by naming it (`named`) or
-        by naming a system that depends on it (`system`). A risk names the
+        active risks you can see that reach it: by naming it (`named`), by
+        naming a system that depends on it (`system`), or by reaching a
+        third party that belongs to it (`subsidiary`, with
+        `through_subsidiary`). A risk names the
         third parties it is about by these ids (`third_parties`); a third
         party is never a scope. Nothing here says how secure one is.
         `register` says when the register was last read."""

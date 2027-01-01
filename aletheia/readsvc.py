@@ -966,14 +966,17 @@ class ReadMixin:
                 continue
             if system_id and system_id not in risk.spec.systems:
                 continue
-            reaches = thirdparties.how(party, risk) if party else None
+            reaches = thirdparties.how(state, party, risk) if party else None
             if party and not reaches:
                 continue
             eal, tail = e.contributions.get(risk.id, (0.0, 0.0))
             row = self._risk_summary(risk)
             if party:
-                # Whether it names the third party or a system that depends on it.
-                row["reaches_third_party"] = reaches
+                # Whether it names the third party, a system that depends
+                # on it, or reaches one of its subsidiaries (and which).
+                row["reaches_third_party"] = reaches[0]
+                if reaches[1]:
+                    row["through_subsidiary"] = reaches[1]
             if risk.spec.harm_class is None:
                 row |= {"eal": _money(eal), "tail_contribution": _money(tail)}
             else:
@@ -995,8 +998,9 @@ class ReadMixin:
     def list_third_parties(self, principal: Principal, include_ended: bool = False) -> dict:
         """Pallas's third parties, as its register last said (DESIGN 10.11),
         each with the systems that depend on it and the active risks that
-        reach it among those the caller can see: by naming it (`named`) or
-        by naming a system that depends on it (`system`). The register is
+        reach it among those the caller can see: by naming it (`named`), by
+        naming a system that depends on it (`system`), or by reaching a
+        third party that belongs to it (`subsidiary`). The register is
         the company's list of who it relies on, so anyone may read it; what
         is said about a third party's risks is not."""
         state = self.store.read()
@@ -1007,7 +1011,8 @@ class ReadMixin:
             links = {x["system_id"]: x.get("service") for x in party.systems}
             risks = [
                 {"risk_id": r.id, "title": r.spec.title, "scope_id": r.scope_id, "reaches": way}
-                for r, way in thirdparties.reaching(state, party)
+                | ({"through_subsidiary": below} if below else {})
+                for r, way, below in thirdparties.reaching(state, party)
                 if self._can_see(state, principal, r.scope_id)
             ]
             out.append(
@@ -1015,6 +1020,7 @@ class ReadMixin:
                     "third_party": party.id,
                     "name": party.name,
                     "parent": party.parent,
+                    "subsidiaries": [x.id for x in thirdparties.subsidiaries(state, party)],
                     "jurisdictions": party.jurisdictions,
                     "data_kinds": party.data_kinds,
                     "services": party.services,

@@ -100,3 +100,30 @@ def test_an_ended_third_party_still_named_is_the_owners_action(company, register
     change(company, "e3", third_parties=[])
     assert ended("pat") == []
     assert s.verify()["consistent"]
+
+
+def test_a_parent_carries_what_reaches_its_subsidiaries(company, register, capsys):  # noqa: F811
+    s, rid = company.service, company.risks["outage"]
+    scope = company.store.read().risks[rid].scope_id
+    # Acme belongs to Holdco, which belongs to Topco; an ended sibling carries nothing.
+    register.changes["third-parties"] = [
+        party(6, "ent_acme", "Acme Payments Ltd", ["sys_A"], parent="ent_holdco"),
+        party(7, "ent_holdco", "Holdco plc", parent="ent_topco"),
+        party(8, "ent_topco", "Topco SA", parent="ent_acme"),  # a loop in the register
+        party(9, "ent_old", "Old Vendor Inc", ["sys_B"], ended=True, parent="ent_holdco"),
+        end("third-parties", 9, 4),
+    ]
+    read(register, capsys, "third-parties")
+    change(company, "p1", systems=["sys_A", "sys_B"])
+    listed = parties(company)
+    assert listed["ent_holdco"]["subsidiaries"] == ["ent_acme", "ent_topco"]
+    assert [(r["risk_id"], r["reaches"]) for r in listed["ent_acme"]["risks"]] == [(rid, "system")]
+    for above in ("ent_holdco", "ent_topco"):
+        (risk,) = listed[above]["risks"]  # once, however many ways down
+        assert (risk["reaches"], risk["through_subsidiary"]) == ("subsidiary", "ent_acme")
+    (row,) = s.list_risks(agent("pat"), scope, third_party="ent_holdco")["risks"]
+    assert row["reaches_third_party"] == "subsidiary" and row["through_subsidiary"] == "ent_acme"
+    # Naming the parent itself is nearer than any subsidiary.
+    change(company, "p2", third_parties=["ent_holdco"])
+    (risk,) = parties(company)["ent_holdco"]["risks"]
+    assert risk["reaches"] == "named" and "through_subsidiary" not in risk

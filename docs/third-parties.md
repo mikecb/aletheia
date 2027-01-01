@@ -27,7 +27,8 @@ run it is in place.
 Where Pallas's register is read, a risk names the third parties it is about
 (`third_parties`, ids from `list_third_parties`), as it names systems. A
 risk also reaches a third party through any system the register says
-depends on it. `list_third_parties` shows both, and `list_risks` with
+depends on it, and a parent through its subsidiaries. `list_third_parties`
+shows each way, and `list_risks` with
 `third_party` lists them.
 
 One supplier behind several risks is a shared condition: make it a

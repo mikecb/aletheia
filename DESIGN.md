@@ -1630,7 +1630,8 @@ pull request.
 
 Status: designed (2027-01-01). Step 1 built: `third_parties` on a risk,
 checked against the register; `list_third_parties`; `list_risks` with
-`third_party`, each risk saying how it reaches it; a sanctions match names
+`third_party`, each risk saying how it reaches it (named, through a
+system, or through a subsidiary); a sanctions match names
 the third party to list by; and `review_ended_third_party` for the owner
 of a risk that still names an ended one.
 
@@ -1652,6 +1653,12 @@ loss can name, as a system is, and says what is at stake at each.
   which way each risk reaches it. A risk on a large system therefore counts
   at each of that system's suppliers; the figure is what rides on systems
   the supplier serves, not a share of blame, and the views word it so.
+- **A parent carries its subsidiaries** (Mike, 2027-01-01). Where the
+  register says one third party belongs to another, every risk that
+  reaches the subsidiary reaches the parent too, at any depth, marked as
+  through that subsidiary. Each risk counts once at the parent. The
+  subsidiary's own figure is unchanged, and an ended subsidiary carries
+  nothing up.
 - **A loss names the third party behind it.** A reported loss or near miss
   may name a third party, as it may name a system. The record of what a
   supplier has cost is then kept where the supplier is, and is there when
@@ -1674,7 +1681,7 @@ loss can name, as a system is, and says what is at stake at each.
   holds legal facts only, and Nomos's third-party posture is an idea there,
   not yet a feed. When Nomos publishes posture for each third party it is
   read as readings of a condition (10.9), keyed to the register's
-  identifier; nothing here waits for it.
+  identifier (asked of Nomos: Nomos #130); nothing here waits for it.
 
 Built in four steps, each its own change:
 
@@ -1755,7 +1762,7 @@ Built in four steps, each its own change:
 | Pricing an outage | By the system's tier: a price for an hour down, set by the risk function, offered where a loss has no cost and counted only as confirmed (10.10) |
 | A tier the record contradicts | Flagged to the risk function, the system's owner and the risk feed; changed only by the owner in Nomos (10.10) |
 
-| What is at stake at a third party | The risks that name it and the risks on systems that depend on it, each marked with which; published on the risk feed (10.11) |
+| What is at stake at a third party | The risks that name it, the risks on systems that depend on it, and those that reach its subsidiaries, each marked with which; published on the risk feed (10.11) |
 
 ## 13. Open questions
 

@@ -30,8 +30,8 @@ def tier(cursor, name, rank, definition, version=1):
     return line("criticality-tiers", cursor, {"tier": name}, record)
 
 
-def party(cursor, pid, name, systems=(), ended=False):
-    record = {"third_party": pid, "name": name, "parent": None, "jurisdictions": ["GB"],
+def party(cursor, pid, name, systems=(), ended=False, parent=None):
+    record = {"third_party": pid, "name": name, "parent": parent, "jurisdictions": ["GB"],
               "data_kinds": ["cardholder"], "services": ["card processing"],
               "contract": {"reference": "MSA-1", "start": "2024-03-01", "end": "2027-02-28"},
               "other_facts": {}, "systems": [{"system_id": s, "service": "card processing"}
