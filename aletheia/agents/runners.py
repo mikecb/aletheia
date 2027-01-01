@@ -17,11 +17,13 @@ import asyncio
 import hashlib
 import json
 import time
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 from mcp.server.mcpserver.exceptions import ToolError
 
+from .. import agentwork
 from ..model import Principal
 from ..service import Service
 from ..tools import AGENT_INSTRUCTIONS, build_server
@@ -86,6 +88,8 @@ class ClaudeApiRunner:
     """Drives a job with the Messages API: ask the model, run the tools it
     calls, return the results, until it stops."""
 
+    backend = "claude-api"
+
     def __init__(
         self,
         service: Service,
@@ -127,6 +131,11 @@ class ClaudeApiRunner:
         return params
 
     def run(self, job_id: str, definition: AgentDefinition) -> Outcome:
+        """Run the job, and say with the outcome what it used."""
+        seen: dict[str, Any] = {"model": self.model, "usage": dict.fromkeys(agentwork.USAGE, 0)}
+        return replace(self._run(job_id, definition, seen), run=seen)
+
+    def _run(self, job_id: str, definition: AgentDefinition, seen: dict[str, Any]) -> Outcome:
         import anthropic
 
         box = ToolBox(self.service, self.service.principal_for_job(job_id))
@@ -142,6 +151,7 @@ class ClaudeApiRunner:
                 return Outcome(False, f"the Claude API answered {e.status_code}")
             except anthropic.APIConnectionError:
                 return Outcome(False, "could not reach the Claude API")
+            agentwork.count(seen, response)
 
             if response.stop_reason == "refusal":
                 details = getattr(response, "stop_details", None)
@@ -315,7 +325,15 @@ class ManagedAgentsRunner:
             }
         return params
 
+    backend = "managed-agents"
+
     def run(self, job_id: str, definition: AgentDefinition) -> Outcome:
+        """Run the job, and say with the outcome what the session reported
+        it used. Which model answered is the synced agent's, not known here."""
+        seen: dict[str, Any] = {}
+        return replace(self._run(job_id, definition, seen), run=seen or None)
+
+    def _run(self, job_id: str, definition: AgentDefinition, seen: dict[str, Any]) -> Outcome:
         path = Path(self.lock_path)
         lock = json.loads(path.read_text()) if path.exists() else {}
         if "environment_id" not in lock.get("agents", {}).get(definition.role, {}):
@@ -368,6 +386,9 @@ class ManagedAgentsRunner:
                                 }
                             ],
                         )
+                    elif event.type == "session.usage":
+                        # The session's running totals, sent before it idles.
+                        seen.update(agentwork.session_usage(getattr(event, "usage", None)))
                     elif event.type == "session.status_idle":
                         reason = getattr(event.stop_reason, "type", None)
                         if reason == "requires_action":

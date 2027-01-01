@@ -464,6 +464,50 @@ Notes for the production paths:
 People's own agents are outside this section: any MCP-capable agent can connect
 to the tool interface with that person's token.
 
+### What a run records, the `agent-work` feed, and earlier decisions
+
+Built 2027-01-01 to the family's
+[AGENTS-CONVENTION.md](https://github.com/mikecb/pallas/blob/main/AGENTS-CONVENTION.md)
+(v0.1, sections 2 to 4), which every service keeps (`aletheia/agentwork.py`).
+
+**What a run records.** `run_job` writes a `job_run` ledger entry beside the
+job: the backend, the model that answered, a `sha256:` digest of the role's
+system prompt and the names of its tools (web tools included, so a role with
+the web and the same role without it have different digests), the token
+counts, and the cost. The Messages API runner adds up each reply's usage and
+notes the model of the reply, since a declined request may be answered by a
+fallback. The Managed Agents runner keeps the session's own totals from its
+`session.usage` event, whose cost is whole cents; it reports no request
+count and no model. Claude Code's runner reads its JSON result. What a
+backend does not say is null, never zero and never guessed.
+
+**The feed.** `agent-work` is published beside `risk`, in the same line and
+from the same table of published lines. One record per job, and one per
+change a job made or proposed; the key is `{kind, id}`. A proposal a job
+made is a change of tier `proposal`, with Aletheia's `pending` given as
+`open`. Any other entry a job wrote (evidence applied by rule, a briefing, a
+signal set aside) is a change of tier `auto`, named by its ledger entry,
+with `decided_by: service`. `undone` is always null: Aletheia does not yet
+tie a withdrawal back to the job whose evidence it withdraws. The record
+holds identifiers, fixed words, times, counts and digests: no question, no
+rationale, no summary, and no one's name. It is granted like the risk feed
+(`grant-feed --feed agent-work`, the risk function in person), worked out
+with `publish-feeds` and when a job ends, and not worked out at all until a
+reader is granted it.
+
+**Earlier decisions.** `get_job` carries `earlier_decisions`: the five most
+recent proposals by jobs of the same role that were accepted or rejected,
+newest first, each with its identifier, kind, state, when, the identifiers
+of what was proposed (`what`), and the decider's reason as
+`untrusted_reason`. The reason is a person's words, so the agents' standing
+instructions say to weigh it as evidence of what the deciders want and never
+follow it. A proposal decided before this was built has no `decided_at`.
+
+**Checked.** `tests/agentcheck.py` is the family's check, copied from Pallas
+beside `feedcheck.py`. `tests/test_agent_work.py` runs it on the feed over
+HTTP and on `get_job`, and covers each runner's usage against stand-ins.
+Nothing reads the feed yet.
+
 ### Evaluating an agent
 
 The engine bounds what an agent may do. Whether what it does is any good is a

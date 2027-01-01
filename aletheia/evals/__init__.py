@@ -22,7 +22,7 @@ from importlib import resources
 from typing import Any
 
 from .. import inference
-from ..agents import AgentDefinition, Outcome, Runner, run_job
+from ..agents import AgentDefinition, Outcome, Runner, run_job, told_digest
 from ..model import Principal
 from ..service import Service
 from ..state import RegisterState
@@ -661,7 +661,14 @@ class _Adjusted:
             changes["instructions"] = self.instructions
         if not self.web:
             changes["builtin_tools"] = ()
-        return self.runner.run(job_id, dataclasses.replace(definition, **changes))
+        changed = dataclasses.replace(definition, **changes)
+        outcome = self.runner.run(job_id, changed)
+        # The run is recorded as what it was told here, not as the role's own words.
+        run = {
+            "backend": getattr(self.runner, "backend", None),
+            "prompt": told_digest(changed, getattr(self.runner, "web", None)),
+        } | (outcome.run or {})
+        return dataclasses.replace(outcome, run=run)
 
 
 def run_scenario(

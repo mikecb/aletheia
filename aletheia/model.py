@@ -1060,6 +1060,7 @@ class Proposal(Model):
     rationale: str
     status: Literal["pending", "accepted", "rejected"] = "pending"
     decided_by: str | None = None
+    decided_at: datetime | None = None
     decision_rationale: str | None = None
     risk_id: str | None = None
     created_at: datetime
@@ -1245,6 +1246,9 @@ class Job(Model):
     finished_at: datetime | None = None
     report: dict[str, Any] | None = None
     failure: str | None = None
+    # What drove it (STACK 7): backend, model, a digest of the words and
+    # tools it was given, token counts and cost. Null where not held.
+    run: dict[str, Any] | None = None
     # Ledger entries written under this job.
     calls: list[str] = []
 
@@ -1349,6 +1353,7 @@ EntryType = Literal[
     "job_started",
     "job_completed",
     "job_failed",
+    "job_run",
     "loss_reported",
     "loss_decided",
     "quiet_period_applied",

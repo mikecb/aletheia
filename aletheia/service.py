@@ -8,6 +8,7 @@ share (`svcbase.py`)."""
 from __future__ import annotations
 
 from .adminsvc import AdminMixin
+from .agentwork import AgentWorkMixin
 from .breachsvc import BreachMixin
 from .calibrationsvc import CalibrationMixin
 from .conditionsvc import ConditionMixin
@@ -46,6 +47,7 @@ class Service(
     ControlMixin,
     NotifyMixin,
     FeedMixin,
+    AgentWorkMixin,
     ServiceBase,
 ):
     """Every operation Aletheia offers."""

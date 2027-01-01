@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta
 
 from . import (
+    agentwork,
     escalation,
     obligations,
     svcbase,
@@ -699,6 +700,8 @@ class SignalMixin:
                 if bid in state.breaches
             ],
             "may_brief": self._briefable(state, job) if job.role == "briefing" else [],
+            # What became of this role's recent proposals (AGENTS-CONVENTION 4).
+            "earlier_decisions": agentwork.earlier_decisions(state, job),
             "decisions": [
                 {
                     "decision_id": d.id,

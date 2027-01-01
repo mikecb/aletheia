@@ -490,6 +490,12 @@ only where a record changed; nothing is worked out until a reader is
 granted the feed. Only the current view is held, so a snapshot `as_of` a
 date before the last change is refused.
 
+A second feed, `agent-work`, says what Aletheia's platform agents did: one
+record per job (role, state, backend, model, a digest of what it was told,
+tokens, cost) and one per change a job made or proposed, with what became
+of it. It holds no free text and names no one (STACK.md section 7), and is
+granted the same way, with `--feed agent-work`.
+
 ### Reading Horae
 
 Horae, the eventing and anomaly engine, publishes a `readings` feed per site:

@@ -350,7 +350,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--as", dest="who", required=True)
     p.add_argument("--client", required=True, help="the reader's client id at the provider")
-    p.add_argument("--feed", required=True, choices=["risk", "risk-figures"])
+    p.add_argument("--feed", required=True, choices=["risk", "risk-figures", "agent-work"])
     p.add_argument("--revoke", action="store_true", help="stop it reading the feed")
 
     p = sub.add_parser("set-driver", help="create or revise a shared driver")
