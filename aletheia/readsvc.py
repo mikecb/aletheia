@@ -194,6 +194,7 @@ class ReadMixin:
                         }
                     )
         items += self._unmet_obligations(state, principal, mine)
+        items += self._unnamed_critical_systems(state, principal)
         now = self.store.clock()
         for risk in state.active_risks():
             if risk.scope_id not in mine:
@@ -1003,7 +1004,14 @@ class ReadMixin:
             if ob.status == "active" and not obligations.meeting(state, ob):
                 unmet.setdefault(ob.system, []).append(ob)
         items = []
-        for system_id, obs in sorted(unmet.items()):
+
+        def by_tier(system_id: str) -> tuple[int, str]:
+            # The most critical first; a system with no tier last (DESIGN 10.10).
+            tier = getattr(state.systems.get(system_id), "tier", None)
+            return (TIERS.index(tier) if tier in TIERS else len(TIERS), system_id)
+
+        for system_id in sorted(unmet, key=by_tier):
+            obs = unmet[system_id]
             scopes = obligations.naming_scopes(state, system_id)
             if not (set(scopes) & mine if scopes else risk_function):
                 continue
@@ -1013,6 +1021,7 @@ class ReadMixin:
                     "type": "meet_obligations",
                     "system": system_id,
                     "system_name": system.name if system else None,
+                    "tier": system.tier if system else None,
                     "count": len(obs),
                     "obligations": [
                         {
@@ -1034,6 +1043,29 @@ class ReadMixin:
                 }
             )
         return items
+
+    def _unnamed_critical_systems(self, state, principal: Principal) -> list[dict]:
+        """One action for the risk function per system of the first tier
+        that no active risk names (DESIGN 10.10): its failure would stop the
+        company, by its owner's own word, and the register holds no exposure
+        for it at all."""
+        if "risk_function" not in self._roles(state, principal):
+            return []
+        named = {x for r in state.active_risks() for x in r.spec.systems}
+        return [
+            {
+                "type": "name_risks_for_system",
+                "title": system.name or system.id,
+                **self._systems_view(state, [system.id])[0],
+                "owner_email": (system.owner or {}).get("email"),
+                "how": "Name the system on the risks it bears on (propose_risk_change, "
+                "systems), or propose the risk that is missing. If it is not that "
+                "critical, its owner asserts another tier in Nomos.",
+                "since": system.updated_at.isoformat(),
+            }
+            for system in sorted(state.systems.values(), key=lambda x: (x.name, x.id))
+            if system.status == "active" and system.tier == TIERS[0] and system.id not in named
+        ]
 
     def list_obligations(
         self,

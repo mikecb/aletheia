@@ -222,7 +222,10 @@ loss views). Calibration learns each condition's links from losses and tests
 in each band and scores them: `get_condition` gives the `learning`, risk and
 control rows give the figures `in_use` beside those stated, and a side that
 has predicted no better than no link is flagged to the risk function as
-`review_condition_links` in `list_my_actions`. Readings can be followed from a
+`review_condition_links` in `list_my_actions`. Unmet obligations
+(`meet_obligations`) are listed for the most critical tier first, and a
+system of the first tier that no active risk names is an action for the risk
+function (`name_risks_for_system`, DESIGN 10.10). Readings can be followed from a
 publisher's feed by cursor with `aletheia ingest feed`.
 
 | Tool | Tier | Purpose |
