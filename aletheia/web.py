@@ -263,7 +263,7 @@ and <a href="/risk/{{ d.risk_ids[1] }}">{{ d.titles[1] }}</a> ({{ d.scopes[1] }}
 {% for c in d.causes %}<tr><td>{% if c.kind == "condition" %}<a href="/condition/{{ c.id }}">{{ c.name }}</a>{% else %}{{ c.name }}{% endif %}
  <span class="muted">{{ c.kind }}</span></td><td class="n">{{ c.risks }}</td>
 <td class="n">{{ c.adds|money }}</td><td class="n">{{ c.adds_further|money }}</td>
-<td class="muted">{% if c.record and c.record.events_saying %}present in {{ c.record.present_in }} of {{ c.record.events_saying }} events that say{% elif c.record %}no event says{% endif %}</td></tr>{% endfor %}
+<td class="muted">{% if c.record and c.record.events_saying %}present in {{ c.record.present_in }} of the {{ c.record.events_saying }} recorded {{ "event" if c.record.events_saying == 1 else "events" }} that say{% elif c.record %}no event says{% endif %}</td></tr>{% endfor %}
 </table></div>
 <p class="muted">What a cause adds is the tail as specified, less the tail with that one cause reaching each of its
  risks in years of their own. Evidence about a link near the top is worth more than about one near the bottom.
