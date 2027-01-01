@@ -425,6 +425,18 @@ class AdminMixin:
                     "conflict",
                     f"{twin.name} ({twin.id}) is already this third party's {d.event}: revise it",
                 )
+        if d.persistent:
+            struck = [
+                r.spec.title
+                for r in state.active_risks()
+                if any(x.driver_id == d.id and x.strikes is not None for x in r.spec.drivers)
+            ]
+            if struck:
+                raise AletheiaError(
+                    "conflict",
+                    f"{struck[0]} is linked to it as an incident (strikes), which a driver "
+                    "that stays once present cannot be: change that link first",
+                )
         restated = existing is None or existing.range != d.range
         new = d.model_copy(
             update={

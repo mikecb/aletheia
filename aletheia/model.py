@@ -789,17 +789,30 @@ class DriverLink(Model):
     """How a risk depends on a driver. Usually the driver makes the risk more
     (or less) frequent when it is present. With `requires`, the risk cannot
     happen at all without it, and the risk's frequency is then its rate in a
-    year when the driver is present."""
+    year when the driver is present.
+
+    A driver may also act on size, and may be an incident (DESIGN 10.12).
+    With `severity_multiplier`, each loss in a year the driver is present is
+    that many times as large, and the risk's magnitude is then the size of a
+    loss in a year without it. With `strikes`, the driver being present is
+    one incident, which with that chance causes one loss on this risk, beside
+    the risk's other events: every risk it strikes has its loss in the same
+    year, and the sizes of those losses tend to be large or small together."""
 
     driver_id: str
     frequency_multiplier: float | None = Field(default=None, gt=0)
     requires: bool = False
+    severity_multiplier: float | None = Field(default=None, gt=0, le=1000)
+    strikes: float | None = Field(default=None, gt=0, le=1)
 
     @model_validator(mode="after")
     def _one_or_the_other(self) -> DriverLink:
         if self.frequency_multiplier is None:
-            if not self.requires:
-                raise ValueError("a driver link needs a frequency_multiplier, or requires")
+            if not self.requires and self.severity_multiplier is None and self.strikes is None:
+                raise ValueError(
+                    "a driver link needs a frequency_multiplier, requires, "
+                    "a severity_multiplier, or strikes"
+                )
             self.frequency_multiplier = 1.0
         return self
 
@@ -1239,6 +1252,11 @@ class Settings(Model):
     # measures and never part of them.
     unnamed_cause_probability: float = Field(default=0.1, gt=0, lt=1)
     unnamed_cause_multiplier: float = Field(default=3.0, ge=1, le=100)
+    # How far the losses one incident causes on several risks are large or
+    # small together (DESIGN 10.12): the correlation between the logarithms
+    # of their sizes, each against what is usual for its own risk. An
+    # assumption: nothing a company records could fix it.
+    incident_size_dependence: float = Field(default=0.5, ge=0, le=1)
     response_business_days: int = 10
     intangible_response_business_days: int = 2
 

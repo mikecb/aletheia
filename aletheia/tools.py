@@ -494,7 +494,11 @@ def build_server(
         attempt becomes a loss), magnitude (loss per event), drivers
         [{driver_id, frequency_multiplier}, or {driver_id, requires: true} for
         a risk that cannot happen without that driver, whose frequency is then
-        its rate in a year when the driver is present], optional apportionment
+        its rate in a year when the driver is present; a link may also give
+        severity_multiplier (each loss that many times as large in a year the
+        driver is present) and strikes (the driver being present is one
+        incident, with this chance of causing a loss here, in the same year
+        as on every other risk it strikes)], optional apportionment
         {scope_id: share} summing to 1, optional starts_on (a date, for a
         risk that cannot happen before it, such as a rule taking effect),
         optional exposure_lasts_years (for a risk whose exposure is banked:

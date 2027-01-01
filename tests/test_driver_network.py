@@ -510,7 +510,13 @@ def test_a_risk_that_requires_its_driver_cannot_happen_without_it(company):
     needs = add_risk(s, "pat", company.platform, "Needs the machine", **spec)
     view = s.get_risk(agent("pat"), needs)
     assert view["drivers"] == [
-        {"driver_id": "drv_machine", "frequency_multiplier": 1.0, "requires": True}
+        {
+            "driver_id": "drv_machine",
+            "frequency_multiplier": 1.0,
+            "requires": True,
+            "severity_multiplier": None,
+            "strikes": None,
+        }
     ]
     # A quarter of years have the driver, and only those have events.
     assert view["events_per_year"] == pytest.approx(0.25, abs=0.04)
@@ -532,7 +538,7 @@ def test_a_risk_that_requires_its_driver_cannot_happen_without_it(company):
         add_risk(
             s, "pat", company.platform, "x", **spec | {"drivers": [{"driver_id": "drv_machine"}]}
         )
-    assert "frequency_multiplier, or requires" in e.value.message
+    assert "frequency_multiplier, requires" in e.value.message
 
 
 def test_quiet_time_says_nothing_about_a_risk_whose_driver_may_be_absent(company):

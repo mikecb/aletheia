@@ -625,8 +625,10 @@ class Trials:
             band = self.condition(condition_id)
             return band[order] if order is not None and condition_id == cause else band
 
+        incident_order: dict[str, np.ndarray] = {}
         if kind == "driver" and cause in driver_on:
-            driver_on[cause] = driver_on[cause][simulation.shuffle(settings, cause, risk_id)]
+            incident_order[cause] = simulation.shuffle(settings, cause, risk_id)
+            driver_on[cause] = driver_on[cause][incident_order[cause]]
             raised_key.append(["decoupled", kind, cause])
         elif kind == "condition" and cause in {
             c.id
@@ -667,6 +669,7 @@ class Trials:
                 condition_factor=condition_factor(self.state, risk, bands_on),
                 control_odds=control_odds(self.state, controls, bands_on),
                 raised=raised,
+                incident_order=incident_order,
             )
             if self._cache:
                 self._cache.put_trials(key, trials)

@@ -55,6 +55,16 @@ applies, and only where it does:
 - It cannot happen at all unless a driver is present: link the driver with
   `requires: true`, and give the frequency as its rate in a year when the
   driver is present. Do not write a tiny rate and hope a multiplier fixes it.
+- Its losses are larger in a year a driver is present (a recovery that
+  costs more when every customer is affected): give the link a
+  `severity_multiplier`, and the magnitude as the size in a year without
+  the driver.
+- A driver is one event that would cause this risk a loss, as it would
+  others (a supplier's outage, a breach at a processor): give the link
+  `strikes`, the chance that event causes a loss here. Its loss then falls
+  in the same year as the other risks the event strikes. The frequency is
+  then the rate of the risk's other events. Not for a driver that stays
+  once present.
 - It would happen once and could not be undone: set `irreversible`. Name a
   `precursor` if there is something observable that would be expected first,
   and how often; it is the only thing such an estimate can ever be checked
