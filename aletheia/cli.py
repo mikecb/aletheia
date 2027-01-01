@@ -367,6 +367,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="once present, the chance it is held over into the next year, or a range",
     )
     p.add_argument(
+        "--lasts-hours",
+        metavar="LOW:HIGH",
+        help="where its being present is one incident: how long it lasts, in hours",
+    )
+    p.add_argument(
         "--later",
         action="append",
         default=[],
@@ -813,6 +818,9 @@ def _run(args, service: Service, store: PostgresStore):
                 driver["stays_range"] = {"low": float(low), "high": float(high)}
             elif args.stays:
                 driver["stays"] = float(args.stays)
+            if args.lasts_hours:
+                low, high = args.lasts_hours.split(":")
+                driver["lasts_hours"] = {"low": float(low), "high": float(high)}
             if args.third_party or args.event or args.tolerance:
                 driver |= {
                     "third_party": args.third_party,

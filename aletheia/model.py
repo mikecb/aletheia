@@ -116,6 +116,9 @@ class Evidence(Model):
     # measured in when they were run, by condition id.
     in_bands: dict[str, str] = {}
     reasoning: str = ""
+    # For an observation of a driver in one calendar year: which year. These
+    # are the record of when the driver was present (driverrecord.py).
+    year: int | None = None
     auto_applied: bool = False
     job_id: str | None = None
     summary: str
@@ -282,6 +285,11 @@ class Driver(Model):
     # months.
     stays: float | None = Field(default=None, gt=0.0, lt=1.0)
     stays_range: Range | None = None
+    # Where the driver being present is one incident (an outage, a strike):
+    # how long it lasts, in hours, as a range. Each risk it strikes may then
+    # say what an hour of it costs, and all their losses in a simulated year
+    # follow from the one length (DESIGN 10.12).
+    lasts_hours: Range | None = None
     # How the yearly chance changes over the years ahead, for a condition that
     # is unlikely now and likelier later. The probability or range above is
     # the chance in the next 12 months; each entry here is the yearly chance
@@ -309,6 +317,14 @@ class Driver(Model):
             raise ValueError("give stays as a number or as stays_range, one of them")
         if self.persistent and (self.stays is not None or self.stays_range is not None):
             raise ValueError("a persistent driver always stays: stays is for one that may not")
+        if self.lasts_hours is not None:
+            if self.persistent:
+                raise ValueError(
+                    "a persistent driver stays once present, so it is not an incident "
+                    "with a length: lasts_hours is for one that happens in a year"
+                )
+            if self.lasts_hours.low <= 0:
+                raise ValueError("lasts_hours is a length in hours, above 0")
         _a_chance(self.stays_range)
         if (self.third_party is None) != (self.event is None):
             raise ValueError(
@@ -891,6 +907,23 @@ class DriverLink(Model):
     # How sure the strength is: a range on the frequency multiplier, drawn
     # once for a simulated future, around the multiplier above.
     multiplier_range: Range | None = None
+    # With `strikes`, on a driver whose incident has a length
+    # (`lasts_hours`): what an hour of it costs on this risk, in money. The
+    # loss the incident causes here is then its length times this, and not a
+    # draw from the risk's magnitude, so that a long incident is large on
+    # every risk it strikes.
+    cost_per_hour: Range | None = None
+
+    @model_validator(mode="after")
+    def _priced_by_the_hour(self) -> DriverLink:
+        if self.cost_per_hour is not None:
+            if self.strikes is None:
+                raise ValueError(
+                    "cost_per_hour is what an hour of an incident costs: it goes with strikes"
+                )
+            if self.cost_per_hour.low <= 0:
+                raise ValueError("cost_per_hour is money for each hour, above 0")
+        return self
 
     @model_validator(mode="after")
     def _one_or_the_other(self) -> DriverLink:

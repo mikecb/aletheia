@@ -452,3 +452,38 @@ def test_a_price_is_not_flagged_on_too_few_outages_or_on_its_own_offers(priced):
         "flagged": False,
         "price_set_at": priced.store.read().tier_prices["tier_3"].set_at.isoformat(),
     }  # fmt: skip
+
+
+def test_a_tiers_price_is_offered_for_an_hour_of_an_incident(company, priced):
+    s = company.service
+    s.set_driver(
+        person("rita"),
+        {"id": "drv_cloud", "name": "Cloud region down", "probability": 0.1,
+         "lasts_hours": {"low": 2, "high": 24}},
+        "t", "cloud",
+    )  # fmt: skip
+    changes = {
+        "systems": ["sys_A", "sys_B"],
+        "drivers": [{"driver_id": "drv_cloud", "strikes": 1.0}],
+    }
+    out = s.propose_risk_change(
+        agent("pat"), company.risks["outage"], "it is", "hr", changes=changes
+    )
+    assert out["outcome"] in ("applied", "proposed")
+    if out["outcome"] == "proposed":
+        s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "ok:hr")
+    (link,) = s.get_risk(agent("pat"), company.risks["outage"])["drivers"]
+    # The priced tier's system only: an offer, and nothing in the simulation.
+    assert link["cost_per_hour_by_tier"] == [
+        {"system": "Payments", "tier": "tier_1", "per_hour": PRICE | {"confidence": 0.9}}
+    ]
+    before = s.get_risk(agent("pat"), company.risks["outage"])["eal"]
+    changes["drivers"][0]["cost_per_hour"] = PRICE
+    out = s.propose_risk_change(
+        agent("pat"), company.risks["outage"], "it is", "hr2", changes=changes
+    )
+    if out["outcome"] == "proposed":
+        s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "ok:hr2")
+    (link,) = s.get_risk(agent("pat"), company.risks["outage"])["drivers"]
+    assert "cost_per_hour_by_tier" not in link and link["cost_per_hour"]["low"] == 10_000
+    assert s.get_risk(agent("pat"), company.risks["outage"])["eal"] != before

@@ -80,10 +80,13 @@ class DriverMixin:
         reasoning: str | None = None,
         source: dict | None = None,
         confidence: float | None = None,
+        year: int | None = None,
     ) -> dict:
         """Evidence about how likely a driver is. Observed: in how many of some
         number of years the condition was present. Judged: what a piece of
-        information says about its probability."""
+        information says about its probability. An observation of one year
+        may say which (`year`): those years are the record that what was
+        stated about the driver's links and its staying is scored against."""
         source = source if isinstance(source, dict) else {}
         if kind not in ("observed", "judged"):
             raise AletheiaError("invalid_input", "kind is observed or judged")
@@ -120,6 +123,8 @@ class DriverMixin:
                 reasoning,
                 confidence,
             )
+            if year is not None:
+                ev.year = self._observed_year(d, kind, observations, year)
             waiting = [
                 p
                 for p in state.proposals.values()
@@ -190,6 +195,28 @@ class DriverMixin:
             return result
 
         return self._write(principal, idempotency_key, rationale, run, "submit_driver_evidence")
+
+    def _observed_year(self, d, kind: str, observations, year) -> int:
+        """The calendar year an observation of a driver is of, checked."""
+        now = self.store.clock()
+        if kind != "observed" or observations.get("years") != 1:
+            raise AletheiaError(
+                "invalid_input",
+                "year is for an observation of one year: kind observed, observations "
+                "{years: 1, occurred: 0 or 1}",
+            )
+        if isinstance(year, bool) or not isinstance(year, int) or not 1900 <= year <= now.year:
+            raise AletheiaError("invalid_input", f"year is a calendar year up to {now.year}")
+        if year == now.year and not observations["occurred"]:
+            raise AletheiaError(
+                "invalid_input",
+                f"{year} is not over: {d.name} can be recorded as absent once it is",
+            )
+        if any(ev.year == year for ev in d.evidence):
+            raise AletheiaError(
+                "conflict", f"{d.name} is already on record for {year}: a year is recorded once"
+            )
+        return year
 
     def _driver_evidence(
         self,

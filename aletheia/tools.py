@@ -505,7 +505,10 @@ def build_server(
         severity_multiplier (each loss that many times as large in a year the
         driver is present) and strikes (the driver being present is one
         incident, with this chance of causing a loss here, in the same year
-        as on every other risk it strikes); the strength may be said as
+        as on every other risk it strikes; where the driver has a length,
+        lasts_hours, the link may give cost_per_hour ({low, high}, money),
+        and that loss is then the incident's length times it); the strength
+        may be said as
         frequency_with and frequency_without (events per year in a year the
         driver is present, and in one it is not) in place of the multiplier,
         and may carry multiplier_range ({low, high}) where it is unsure],
@@ -889,11 +892,16 @@ def build_server(
         reasoning: str | None = None,
         source: dict[str, Any] | None = None,
         confidence: float | None = None,
+        year: int | None = None,
     ) -> dict:
         """Evidence about how likely a driver is, which moves every risk that
         depends on it. kind "observed": `observations` {years, occurred}, the
         number of years looked at and in how many the condition was present;
-        applied at once. kind "judged": your `confidence` and `reasoning`, and
+        applied at once. For one calendar year, give {years: 1, occurred: 0
+        or 1} and `year`: each year is recorded once, a year still running
+        only as present, and those years are the record that the driver's
+        links and its staying are scored against (`record` on get_risk's
+        links, `stays_record` on get_driver). kind "judged": your `confidence` and `reasoning`, and
         either `observations` it is worth (fractions allowed) or a
         `likelihood_ratio` with a `threshold` probability (the information is
         that many times as probable if the driver's yearly probability is at
@@ -914,6 +922,7 @@ def build_server(
             reasoning,
             source,
             confidence,
+            year,
         )
 
     # --- decisions ---
@@ -1171,7 +1180,9 @@ def build_server(
         odds_multiplier}], or said as chance_with and chance_without: its
         chance in a year the other is present, and in one it is not; with
         multiplier_range where the strength is unsure), and for one that tends to last
-        once present, stays (the chance it is held over a year) or stays_range;
+        once present, stays (the chance it is held over a year) or stays_range,
+        and for one whose being present is one incident, lasts_hours ({low,
+        high}: how long it lasts, which risks it strikes may price by the hour);
         a condition's id, name, scope_id, bands, chances and stays (or
         stays_range), and `follows` ([{driver_id,
         odds_multiplier}]: drivers that, in a year they are present, multiply

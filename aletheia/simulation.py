@@ -417,6 +417,7 @@ def simulate_risk(
     control_odds: dict[str, np.ndarray] | None = None,
     raised: np.ndarray | None = None,
     incident_order: dict[str, np.ndarray] | None = None,
+    durations: dict[str, Range] | None = None,
 ) -> RiskTrials:
     """Simulate one risk over one year: the next 12 months unless `year` says
     a later one. Parameters are drawn from current belief in every trial, so
@@ -427,7 +428,12 @@ def simulate_risk(
     A loss an incident causes is sized from the risk's own magnitude, with
     part of the draw the incident's: the same for every risk it strikes in
     that trial (`incident_size`). `incident_order` puts a driver's incidents
-    in another order of trials for this risk, as its presence was."""
+    in another order of trials for this risk, as its presence was.
+
+    Where the incident has a length (`durations`, hours by driver) and the
+    link says what an hour costs, the loss is the length times that cost:
+    the length is the incident's draw, the same for every risk it strikes,
+    and the cost of an hour is the risk's own."""
     n = settings.trials
     events, cost_factor, legs = _events(
         risk_id,
@@ -472,9 +478,36 @@ def simulate_risk(
         own = _stream(
             settings, "risk", risk_id, "struck", driver_id, "size", *_year(year)
         ).standard_normal(n)
+        hourly = next(
+            (x.cost_per_hour for x in links if x.driver_id == driver_id and x.cost_per_hour), None
+        )
+        if hourly is not None and durations and driver_id in durations:
+            hours = _lognormal(durations[driver_id], shared)
+            loss += np.where(struck > 0, hours * _lognormal(hourly, own), 0.0)
+            continue
         z = share * shared + math.sqrt(1 - share**2) * own
         loss += np.where(struck > 0, np.exp(centre + sigma * z), 0.0)
     return RiskTrials(events=total, loss=loss * cost_factor)
+
+
+def _lognormal(r: Range, z: np.ndarray) -> np.ndarray:
+    """A range read as the spread of one quantity (a lognormal, as a
+    magnitude is), at the standard normal draws `z`."""
+    width = stats.norm.ppf((1 + r.confidence) / 2)
+    mu = (math.log(r.low) + math.log(r.high)) / 2
+    sigma = (math.log(r.high) - math.log(r.low)) / (2 * width)
+    return np.exp(mu + sigma * z)
+
+
+def durations(drivers: dict[str, Driver], links: list[DriverLink]) -> dict[str, Range]:
+    """How long each incident that strikes a risk by the hour lasts."""
+    return {
+        link.driver_id: drivers[link.driver_id].lasts_hours
+        for link in links
+        if link.cost_per_hour is not None
+        and link.driver_id in drivers
+        and drivers[link.driver_id].lasts_hours is not None
+    }
 
 
 def incident_size(settings: Settings, driver_id: str, year: int = 1) -> np.ndarray:
@@ -600,6 +633,15 @@ def cache_key(
                 else []
             )
             + ([link.multiplier_range.model_dump()] if link.multiplier_range else [])
+            + (
+                [
+                    "by the hour",
+                    link.cost_per_hour.model_dump(),
+                    lasts.model_dump() if (lasts := drivers[link.driver_id].lasts_hours) else None,
+                ]
+                if link.cost_per_hour
+                else []
+            )
             for link in links
         ],
         "seed": settings.master_seed,
