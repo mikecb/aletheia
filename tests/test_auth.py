@@ -1,6 +1,7 @@
 """Sign-in through the company identity provider."""
 
 import asyncio
+import json
 import time
 
 import jwt
@@ -231,7 +232,7 @@ def test_the_bearer_token_decides_who_a_tool_call_is_made_as(idp, company):
         content = result[0] if isinstance(result, tuple) else result
         return getattr(content, "content", content)[0].text
 
-    assert '"principal": "dee"' in asyncio.run(call_as(token))
+    assert json.loads(asyncio.run(call_as(token)))["principal"] == "dee"
     with pytest.raises(Exception, match="not_signed_in"):
         asyncio.run(call_as(None))
     names = {t.name for t in asyncio.run(server.list_tools())}
