@@ -91,6 +91,7 @@ def test_reading_the_catalog_again_records_only_changes(company, catalog, capsys
         "risks": [],
         "controls": [],
         "tier_meaning": None,
+        "hour_down_costs": None,
         "third_parties": None,
     }
     every = s.list_systems(agent("pat"), include_retired=True)
