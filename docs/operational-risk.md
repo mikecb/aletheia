@@ -72,6 +72,13 @@ uv run aletheia report-loss --as alice --kind loss --on 2027-03-02 --risk <risk_
 uv run aletheia confirm-loss <event_id> --as alice --cost-from-tier   # or --cost 75000
 ```
 
+Once two or more confirmed outages of a system, each with a cost somebody
+knew, are accounted for ten times better by another tier's price than by
+its own tier's, the system is flagged: to the risk function
+(`review_system_tier`), to its owner by notification, and on the risk feed
+(`tier_evidence`). Only the owner changes the tier, in Nomos; asserting it
+again clears the flag, and only later outages then count.
+
 The `list_systems` tool shows each system's tier and what an hour of it down is
 priced at, and the tiers with no price. A loss log has no column for hours
 yet: an outage in it is reported with whatever cost the log gives.

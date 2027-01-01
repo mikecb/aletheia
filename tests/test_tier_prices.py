@@ -260,3 +260,135 @@ def test_unmet_obligations_are_listed_most_critical_first(company, catalog):  # 
         if a["type"] == "meet_obligations"
     ]
     assert listed == [("sys_A", "tier_1"), ("sys_B", "tier_2"), ("sys_Z", None)]
+
+
+# --- step 3: outages check the tier --------------------------------------------
+
+LOW = {"low": 100, "high": 400}  # tier 3: a hundredth of tier 1
+
+
+@pytest.fixture
+def two_prices(priced):
+    priced.service.set_tier_price(person("rita"), "tier_3", LOW, "BIA 2026", "p3")
+    return priced
+
+
+def outage(company, key, cost, hours=2, system="sys_A", **kw):
+    """A confirmed outage of a system at a cost somebody knew."""
+    return report(company, person("pat"), key, risk_id=company.risks["outage"], system=system,
+                  hours=hours, cost=cost, **kw)  # fmt: skip
+
+
+def flagged(company, who="rita"):
+    return {
+        a["system_id"]: a["tier_evidence"]
+        for a in company.service.list_my_actions(agent(who))["actions"]
+        if a["type"] == "review_system_tier"
+    }
+
+
+def notes(company, kind="tier"):
+    return [n for n in company.store.read().notifications.values() if n.kind == kind]
+
+
+def test_outages_that_cost_what_another_tier_does_flag_the_system(two_prices):
+    s = two_prices.service
+    # Payments is tier 1 (10,000 to 40,000 an hour); these cost 150 and 250 an hour.
+    outage(two_prices, "x1", 300)
+    assert flagged(two_prices) == {} and notes(two_prices) == []  # one outage is not enough
+    second = outage(two_prices, "x2", 500)
+    (found,) = flagged(two_prices).values()
+    assert found["asserted"] == "tier_1" and found["suggests"] == "tier_3"
+    assert found["outages"] == 2 and found["since"] is None and len(found["events"]) == 2
+    assert second["outcome"] == "applied"
+    assert flagged(two_prices, "pat") == {}  # the risk function's to review
+
+    # The owner and the risk function are told, once.
+    told = {n.to: n for n in notes(two_prices)}
+    assert set(told) == {"olu@example.test", "rita"}
+    assert told["rita"].subject == "Payments's outages point to tier 3, not tier 1"
+    assert "You assert the tier in Nomos" in told["olu@example.test"].body
+    outage(two_prices, "x3", 400)
+    assert len(notes(two_prices)) == 2 and flagged(two_prices)["sys_A"]["outages"] == 3
+
+    systems = {x["system_id"]: x for x in s.list_systems(agent("pat"))["systems"]}
+    assert systems["sys_A"]["tier_evidence"] == {
+        "asserted": "tier_1", "suggests": "tier_3", "outages": 3, "since": None,
+    }  # fmt: skip
+    assert systems["sys_B"]["tier_evidence"] is None
+    assert s.verify()["consistent"]
+    assert fold(two_prices.store.entries()).tier_flags == two_prices.store.read().tier_flags
+
+
+def test_outages_in_keeping_with_the_tier_flag_nothing(two_prices):
+    outage(two_prices, "k1", 30_000)
+    outage(two_prices, "k2", 50_000)
+    outage(two_prices, "k3", 18_000, hours=1)
+    assert flagged(two_prices) == {} and notes(two_prices) == []
+
+
+def test_a_cost_taken_from_the_tiers_price_is_no_evidence(two_prices):
+    s, rid = two_prices.service, two_prices.risks["outage"]
+    for key in ("t1", "t2", "t3"):
+        report(two_prices, person("pat"), key, risk_id=rid, system="sys_A", hours=2,
+               cost_from_tier=True)  # fmt: skip
+    outage(two_prices, "t4", 300)  # the only one with a cost somebody knew
+    assert flagged(two_prices) == {}
+    assert s.verify()["consistent"]
+
+
+def test_a_tier_with_no_price_is_not_checked_or_suggested(priced):
+    # Only tier 1 has a price: nothing else could account for the outages better.
+    outage(priced, "u1", 300)
+    outage(priced, "u2", 500)
+    assert flagged(priced) == {}
+    # sys_B is tier 2, which has none: it is not checked against the others.
+    outage(priced, "u3", 50_000, system="sys_B")
+    outage(priced, "u4", 60_000, system="sys_B")
+    assert flagged(priced) == {}
+    # Pricing tier 3 afterwards flags what it now explains.
+    priced.service.set_tier_price(person("rita"), "tier_3", LOW, "BIA 2026", "p3")
+    assert set(flagged(priced)) == {"sys_A"}
+    assert {n.to for n in notes(priced)} == {"olu@example.test", "rita"}
+
+
+def test_asserting_the_tier_again_clears_the_flag(two_prices, catalog, capsys):  # noqa: F811
+    from tests.test_nomos_catalog import FEED, read, system, trailer
+
+    outage(two_prices, "c1", 300)
+    outage(two_prices, "c2", 500)
+    assert set(flagged(two_prices)) == {"sys_A"} and two_prices.store.read().tier_flags
+
+    # The owner asserts tier 1 again, after both outages.
+    now = two_prices.store.clock.now.isoformat()
+    catalog.changes[FEED] = [system(4, "sys_A", "Payments", since=now), trailer(FEED, 4, 1)]
+    assert read(catalog, capsys)["changed"] == ["sys_A"]
+    state = two_prices.store.read()
+    assert state.systems["sys_A"].tier_since is not None and state.tier_flags == {}
+    assert flagged(two_prices) == {}
+
+    # Only later outages count, and they are told of again when they add up.
+    said = len(notes(two_prices))
+    outage(two_prices, "c3", 300)
+    assert flagged(two_prices) == {}
+    outage(two_prices, "c4", 500)
+    found = flagged(two_prices)["sys_A"]
+    assert found["outages"] == 2 and found["since"] is not None
+    assert len(notes(two_prices)) == said + 2
+    assert two_prices.service.verify()["consistent"]
+
+
+def test_the_risk_feed_carries_the_evidence_without_money(two_prices):
+    from aletheia import riskfeed
+
+    outage(two_prices, "f1", 300)
+    outage(two_prices, "f2", 500)
+    records = {k["system_id"]: r for k, r in riskfeed.records(two_prices.store.read()).values()
+               if r["kind"] == "system"}  # fmt: skip
+    assert records["sys_A"]["tier_evidence"] == {
+        "asserted": "tier_1", "suggests": "tier_3", "outages": 2, "since": None,
+    }  # fmt: skip
+    assert records["sys_B"]["tier_evidence"] is None
+    # It is not a money figure: a reader without risk-figures still sees it.
+    line = riskfeed.for_reader({"record": records["sys_A"]}, ["risk"])
+    assert "figures" not in line["record"] and line["record"]["tier_evidence"]["outages"] == 2

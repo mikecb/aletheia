@@ -369,7 +369,7 @@ class SignalMixin:
         the ledger. A system is never removed: one the catalog retires is
         kept and marked retired, and the risks and controls that name it
         show it so."""
-        fields = ("id", "name", "owner", "tier", "status", "retired_at")
+        fields = ("id", "name", "owner", "tier", "tier_since", "status", "retired_at")
         with self.store.transaction() as tx:
             changed = self._changed_records(
                 tx.state.systems, systems, System, fields, lambda r: r["id"], "system"

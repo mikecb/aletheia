@@ -11,6 +11,7 @@ from . import (
     links,
     pooling,
     svcbase,
+    tiercheck,
 )
 from . import exposure as exp
 from .model import (
@@ -138,6 +139,8 @@ class CalibrationMixin:
                 "was": self._price_view(before) if before else None,
             }
             record("tier_price_set", {"price": price.model_dump(mode="json")}, result)
+            # A new price can change which tier a system's outages point to.
+            self._flag_tiers(tx)
             return result
 
         return self._write(principal, key, rationale, run, "set_tier_price")
@@ -198,7 +201,35 @@ class CalibrationMixin:
             out["in_bands"] = in_bands
         return out
 
+    def _flag_tiers(self, tx: Transaction, system_ids: list[str] | None = None) -> None:
+        """Say, once, that a system's confirmed outages contradict its tier
+        (DESIGN 10.10): to the risk function and to the system's owner. The
+        same evidence about the same assertion is not said again; more
+        outages pointing the same way are not news."""
+        state = tx.state
+        for system_id in sorted(state.systems) if system_ids is None else system_ids:
+            system = state.systems.get(system_id)
+            found = tiercheck.evidence(state, system) if system else None
+            if not found:
+                continue
+            said = {k: found[k] for k in ("asserted", "suggests", "since")}
+            if state.tier_flags.get(system_id) == said:
+                continue
+            self._system(
+                tx,
+                SCHEDULER,
+                "tier_flagged",
+                {
+                    "system": system_id,
+                    "name": system.name,
+                    "owner": (system.owner or {}).get("email"),
+                    "evidence": found,
+                },
+            )
+
     def _after_confirmation(self, tx: Transaction, event: LossEvent) -> None:
+        if event.system:
+            self._flag_tiers(tx, [event.system])
         if event.risk_id is None:
             # A loss that matches no risk is a discovery failure: send it to
             # a discovery agent to work out what was missing.

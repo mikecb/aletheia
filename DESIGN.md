@@ -1524,7 +1524,18 @@ taken from the offer records the tier and price it came from (`cost_from`).
 Step 2 built: `meet_obligations` actions are listed most critical tier
 first and carry the tier, and `name_risks_for_system` is an action for the
 risk function for each active system of the first tier that no active risk
-names.
+names. Step 3 built in Aletheia (`tiercheck.py`): the catalog reader keeps
+when the owner last asserted the tier (`tier_since`, from
+`criticality.since`); a system's confirmed outages with a cost somebody
+knew (never one taken from the offer) are scored against every priced
+tier, each price read as a lognormal as a magnitude is; `review_system_tier`
+in the risk function's actions; `tier_evidence` on `list_systems` and on
+the risk feed's system record (`{asserted, suggests, outages, since}`, no
+money, so under `risk` alone); and a `tier_flagged` ledger entry, written
+when a loss is confirmed or a price set, that tells the owner (at the
+catalog's email) and the risk function once for each assertion and
+suggested tier. A tier with no price is neither checked nor suggested.
+Showing it in Nomos and Pallas is asked of them (Nomos #128, Pallas #79).
 
 A system's tier says how much its failure matters (Pallas DESIGN 4.4), and
 Aletheia reads it (10.8) and does nothing with it. An outage of the
