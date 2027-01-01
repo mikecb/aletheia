@@ -459,7 +459,13 @@ v0.3) at `/feeds/v1/risk/snapshot` and `/feeds/v1/risk/changes` on the web
 view. It holds a record per Nomos system (how many active risks name it,
 their scopes, its 12-month exposure as a band, and whether a breach is open)
 and one per obligation (whether a control in place meets it, and the band the
-system would be in if those controls failed). A band is the system's
+system would be in if those controls failed). Where Pallas's third-party
+register is read it also holds a record per third party in use (kind
+`third_party`, keyed by Pallas's identifier): how many active risks reach
+it, by naming it, through a system that depends on it or through a
+subsidiary, with the scopes, band and open breach as for a system. That is
+what rides on the third party and the systems it serves, not a share of
+blame. A band is the system's
 expected loss as a share of the expected-loss budgets of the scopes whose
 risks name it: low under a tenth, medium under a half, high under the whole,
 severe beyond.
