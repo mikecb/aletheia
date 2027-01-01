@@ -284,3 +284,33 @@ def test_the_risk_feed_says_what_is_at_stake_at_a_third_party(company, register,
     quiet = lines['{"third_party": "ent_acme"}']
     assert quiet["op"] == "upsert" and quiet["record"]["band"] is None
     assert quiet["record"]["active_risks"] == 0
+
+
+def test_what_nomos_measures_about_a_third_party_is_shown_beside_it(company, register, capsys):  # noqa: F811
+    from tests.test_nomos_feeds import trailer
+    from tests.test_sibling_indicators import read as read_readings
+    from tests.test_sibling_indicators import reading
+
+    assert parties(company)["ent_acme"]["readings"] is None  # nobody measures it yet
+    at = "2026-12-01T00:00:00Z"
+
+    def posture(cursor, measure, value):
+        line = reading(cursor, "ent_acme", measure, value, at, third_party="ent_acme")
+        line["record"]["counts"] = {"feed": "third-parties", "system": None, "tier": None,
+                                    "third_party": "ent_acme"}  # fmt: skip
+        return line
+
+    register.snapshots["readings"] = [
+        posture(20, "thirdparty.systems", 1),
+        posture(21, "thirdparty.connections_unrecorded", 2),
+        reading(22, "all", "findings.open_high", 4),  # about no third party
+        trailer("readings", 22, 3),
+    ]
+    register.changes["readings"] = []
+    assert len(read_readings(register, capsys, company)["unregistered"]) == 3
+    found = parties(company)["ent_acme"]["readings"]
+    assert [(r["source_ref"], r["last_value"], r["indicator_id"]) for r in found] == [
+        ("nomos:ent_acme:thirdparty.connections_unrecorded", 2, None),
+        ("nomos:ent_acme:thirdparty.systems", 1, None),
+    ]
+    assert found[0]["unit"] == "count" and found[0]["last_at"].startswith("2026-12-01")

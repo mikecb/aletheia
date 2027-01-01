@@ -1006,6 +1006,24 @@ class ReadMixin:
         is said about a third party's risks is not."""
         state = self.store.read()
         out = []
+        # What publishers measure about a third party (Nomos's posture
+        # readings, its FEEDS 6a): a reading whose `counts` names it. A
+        # reading moves a risk only through a condition it is registered to.
+        registered = {r: i.id for i in state.indicators.values() for r in i.refs()}
+        readings: dict[str, list[dict]] = {}
+        for ref, offer in sorted(self.store.offered().items()):
+            about = (offer.get("counts") or {}).get("third_party")
+            if isinstance(about, str):
+                readings.setdefault(about, []).append(
+                    {
+                        "source_ref": ref,
+                        "name": offer.get("name"),
+                        "unit": offer.get("unit"),
+                        "last_value": offer.get("last_value"),
+                        "last_at": offer.get("last_at"),
+                        "indicator_id": registered.get(ref),
+                    }
+                )
         for party in sorted(state.third_parties.values(), key=lambda p: (p.name, p.id)):
             if party.ended and not include_ended:
                 continue
@@ -1034,6 +1052,8 @@ class ReadMixin:
                     ]
                     or None,
                     "risks": risks,
+                    # None where no publisher measures it: unknown, not sound.
+                    "readings": readings.get(party.id) or None,
                     # What it has cost: confirmed events that name it or a
                     # third party belonging to it, among those you can see.
                     "record": self._cost_view(
