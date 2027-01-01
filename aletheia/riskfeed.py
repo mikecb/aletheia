@@ -24,7 +24,7 @@ import math
 import numpy as np
 
 from . import exposure as exp
-from . import obligations, simulation, tiercheck
+from . import obligations, simulation, thirdparties, tiercheck
 
 FEED = "risk"
 FIGURES = "risk-figures"
@@ -140,6 +140,46 @@ def records(state, cache=None) -> dict[str, tuple[dict, dict]]:
                     "currency": settings.currency,
                     "expected_loss_if_failed": _round(failed),
                     "change_if_failed": _round(failed - here["expected"]),
+                },
+            },
+        )
+    for party in sorted(state.third_parties.values(), key=lambda p: p.id):
+        if party.ended:
+            continue
+        # What is at stake at a third party (DESIGN 10.11): the risks that
+        # name it, those on systems that depend on it, and those that reach
+        # a third party belonging to it, each counted once.
+        reaching = thirdparties.reaching(state, party)
+        ways = [way for _, way, _ in reaching]
+        scopes = sorted({r.scope_id for r, _, _ in reaching})
+        total = None
+        for risk, _, _ in reaching:
+            if not risk.live or risk.spec.harm_class is not None:
+                continue
+            loss = trials.risk(risk.id).loss
+            if loss is not None:
+                total = loss.copy() if total is None else total + loss
+        expected = simulation.expected_loss(total) if total is not None else 0.0
+        key = {"third_party": party.id}
+        out[_key_text(key)] = (
+            key,
+            {
+                "kind": "third_party",
+                "name": party.name,
+                "active_risks": len(reaching),
+                "named": ways.count("named"),
+                "through_systems": ways.count("system"),
+                "through_subsidiaries": ways.count("subsidiary"),
+                "subsidiaries": [p.id for p in thirdparties.subsidiaries(state, party)],
+                "scopes": scopes,
+                "band": band(expected, _budget(state, scopes)) if reaching else None,
+                "breach_open": any(s in open_breaches for s in scopes),
+                "figures": {
+                    "currency": settings.currency,
+                    "expected_loss": _round(expected),
+                    "expected_shortfall_95": _round(
+                        simulation.tail_loss(total, settings) if total is not None else 0.0
+                    ),
                 },
             },
         )

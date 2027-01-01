@@ -1639,7 +1639,12 @@ whoever confirms it, and each third party's `record` on
 `list_third_parties`: confirmed losses, near misses, their cost and the
 last, counting those that name its subsidiaries. Step 3 built: for the
 risk function, `name_risks_for_third_party` (most critical system served
-first) and `model_third_party_as_driver`.
+first) and `model_third_party_as_driver`. Step 4 built: the `third_party`
+record on the risk feed (`{third_party}` as key; `active_risks`, `named`,
+`through_systems`, `through_subsidiaries`, `subsidiaries`, `scopes`,
+`band`, `breach_open`, and `figures` under `risk-figures`), retired when
+the relationship ends. Reading and showing it is asked of Pallas (#80) and
+Nomos (#129).
 
 Pallas's register of third parties is read (10.8) and used for one thing:
 sanctions screening. A supplier risk is otherwise a risk like any other,

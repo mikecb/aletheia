@@ -229,3 +229,58 @@ def test_a_third_party_behind_several_scopes_with_no_shared_driver(company, regi
     name(other, owner, "d4", drivers=link)
     assert gaps(company, "model_third_party_as_driver") == []
     assert s.verify()["consistent"]
+
+
+def test_the_risk_feed_says_what_is_at_stake_at_a_third_party(company, register, capsys):  # noqa: F811
+    import json
+
+    from aletheia import riskfeed
+    from tests.conftest import person
+
+    s, rid = company.service, company.risks["outage"]
+    scope = company.store.read().risks[rid].scope_id
+    register.changes["third-parties"] = [
+        party(6, "ent_acme", "Acme Payments Ltd", ["sys_A"], parent="ent_holdco"),
+        party(7, "ent_holdco", "Holdco plc"),
+        end("third-parties", 7, 2),
+    ]
+    read(register, capsys, "third-parties")
+    change(company, "f1", systems=["sys_A"])
+    s.grant_feed(person("rita"), "pallas", "risk")
+    s.publish_feeds()
+    current, last = company.store.published_current("risk")
+    assert '{"third_party":"ent_old"}' not in current  # ended: not in the feed
+    acme = current['{"third_party":"ent_acme"}']["record"]
+    assert acme == {
+        "kind": "third_party", "name": "Acme Payments Ltd", "active_risks": 1, "named": 0,
+        "through_systems": 1, "through_subsidiaries": 0, "subsidiaries": [],
+        "scopes": [scope], "band": acme["band"], "breach_open": False,
+        "figures": acme["figures"],
+    }  # fmt: skip
+    assert acme["figures"]["expected_loss"] > 0 and set(acme["figures"]) == {
+        "currency", "expected_loss", "expected_shortfall_95",
+    }  # fmt: skip
+    # The same risk, and so the same money, as the system it comes through.
+    system = current['{"system_id":"sys_A"}']["record"]
+    assert acme["figures"] == system["figures"] and acme["band"] == system["band"]
+    # The parent carries it, once, as through a subsidiary.
+    above = current['{"third_party":"ent_holdco"}']["record"]
+    assert (above["active_risks"], above["through_subsidiaries"]) == (1, 1)
+    assert above["subsidiaries"] == ["ent_acme"] and above["figures"] == acme["figures"]
+    # Money only under its own grant.
+    line = riskfeed.for_reader({"record": acme}, ["risk"])
+    assert "figures" not in line["record"] and line["record"]["active_risks"] == 1
+
+    # A third party nothing reaches has no band; an ended one is retired from the feed.
+    change(company, "f2", systems=[])
+    register.changes["third-parties"] = [
+        party(8, "ent_holdco", "Holdco plc", ended=True),
+        end("third-parties", 8, 1),
+    ]
+    read(register, capsys, "third-parties")
+    s.publish_feeds()
+    lines = {json.dumps(x["key"]): x for x in company.store.published("risk", last, 100)}
+    assert lines['{"third_party": "ent_holdco"}']["op"] == "retire"
+    quiet = lines['{"third_party": "ent_acme"}']
+    assert quiet["op"] == "upsert" and quiet["record"]["band"] is None
+    assert quiet["record"]["active_risks"] == 0
