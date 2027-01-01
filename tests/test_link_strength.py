@@ -111,3 +111,73 @@ def test_a_range_on_the_strength_is_drawn_once_for_a_future(company):
     assert s.get_horizon(agent("pat"), company.platform) and s.verify()["consistent"]
     with pytest.raises(AletheiaError):
         risk("Bad", frequency_multiplier=40, multiplier_range={"low": 1.5, "high": 10})
+
+
+def test_what_a_condition_follows_and_what_a_control_moves_may_be_said_as_two_chances():
+    from aletheia.model import ConditionDriver, DriverEffect
+
+    follow = ConditionDriver(driver_id="d", chance_with=0.5, chance_without=0.2)
+    assert follow.odds_multiplier == pytest.approx(4)
+    moved = DriverEffect(driver_id="d", chance_with=0.1, chance_without=0.25)
+    assert moved.odds_multiplier == pytest.approx(1 / 3)
+    assert DriverEffect(driver_id="d", odds_multiplier=0.3).as_said() == {}
+    unsure = ConditionDriver(driver_id="d", multiplier_range={"low": 2, "high": 8})
+    assert unsure.odds_multiplier == pytest.approx(4)
+    for kind in (ConditionDriver, DriverEffect):
+        for bad in (
+            {},
+            {"chance_with": 0.5},
+            {"odds_multiplier": 2, "chance_with": 0.5, "chance_without": 0.2},
+            {"odds_multiplier": 20, "multiplier_range": {"low": 2, "high": 8}},
+        ):
+            with pytest.raises(ValueError):
+                kind(driver_id="d", **bad)
+
+
+def test_a_condition_follows_a_driver_as_the_two_chances_say(company):
+    from tests.test_conditions import condition
+
+    s = company.service
+    s.set_driver(person("rita"), {"id": "drv_on", "name": "On", "probability": 0.5}, "t", "on")
+    # Out of its first band in 0.3 of years without the driver, as its chances say.
+    said = {"driver_id": "drv_on", "chance_with": 0.6, "chance_without": 0.3}
+    condition(company, follows=[said])
+    view = s.get_condition(agent("pat"), "cond_staffing")
+    (f,) = view["follows"]
+    assert (f["chance_with"], f["chance_without"]) == (0.6, 0.3)
+    assert f["odds_multiplier"] == pytest.approx(3.5)
+    assert 1 - f["chances_when_present"]["normal"] == pytest.approx(0.6, abs=1e-6)
+    world = exp.World(company.store.read())
+    out, on = world.band("cond_staffing") > 0, world.driver("drv_on")
+    assert out[on].mean() == pytest.approx(0.6, abs=0.05)
+    assert out[~on].mean() == pytest.approx(0.3, abs=0.05)
+    (followed,) = s.get_driver(agent("pat"), "drv_on")["conditions_following_it"]
+    assert followed["chance_with"] == 0.6
+
+    # Unsure of the strength: the same years without the driver, others with it.
+    condition(company, key="c2", follows=[said | {"multiplier_range": {"low": 1.2, "high": 10}}])
+    wider = exp.World(company.store.read())
+    again = wider.band("cond_staffing") > 0
+    assert (again[~on] == out[~on]).all() and (again[on] != out[on]).any()
+    assert s.get_horizon(agent("pat"), company.platform) and s.verify()["consistent"]
+
+
+def test_a_control_moves_a_driver_as_the_two_chances_say(company):
+    from tests.test_control_moves_driver import PACING
+
+    s = company.service
+    effect = {"driver_id": "drv_recession", "chance_with": 0.05, "chance_without": 0.15}
+    out = s.record_control(
+        agent("pat"), company.risks["outage"], "it works on the recession itself", "pace",
+        control=PACING | {"moves_drivers": [effect | {"multiplier_range": {"low": 0.1, "high": 0.7}}]},
+    )  # fmt: skip
+    (moved,) = out["effect_on_drivers"]
+    assert moved["odds_multiplier"] == pytest.approx((0.05 / 0.95) / (0.15 / 0.85))
+    assert (moved["chance_with"], moved["chance_without"]) == (0.05, 0.15)
+    assert moved["probability_in_a_year"]["after"] < moved["probability_in_a_year"]["before"]
+    s.decide_proposal(agent("pat"), out["proposal_id"], "accept", "ok", "ok:pace")
+    (by,) = s.get_risk(agent("pat"), company.risks["supplier"])["drivers_moved_by_controls"]
+    assert by["chance_with"] == 0.05 and by["multiplier_range"]["high"] == 0.7
+    (c,) = s.get_risk(agent("pat"), company.risks["outage"])["controls"]
+    assert c["moves_drivers"][0]["chance_without"] == 0.15
+    assert s.get_horizon(agent("pat"), company.platform) and s.verify()["consistent"]

@@ -37,8 +37,10 @@ class ConditionMixin:
         first multiplies the odds that linked controls work by
         (`control_odds`). `follows` names drivers that, in a year they are
         present, multiply the odds of the bands after the first
-        ([{driver_id, odds_multiplier}]); its chances are then for a year in
-        which none of them is. For the risk function, in person. Its band is set by
+        ([{driver_id, odds_multiplier}], or said as chance_with and
+        chance_without: the chance it is out of its first band in a year the
+        driver is present, and in one it is not); its chances are then for a
+        year in which none of them is. For the risk function, in person. Its band is set by
         its indicator's readings, never here."""
         self._require_human(principal, "change conditions")
 
@@ -153,6 +155,7 @@ class ConditionMixin:
                     "driver_id": f.driver_id,
                     "name": state.drivers[f.driver_id].name,
                     "odds_multiplier": f.odds_multiplier,
+                    **f.as_said(),
                     "chance_present_this_year": _p(float(world.driver(f.driver_id).mean())),
                     "chances_when_present": shifted(f.odds_multiplier),
                 }
