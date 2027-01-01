@@ -1467,7 +1467,33 @@ class ReadMixin:
                 )
         return out
 
-    _LINK_AS_SAID = ("frequency_with", "frequency_without", "multiplier_range")
+    @staticmethod
+    def _hourly_offer(state: RegisterState, risk, link) -> dict:
+        """For a link that strikes, on a driver whose incident has a length,
+        with no cost of an hour said: what the tiers of the systems the risk
+        names would price an hour at (DESIGN 10.10). An offer to whoever
+        owns the risk; the simulation uses the risk's magnitude until they
+        put a cost on the link."""
+        driver = state.drivers.get(link.driver_id)
+        if link.strikes is None or link.cost_per_hour is not None or driver is None:
+            return {}
+        if driver.lasts_hours is None:
+            return {}
+        offers = []
+        for sid in risk.spec.systems:
+            system = state.systems.get(sid)
+            price = state.tier_prices.get(system.tier) if system and system.tier else None
+            if price is not None:
+                offers.append(
+                    {
+                        "system": system.name,
+                        "tier": system.tier,
+                        "per_hour": price.per_hour.model_dump(exclude_none=True),
+                    }
+                )
+        return {"cost_per_hour_by_tier": offers} if offers else {}
+
+    _LINK_AS_SAID = ("frequency_with", "frequency_without", "multiplier_range", "cost_per_hour")
 
     @staticmethod
     def _every_influence(d: Driver) -> float | None:
@@ -1663,6 +1689,7 @@ class ReadMixin:
                     for k, v in link.model_dump().items()
                     if v is not None or k not in self._LINK_AS_SAID
                 }
+                | self._hourly_offer(state, risk, link)
                 for link in risk.spec.drivers
             ],
             # The Nomos systems it bears on, as Nomos's catalog last said.
@@ -2393,6 +2420,12 @@ class ReadMixin:
             # Where it tends to last without being permanent: the chance it
             # is held over from a year it was present in, or the range.
             "stays": d.stays_range.model_dump(exclude_none=True) if d.stays_range else d.stays,
+            # Where its being present is one incident with a length, in hours.
+            **(
+                {"lasts_hours": d.lasts_hours.model_dump(exclude_none=True)}
+                if d.lasts_hours
+                else {}
+            ),
             "later": [x.model_dump() for x in d.later],
             # Where it is a third party's failure: whose, which, and what
             # counts as one for the company (DESIGN 10.12).

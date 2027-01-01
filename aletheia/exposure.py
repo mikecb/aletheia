@@ -689,6 +689,7 @@ class Trials:
                 control_odds=control_odds(self.state, controls, bands_on),
                 raised=raised,
                 incident_order=incident_order,
+                durations=simulation.durations(self.state.drivers, links),
             )
             if self._cache:
                 self._cache.put_trials(key, trials)
@@ -1040,7 +1041,9 @@ def scope_horizon(
             return RiskTrials(events=events, loss=None)
         trials = cache.get_trials(key) if cache else None
         if trials is None:
-            trials = simulation.simulate_risk(*args)
+            trials = simulation.simulate_risk(
+                *args, durations=simulation.durations(state.drivers, links)
+            )
             if cache:
                 cache.put_trials(key, trials)
         return trials
