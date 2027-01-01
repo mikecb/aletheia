@@ -1044,6 +1044,7 @@ class ReadMixin:
                         "driver_id": e.driver_id,
                         "driver": state.drivers[e.driver_id].name,
                         "odds_multiplier": e.odds_multiplier,
+                        **e.as_said(),
                         "planned_for": c.planned_for.date().isoformat() if c.planned_for else None,
                     }
                 )
@@ -2407,11 +2408,7 @@ class ReadMixin:
                     "name": state.drivers[i.driver_id].name,
                     "odds_multiplier": i.odds_multiplier,
                 }
-                | {
-                    k: v
-                    for k, v in i.model_dump(exclude_none=True).items()
-                    if k in ("chance_with", "chance_without", "multiplier_range")
-                }
+                | i.as_said()
                 for i in d.influenced_by
             ],
             # Its chance in a year when every driver that makes it likelier
@@ -2456,6 +2453,7 @@ class ReadMixin:
             out["probability_in_a_year_without_them"] = _p(exp.World(without).driver(d.id).mean())
         followed_by = [
             {"condition_id": c.id, "name": c.name, "odds_multiplier": f.odds_multiplier}
+            | f.as_said()
             for c in sorted(state.conditions.values(), key=lambda c: c.name)
             for f in c.follows
             if f.driver_id == d.id and self._can_see(state, principal, c.scope_id)

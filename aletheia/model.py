@@ -5,7 +5,7 @@ from __future__ import annotations
 import itertools
 import math
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -174,23 +174,22 @@ DEFAULT_HARM_CLASSES: tuple[HarmClassDef, ...] = (
 )
 
 
-class DriverInfluence(Model):
-    """Another driver that makes this one more (or less) likely: when it is
-    present in a year, this driver's odds are multiplied."""
+class _OddsLink(Model):
+    """Something that multiplies a driver's or a condition's odds, and the
+    ways its strength may be said (DESIGN 10.12): as the multiplier, as the
+    chance with it and the chance without, whose odds the multiplier is the
+    ratio of, or with a range on the multiplier for how sure it is. What was
+    said is kept as said."""
 
     driver_id: str
     odds_multiplier: float | None = Field(default=None, gt=0)
-    # The strength as it is easier to judge (DESIGN 10.12): the chance of
-    # this driver in a year the other is present, and in a year it is not.
-    # The multiplier is the ratio of their odds, and both are kept as said.
     chance_with: float | None = Field(default=None, gt=0, lt=1)
     chance_without: float | None = Field(default=None, gt=0, lt=1)
-    # How sure the strength is: a range on the multiplier, drawn once for a
-    # simulated future, around the multiplier above.
+    # Drawn once for a simulated future, around the multiplier above.
     multiplier_range: Range | None = None
 
     @model_validator(mode="after")
-    def _strength(self) -> DriverInfluence:
+    def _strength(self) -> Self:
         stated = None
         if (self.chance_with is None) != (self.chance_without is None):
             raise ValueError("give chance_with and chance_without together")
@@ -203,10 +202,22 @@ class DriverInfluence(Model):
         )
         if self.odds_multiplier is None:
             raise ValueError(
-                "an influence needs an odds_multiplier, chance_with and chance_without, "
-                "or a multiplier_range"
+                "give an odds_multiplier, chance_with and chance_without, or a multiplier_range"
             )
         return self
+
+    def as_said(self) -> dict:
+        """The figures it was given as, beside the multiplier, for a view."""
+        return self.model_dump(
+            exclude_none=True, include={"chance_with", "chance_without", "multiplier_range"}
+        )
+
+
+class DriverInfluence(_OddsLink):
+    """Another driver that makes this one more (or less) likely: when it is
+    present in a year, this driver's odds are multiplied. Said as two
+    chances, they are the chance of this driver in a year the other is
+    present, and in a year it is not."""
 
 
 def _strength(
@@ -575,14 +586,13 @@ class SideEffect(Model):
     frequency_multiplier: float = Field(gt=0)
 
 
-class DriverEffect(Model):
+class DriverEffect(_OddsLink):
     """What a control does to a shared driver: in a year the control works,
     the odds that the driver is present (for one that stays once present,
     that it arrives) are multiplied. Below 1 the defence holds the driver
-    back; above 1 it brings it on, as a cost of the defence."""
-
-    driver_id: str
-    odds_multiplier: float = Field(gt=0)
+    back; above 1 it brings it on, as a cost of the defence. Said as two
+    chances, they are the chance of the driver in a year the control works,
+    and in a year it does not."""
 
 
 class ControlCondition(Model):
@@ -641,14 +651,13 @@ class ConditionSetting(Model):
     _utc = field_validator("start", "until")(_in_utc)
 
 
-class ConditionDriver(Model):
+class ConditionDriver(_OddsLink):
     """A driver a condition follows: in a simulated year in which the driver
     is present, the odds of each band after the first are multiplied, so the
     condition is likelier (above 1) or less likely (below 1) to be out of its
-    usual state in exactly those years."""
-
-    driver_id: str
-    odds_multiplier: float = Field(gt=0)
+    usual state in exactly those years. Said as two chances, they are the
+    chance the condition is out of its first band in a year the driver is
+    present, and in a year it is not."""
 
 
 class Condition(Model):

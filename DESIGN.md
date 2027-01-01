@@ -1928,10 +1928,15 @@ together, and keep a record.
   other belief is. Being unsure how much a driver matters then widens the
   tail in the years the driver is present and changes nothing in the
   others. With a range and nothing else, the multiplier is the range's
-  middle as a ratio. Not yet: scoring a stated strength against what was
+  middle as a ratio. The drivers a condition follows and the drivers a
+  control moves take the same forms: two chances and a range on the
+  multiplier. For a condition they are the chance it is out of its first
+  band in a year the driver is present and in one it is not, which is
+  exactly what multiplying the odds of every later band does. For a
+  control they are the driver's chance in a year the control works and in
+  one it does not. Not yet: scoring a stated strength against what was
   then observed, which waits for enough years in which the driver's
-  presence is on the record (step 3), and the same two ways of saying it
-  for the drivers a condition follows and the drivers a control moves.
+  presence is on the record (step 3).
 - **Trying the network** (after the eight steps; `what_if`). A what-if may
   hold a driver at a chance of being present in a year (`set_driver`: 1
   for the year it happens, 0 for a world without it), whatever is believed
