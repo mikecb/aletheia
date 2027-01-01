@@ -362,6 +362,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--high", type=float)
     p.add_argument("--persistent", action="store_true", help="once present, it stays present")
     p.add_argument(
+        "--stays",
+        metavar="CHANCE or LOW:HIGH",
+        help="once present, the chance it is held over into the next year, or a range",
+    )
+    p.add_argument(
         "--later",
         action="append",
         default=[],
@@ -803,6 +808,11 @@ def _run(args, service: Service, store: PostgresStore):
                 "description": args.description,
                 "persistent": args.persistent,
             }
+            if args.stays and ":" in args.stays:
+                low, high = args.stays.split(":")
+                driver["stays_range"] = {"low": float(low), "high": float(high)}
+            elif args.stays:
+                driver["stays"] = float(args.stays)
             if args.third_party or args.event or args.tolerance:
                 driver |= {
                     "third_party": args.third_party,

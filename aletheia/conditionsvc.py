@@ -68,6 +68,7 @@ class ConditionMixin:
             "bands",
             "chances",
             "stays",
+            "stays_range",
             "control_odds",
             "follows",
         }
@@ -583,7 +584,11 @@ class ConditionMixin:
         out = self._condition_summary(state, condition) | {
             "untrusted_description": condition.description,
             "chances_when_not_measured": dict(zip(condition.bands, condition.chances, strict=True)),
-            "chance_a_band_holds_a_year": condition.stays,
+            "chance_a_band_holds_a_year": (
+                condition.stays_range.model_dump(exclude_none=True)
+                if condition.stays_range
+                else condition.stays
+            ),
             **self._follows_view(state, condition),
             "indicator": (
                 {

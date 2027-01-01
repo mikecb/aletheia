@@ -234,7 +234,7 @@ and <a href="/risk/{{ d.risk_ids[1] }}">{{ d.titles[1] }}</a> ({{ d.scopes[1] }}
  <span class="state breached">(overdue, so only what is done is counted)</span>{% elif d.late_step %}
  <span class="state breached">(the step due {{ d.late_step.on }} is late, so only what is done is counted)</span>{% else %} (from year {{ d.counted_from_year }}){% endif %}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
 {% if horizon.drivers %}<p class="muted">Conditions these depend on, and the chance each is present in that year:
-{% for d in horizon.drivers %}{{ d.name }}{% if d.persistent %} (stays once present){% endif %}
+{% for d in horizon.drivers %}{{ d.name }}{% if d.persistent %} (stays once present){% elif d.tends_to_stay %} (tends to stay once present){% endif %}
  {{ d.present_in_year["1"]|pct }}, {{ d.present_in_year["5"]|pct }}, {{ d.present_in_year["10"]|pct }}{% if not loop.last %}; {% endif %}{% endfor %}.</p>{% endif %}
 {% endif %}
 {% if s.intangible_risks %}<h2>Intangible risks</h2><div class="wrap"><table>

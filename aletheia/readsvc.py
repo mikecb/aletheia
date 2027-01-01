@@ -945,6 +945,8 @@ class ReadMixin:
                     "driver_id": did,
                     "name": state.drivers[did].name,
                     "persistent": state.drivers[did].persistent,
+                    "tends_to_stay": state.drivers[did].stays is not None
+                    or state.drivers[did].stays_range is not None,
                     "chance_changes_by_year": bool(state.drivers[did].later),
                     "present_in_year": by_year(chance),
                 }
@@ -2216,6 +2218,9 @@ class ReadMixin:
             "probability_in_a_year": _p(trials.driver(d.id).mean()),
             "held_as": "a belief updated by evidence" if belief else "a fixed number",
             "persistent": d.persistent,
+            # Where it tends to last without being permanent: the chance it
+            # is held over from a year it was present in, or the range.
+            "stays": d.stays_range.model_dump(exclude_none=True) if d.stays_range else d.stays,
             "later": [x.model_dump() for x in d.later],
             # Where it is a third party's failure: whose, which, and what
             # counts as one for the company (DESIGN 10.12).
