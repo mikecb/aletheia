@@ -135,6 +135,8 @@ class SignalMixin:
                 continue
             if c.get("system") and facts.get("system") != c["system"]:
                 continue
+            if c.get("third_party") and facts.get("third_party") != c["third_party"]:
+                continue
             if c.get("site") and facts.get("site") != c["site"]:
                 continue
             if c.get("tier"):

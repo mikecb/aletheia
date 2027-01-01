@@ -414,7 +414,9 @@ def build_server(
         third party that belongs to it (`subsidiary`, with
         `through_subsidiary`). A risk names the
         third parties it is about by these ids (`third_parties`); a third
-        party is never a scope. Nothing here says how secure one is.
+        party is never a scope. `readings` are what publishers measure about
+        it (Nomos's counts), each with the indicator registered for it if
+        any; None means nobody measures it, not that it is sound.
         `register` says when the register was last read."""
         return call(service.list_third_parties, include_ended)
 

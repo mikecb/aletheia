@@ -1694,6 +1694,10 @@ loss can name, as a system is, and says what is at stake at each.
   not yet a feed. When Nomos publishes posture for each third party it is
   read as readings of a condition (10.9), keyed to the register's
   identifier (asked of Nomos: Nomos #130); nothing here waits for it.
+  Nomos's first two counts for each third party (the systems recorded as
+  depending on it, and reported connections to it that no record accounts
+  for) are offered as indicators like its others and shown beside the
+  third party on `list_third_parties` (`readings`).
 
 Built in four steps, each its own change:
 
