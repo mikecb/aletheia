@@ -1378,8 +1378,8 @@ Gaps are signals, never automatic changes:
 
 **The tiers.** Aletheia reads Pallas's `criticality-tiers` and the tier each
 system has in Nomos's catalog, and shows them beside a system. Pricing an
-outage by tier, and saying when outages show that a tier is wrong, stays an
-idea for later (3), now with the data it needs.
+outage by tier, and saying when outages show that a tier is wrong, is
+designed in 10.10.
 
 **Third parties.** Aletheia reads Pallas's `third-parties` feed. Sanctions
 screening (`ingest sanctions`) screens the register's legal names, and a
@@ -1511,6 +1511,93 @@ indicators, keeps `counts`, and marks signals an indicator counts. (4) An
 indicator over several readings. (5) Horae's per-system readings and
 `counts`. Each step is its own pull request.
 
+### 10.10 Outages priced by tier
+
+Status: designed (2027-01-01), for review. Nothing is built.
+
+A system's tier says how much its failure matters (Pallas DESIGN 4.4), and
+Aletheia reads it (10.8) and does nothing with it. An outage of the
+payments platform and one of the wiki arrive as the same kind of signal, and
+a reported loss that says only "down for three hours" gives whoever confirms
+it nothing to work from (9), so the agent reporting it guesses a cost or
+leaves it empty. This section gives a tier a price, uses the price where an
+outage has no cost of its own, and lets the record of what outages did cost
+say when a tier looks wrong.
+
+- **A tier has a price here; its meaning stays with Pallas.** For each tier
+  the risk function states what an hour of a system of that tier being down
+  costs the company: a range in money for each hour, like any other range.
+  Pallas words the tier and a system's owner asserts it in Nomos; neither
+  says anything about money, and Aletheia changes neither. The price is set
+  in person by the risk function, as conditions are, and kept in the ledger.
+  A tier with no price prices nothing, and the views say so.
+- **A loss can say what was down and for how long.** A reported loss or near
+  miss may name a system and the hours it was down. Where it names a system
+  with a priced tier and gives hours but no cost, the engine works out a
+  range (the tier's price for an hour, times the hours) and shows it to the
+  person confirming, with the tier and price it came from. It is an offer:
+  the event still counts only once a person confirms it (9), and the cost
+  that counts is the one they confirm, whether they take the middle of the
+  range or put in a figure they know. A loss that comes with its own cost
+  keeps it. A near miss is not priced.
+- **Hours times a price is a start, not a model of an outage.** The first
+  hour of an outage and the ninth do not cost the same, and a tier holds
+  systems that differ. The range carries that for now. A price for each
+  system, or a cost that grows with length, is added only if the record
+  shows the range is too coarse, as bands are for conditions (10.7).
+- **Horae's anomalies are not outages.** An anomaly is a departure from a
+  forecast, and most are harmless. Nothing here prices one. An anomaly's
+  signal carries its system's tier and, on its close, how long it lasted, so
+  that the update agent can report an outage with its system and hours when
+  the anomaly was one, and a person confirms it. The agent no longer works a
+  cost out itself where a tier's price can.
+- **A failed check is already priced.** What a deviating or unmet obligation
+  costs is the what-if the risk feed works out: the system's exposure if the
+  controls meeting it failed (10.8). That rests on the risks that name the
+  system, which is better than a tier. The tier is used only where there is
+  nothing else: obligations no control meets are listed for tier 1 first,
+  and a system of tier 1 that no active risk names is an action for the risk
+  function (`name_risks_for_system`), since a system whose failure would stop
+  the company has no exposure on the register at all.
+- **Outages check the tier.** Each confirmed outage with a system, hours and
+  a cost gives what an hour cost. For each system, those figures are scored
+  against its own tier's price and against each other tier's, by log
+  probability, as links are scored (10.7). Where another tier's price is the
+  better account by ten to one or more, on at least two outages, the system
+  is flagged: `review_system_tier` in the risk function's `list_my_actions`,
+  naming the system, the tier the record points to, and the outages behind
+  it. The same goes on the system's record in the risk feed
+  (`tier_evidence`), so that Nomos can show it to the owner where they
+  assert the tier and Pallas's governance function can see it. Aletheia
+  never changes a tier: the owner asserts it in Nomos, which outranks
+  anything inferred (Pallas 4.4). When the owner asserts a tier again, the
+  flag is cleared and only later outages count toward a new one.
+- **One outage is not counted twice.** An outage that checks the tier is
+  also a confirmed loss on a risk, and updates that risk's frequency and
+  magnitude as now. The tier's price is not evidence on any risk: it sets no
+  magnitude and moves no exposure. A risk's magnitude is its owner's.
+- **The price is a belief, and is scored.** Once enough outages are
+  confirmed with costs of their own (not the ones taken from the offer,
+  which would only confirm the price by itself), each calibration scores the
+  tier's price for coverage, as ranges are (9), and the risk function is
+  told when a tier's outages fall outside its range more often than the
+  range claims. Learning the price from the record is left until there is a
+  record to learn from.
+
+Open, for Mike: whether a flag for a tier that looks too low should also go
+to the system's owner directly (by notification, where the catalog gives an
+email), rather than only through the risk function and the feed.
+
+**Build order.** (1) Tier prices: set by the risk function, shown beside a
+system; `system` and `hours` on a loss event; the offered range shown at
+confirmation; the update agent's instructions; tier and length on anomaly
+signals. (2) The tier where nothing else orders: unmet obligations by tier,
+and the action for a tier-1 system no risk names. (3) Outages check the
+tier: the scoring, `review_system_tier`, and `tier_evidence` on the risk
+feed (a line in the feed convention's table, and Nomos showing it, are
+changes there). (4) The price scored at calibration. Each step is its own
+pull request.
+
 ## 11. Phasing
 
 1. **Core.** Scope tree, register, ledger, simulation, roll-up, budgets and
@@ -1588,12 +1675,8 @@ Not decided; recorded so they are not lost.
    (2026-12-12).
 2. **A wider world model.** Extend the world model (10.6) to more drivers,
    to operational conditions, and to third parties.
-3. **Operational risk from tiers and checks.** Price an outage or a failed
-   operational check by the system's criticality tier from Pallas (read
-   once 10.8 is built), so a
-   tier-1 outage counts for more. The reverse matters too: real outages can
-   show that a tier is wrong, where a system has quietly become more central
-   than its tier says. How Aletheia would say so, and to whom, is open.
+3. **Operational risk from tiers and checks.** Taken up: designed in 10.10
+   (2027-01-01).
 4. **Third parties as entities.** Pallas's register is read for sanctions
    (10.8); the idea is to go further and make them the subjects of
    third-party risk, joined to the third-party posture Nomos holds.
