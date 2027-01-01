@@ -564,6 +564,14 @@ class BreachMixin:
                 )
         if estimates:
             out["estimates"] = estimates
+
+        def depending(did: str) -> int:
+            return sum(
+                1
+                for r in state.active_risks()
+                if any(link.driver_id == did for link in r.spec.drivers)
+            )
+
         drivers = []
         for did in dict.fromkeys(
             c["driver_id"] for c in changes if c.get("type") == "driver_evidence"
@@ -576,11 +584,19 @@ class BreachMixin:
                     "moves": self._probability_moves(
                         inference.driver_belief(d0), inference.driver_belief(d1)
                     ),
-                    "risks_depending_on_it": sum(
-                        1
-                        for r in state.active_risks()
-                        if any(link.driver_id == did for link in r.spec.drivers)
-                    ),
+                    "risks_depending_on_it": depending(did),
+                }
+            )
+        for did in dict.fromkeys(c["driver_id"] for c in changes if c.get("type") == "set_driver"):
+            drivers.append(
+                {
+                    "driver_id": did,
+                    "name": after.drivers[did].name,
+                    "present_in_a_year": {
+                        "before": _p(float(t0.driver(did).mean())),
+                        "after": _p(float(t1.driver(did).mean())),
+                    },
+                    "risks_depending_on_it": depending(did),
                 }
             )
         if drivers:
@@ -684,6 +700,61 @@ class BreachMixin:
             ev.id = f"hypothetical_{i}"
             d.evidence.append(ev)
             inference.driver_belief(d)  # surfaces a judgement the belief cannot take
+        elif kind == "set_driver":
+            d = (
+                after.drivers.get(change["driver_id"])
+                if isinstance(change["driver_id"], str)
+                else None
+            )
+            if d is None:
+                raise _not_found("driver")
+            p = change["probability"]
+            if isinstance(p, bool) or not isinstance(p, int | float) or not 0 <= p <= 1:
+                raise AletheiaError(
+                    "invalid_input",
+                    f"change {i}: probability is the chance {d.name} is present in a year, "
+                    "from 0 (never) to 1 (every year)",
+                )
+            # Held at that chance whatever is believed of it, whatever
+            # influences it and whatever year it is.
+            after.drivers[d.id] = d.model_copy(
+                update={
+                    "probability": float(p),
+                    "range": None,
+                    "prior": None,
+                    "evidence": [],
+                    "influenced_by": [],
+                    "later": [],
+                }
+            )
+        elif kind in ("set_link", "remove_link"):
+            risk = self._risk(after, principal, change["risk_id"])
+            did = change["driver_id"]
+            if not isinstance(did, str) or did not in after.drivers:
+                raise _not_found("driver")
+            kept = [link for link in risk.spec.drivers if link.driver_id != did]
+            if kind == "remove_link":
+                if len(kept) == len(risk.spec.drivers):
+                    raise AletheiaError(
+                        "invalid_input",
+                        f"change {i}: {risk.spec.title} is not linked to {after.drivers[did].name}",
+                    )
+                links = [link.model_dump() for link in kept]
+            else:
+                link = change["link"]
+                if not isinstance(link, dict):
+                    raise AletheiaError(
+                        "invalid_input", f"change {i}: link is the link as propose_risk takes it"
+                    )
+                links = [
+                    link | {"driver_id": did} if x.driver_id == did else x.model_dump()
+                    for x in risk.spec.drivers
+                ]
+                if len(kept) == len(risk.spec.drivers):
+                    links.append(link | {"driver_id": did})
+            spec = _parse(RiskSpec, risk.spec.model_dump() | {"drivers": links}, f"change {i}")
+            self._check_spec(after, principal, spec)
+            risk.spec = spec
         elif kind == "move_risk":
             risk = self._risk(after, principal, change["risk_id"])
             target = self._scope(after, principal, change["to"])

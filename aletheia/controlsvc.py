@@ -214,7 +214,8 @@ class ControlMixin:
         if not isinstance(moved, list):
             raise AletheiaError(
                 "invalid_input",
-                f"{what}: moves_drivers is a list of {{driver_id, odds_multiplier}}",
+                f"{what}: moves_drivers is a list of {{driver_id, odds_multiplier}}, or of "
+                "{driver_id, chance_with, chance_without}",
             )
         moves = []
         for item in moved:
@@ -466,7 +467,7 @@ class ControlMixin:
             # Shared drivers it moves in the years it works, and so every
             # risk that depends on one.
             "moves_drivers": [
-                x.model_dump()
+                x.model_dump(exclude_none=True)
                 | (
                     {"name": state.drivers[x.driver_id].name}
                     if state is not None and x.driver_id in state.drivers
@@ -667,7 +668,7 @@ class ControlMixin:
             | {e.driver_id for e in (existing.moves_drivers if existing else [])}
         )
         was, now = exp.Trials(state, self.store), exp.Trials(after, _ReadThrough(self.store))
-        by_driver = {e.driver_id: e.odds_multiplier for e in effects}
+        by_driver = {e.driver_id: e for e in effects}
         out = []
         for driver_id in ids:
             if driver_id not in state.drivers:
@@ -678,7 +679,10 @@ class ControlMixin:
                 {
                     "driver_id": driver_id,
                     "name": state.drivers[driver_id].name,
-                    "odds_multiplier": by_driver.get(driver_id),
+                    "odds_multiplier": (
+                        by_driver[driver_id].odds_multiplier if driver_id in by_driver else None
+                    ),
+                    **(by_driver[driver_id].as_said() if driver_id in by_driver else {}),
                     "probability_in_a_year": {
                         "before": round(float(was.driver(driver_id).mean()), 4),
                         "after": round(float(now.driver(driver_id).mean()), 4),

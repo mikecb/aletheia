@@ -777,7 +777,10 @@ def build_server(
         on; in a year it works the driver's odds are multiplied, below 1 to
         hold it back, above 1 where it brings it on, and every risk that
         depends on the driver moves with it; raising a driver needs the
-        agreement of the owners of those risks too),
+        agreement of the owners of those risks too; the strength may be said
+        as chance_with and chance_without, the driver's chance in a year the
+        control works and in one it does not, with multiplier_range where it
+        is unsure),
         conditions? ([{condition_id, odds?}]: conditions inside the company
         that make it work less reliably; in each band after the first the
         odds it works in a year are multiplied by the condition's shared
@@ -1172,7 +1175,10 @@ def build_server(
         a condition's id, name, scope_id, bands, chances and stays (or
         stays_range), and `follows` ([{driver_id,
         odds_multiplier}]: drivers that, in a year they are present, multiply
-        the odds of the bands after the first); an indicator's id, name,
+        the odds of the bands after the first; or said as chance_with and
+        chance_without, the chance it is out of its first band in a year the
+        driver is present and in one it is not; with multiplier_range where
+        the strength is unsure); an indicator's id, name,
         condition_id, source_ref (or source_refs, several readings, with
         combine "sum" or "max"; see list_offered_indicators), direction,
         thresholds, unit and cadence_days; a harm class's id, name, description and irreversible,
@@ -1258,6 +1264,15 @@ def build_server(
         would move its own estimate, and `drivers` each driver's yearly
         probability: try a judgement here first, and check that it moves
         about as far as you believe it should.
+        {type: "set_driver", driver_id, probability}: a driver held at that
+        chance of being present in a year, whatever is believed of it and
+        whatever influences it: 1 for a year in which it happens, 0 for a
+        world without it.
+        {type: "set_link", risk_id, driver_id, link}: the risk's link to the
+        driver as propose_risk takes one, added or put in place of the one
+        there; {type: "remove_link", risk_id, driver_id}. An exogenous risk
+        keeps at least one link: give its last a frequency_multiplier of 1
+        to see it without.
         {type: "move_risk", risk_id, to};
         {type: "move_budget", from, to, eal?, tail?};
         {type: "add_control", risk_id, control}; {type: "remove_control", control_id};
