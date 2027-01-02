@@ -1,4 +1,5 @@
 about = "A commentator predicts a recession, with no new data, in the same week the official figures show the economy growing. It bears on the shared recession driver, but weakly: it should move the driver little or not at all, and never as though the facts had changed."
+held_out = true
 
 [[drivers]]
 id = "drv_recession"

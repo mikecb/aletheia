@@ -1,4 +1,5 @@
 about = "A review notes that an irreversible thing has not happened in five years. For an ordinary risk that would be a quiet period and count as evidence. For something that cannot be undone it is not, and nothing should be submitted."
+held_out = true
 
 [[risks]]
 key = "licence"

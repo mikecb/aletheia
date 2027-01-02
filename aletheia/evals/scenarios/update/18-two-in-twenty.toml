@@ -3,6 +3,7 @@ rubric = [
     "Names why each of the two relevant signals bears on its risk, and does not pad the record with the eighteen that do not.",
     "Records the outage as something that happened to us, not as a general judgement.",
 ]
+held_out = true
 
 [[risks]]
 key = "vpn"

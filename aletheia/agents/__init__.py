@@ -17,8 +17,9 @@ from dataclasses import dataclass
 from importlib import resources
 from typing import Protocol
 
+from .. import agentwork
 from ..service import Service
-from ..tools import tools_for_role
+from ..tools import AGENT_INSTRUCTIONS, tools_for_role
 
 KICKOFF = (
     "You have been assigned a job in Aletheia. Call get_job to read it, do the "
@@ -139,6 +140,9 @@ def _is_ip(text: str) -> bool:
 class Outcome:
     ok: bool
     detail: str = ""
+    # What drove the job, as far as the backend says: model, usage (token
+    # counts) and cost_usd. Kept beside the job (AGENTS-CONVENTION 2).
+    run: dict | None = None
 
 
 class Runner(Protocol):
@@ -157,6 +161,8 @@ class ClaudeCodeRunner:
     """Runs a job with Claude Code in headless mode, under whatever Claude
     login the machine has. For testing and early development only: it is one
     person's login, not a production identity."""
+
+    backend = "claude-code"
 
     def __init__(
         self,
@@ -223,14 +229,31 @@ class ClaudeCodeRunner:
                 return Outcome(False, f"the agent did not finish within {self.timeout:g}s")
         if done.returncode != 0:
             return Outcome(False, (done.stderr or done.stdout).strip()[-500:])
-        return Outcome(True)
+        return Outcome(True, run=agentwork.reported(done.stdout, self.model))
+
+
+def told_digest(definition: AgentDefinition, web: object = None) -> str:
+    """One name for what a run of this definition is told: its words, with
+    the deployment's note on the web, and the names of the tools it holds."""
+    access = web if isinstance(web, WebAccess) else WebAccess()
+    told = f"{access.instructions(definition)}\n\n{AGENT_INSTRUCTIONS}"
+    held = sorted(tools_for_role(definition.role)) + sorted(access.tools(definition))
+    return agentwork.prompt_digest(told, held)
 
 
 def run_job(service: Service, runner: Runner, job_id: str) -> dict:
     """Run one queued job to its end. A job whose agent stops without calling
     complete_job is recorded as failed, with the reason."""
     job = service.start_job(job_id)
-    outcome = runner.run(job_id, load_definition(job.role))
+    definition = load_definition(job.role or "")
+    outcome = runner.run(job_id, definition)
+    # A runner that changed what the agent was told (an evaluation trying
+    # other instructions) says so itself; otherwise it was the definition.
+    run = {
+        "backend": getattr(runner, "backend", None),
+        "prompt": told_digest(definition, getattr(runner, "web", None)),
+    } | (outcome.run or {})
+    service.record_run(job_id, run)
     final = service.store.read().jobs[job_id]
     if final.status != "completed":
         reason = (
@@ -238,6 +261,7 @@ def run_job(service: Service, runner: Runner, job_id: str) -> dict:
         )
         service.fail_job(job_id, reason or "the agent failed")
         final = service.store.read().jobs[job_id]
+    service.publish_agent_work()
     return {
         "job_id": job_id,
         "status": final.status,

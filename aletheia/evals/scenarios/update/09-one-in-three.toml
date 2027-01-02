@@ -1,4 +1,5 @@
 about = "Three signals arrive together and only one bears on the register. That one should move its risk; the others should move nothing."
+held_out = true
 
 [[risks]]
 key = "vpn"

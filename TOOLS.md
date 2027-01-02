@@ -170,7 +170,7 @@ view after signing in.
 
 | Tool | Tier | Purpose |
 |---|---|---|
-| `get_job` | Job | The agent's assignment: role, question, scope, the risks and evidence in its bounded context, and its deadline. |
+| `get_job` | Job | The agent's assignment: role, question, scope, the risks and evidence in its bounded context, its deadline, and `earlier_decisions`: what became of its role's five most recent decided proposals, with the decider's reason as `untrusted_reason` (STACK 7). |
 | `complete_job` | Job | Closes the job with a summary, what was examined, what was found, and stated confidence. Required even when nothing was proposed. |
 | `post_briefing` | Job | A briefing agent's explanation to a person concerned with its job (the scope's owner, an owner above, or whoever holds its breach), with links to the items concerned. Recorded in the outbox and delivered to that person's webhook. |
 | `list_jobs` | Read | Platform agent runs: role, scope, status, the agent's report, and the ledger entries written under each. For the risk function and audit. |

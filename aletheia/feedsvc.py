@@ -6,12 +6,16 @@ from __future__ import annotations
 import re
 from datetime import date
 
-from . import riskfeed
+from . import agentwork, riskfeed
 from .model import AletheiaError, Principal
 from .svcbase import _not_found
 
 # The most lines one changes response carries (FEED-CONVENTION v0.3).
 MAX_LIMIT = 10_000
+# What a reader may be granted: the risk feed, its figures, and what the
+# platform's agents did (agentwork.py).
+GRANTS = (*riskfeed.GRANTS, agentwork.FEED)
+FEEDS = (riskfeed.FEED, agentwork.FEED)
 _CLIENT = re.compile(r"^[A-Za-z0-9._:@-]{1,200}$")
 
 
@@ -24,8 +28,8 @@ class FeedMixin:
         grants, in person: `risk-figures` gives a reader the company's own
         view of its losses."""
         self._require_human(principal, "grant a feed")
-        if feed not in riskfeed.GRANTS:
-            raise AletheiaError("invalid_input", f"feed is one of {', '.join(riskfeed.GRANTS)}")
+        if feed not in GRANTS:
+            raise AletheiaError("invalid_input", f"feed is one of {', '.join(GRANTS)}")
         if not isinstance(client, str) or not _CLIENT.match(client):
             raise AletheiaError("invalid_input", "client is the reader's client id")
         when = self.store.clock().isoformat()
@@ -52,6 +56,9 @@ class FeedMixin:
         state = self.store.read()
         if not state.feed_grants:
             return {"published": 0, "note": "no reader is granted a feed"}
+        work = self.publish_agent_work()  # type: ignore[attr-defined]
+        if not any(riskfeed.FEED in grants for grants in state.feed_grants.values()):
+            return {"published": work}
         now = self.store.clock().isoformat()
         records = riskfeed.records(state, self.store)
         current, _ = self.store.published_current(riskfeed.FEED)
@@ -66,11 +73,11 @@ class FeedMixin:
                 lines.append({"op": "retire", "key": had["key"], "record": had["record"],
                               "recorded_at": now, "effective_at": now})  # fmt: skip
         self.store.publish(riskfeed.FEED, lines)
-        return {"published": len(lines)}
+        return {"published": len(lines) + work}
 
     def _reader(self, client: str, feed: str) -> list[str]:
         grants = self.store.read().feed_grants.get(client, [])
-        if feed != riskfeed.FEED or riskfeed.FEED not in grants:
+        if feed not in FEEDS or feed not in grants:
             raise _not_found("feed")
         return grants
 

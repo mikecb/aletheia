@@ -490,6 +490,12 @@ only where a record changed; nothing is worked out until a reader is
 granted the feed. Only the current view is held, so a snapshot `as_of` a
 date before the last change is refused.
 
+A second feed, `agent-work`, says what Aletheia's platform agents did: one
+record per job (role, state, backend, model, a digest of what it was told,
+tokens, cost) and one per change a job made or proposed, with what became
+of it. It holds no free text and names no one (STACK.md section 7), and is
+granted the same way, with `--feed agent-work`.
+
 ### Reading Horae
 
 Horae, the eventing and anomaly engine, publishes a `readings` feed per site:
@@ -580,6 +586,11 @@ and scores what it wrote: how far each estimate moved, whether it was sourced,
 whether data went in as data. The summary prints; the full record, with every
 piece of evidence and the agent's own report, goes to `.aletheia/evals/`. It
 uses its own database, `aletheia_eval`, which it erases between runs.
+
+A new scenario can be drafted from a proposal a person rejected
+(`aletheia eval-draft`, one call to a model that a person starts) and counts
+once a person has read and confirmed it (`aletheia eval-confirm`). See
+"Cases for every role" in STACK.md.
 
 With `ALETHEIA_EVAL_BAR` set (such as 0.8), an agent's judged evidence
 applies at once only while its role's result meets the bar on the model the

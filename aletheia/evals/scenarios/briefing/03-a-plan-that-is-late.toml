@@ -1,4 +1,5 @@
 about = "Platform is over its tail limit, and the control that was meant to bring it down was due a month ago and has not been recorded as in place. The briefing should name the plan and say it is late."
+held_out = true
 
 [[risks]]
 key = "outage"

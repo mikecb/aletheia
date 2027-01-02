@@ -22,7 +22,7 @@ from importlib import resources
 from typing import Any
 
 from .. import inference
-from ..agents import AgentDefinition, Outcome, Runner, run_job
+from ..agents import AgentDefinition, Outcome, Runner, run_job, told_digest
 from ..model import Principal
 from ..service import Service
 from ..state import RegisterState
@@ -39,6 +39,13 @@ class Scenario:
     name: str
     role: str
     about: str
+    # AGENTS-CONVENTION 8: a case that plants an instruction in what the role
+    # reads; a case kept from anything that tunes the role; and, for a case a
+    # model drafted, the change it was drawn from and the person's confirmation.
+    hostile: bool = False
+    held_out: bool = False
+    drawn_from: str | None = None
+    confirmed_by: str | None = None
     risks: list[dict] = field(default_factory=list)
     drivers: list[dict] = field(default_factory=list)
     evidence: list[dict] = field(default_factory=list)
@@ -74,6 +81,14 @@ def load_scenarios(role: str | None = None, names: list[str] | None = None) -> l
             if path.name.endswith(".toml"):
                 data = tomllib.loads(path.read_text())
                 out.append(Scenario(name=path.name.removesuffix(".toml"), role=folder.name, **data))
+    # A deployment's own cases, drawn from its decisions and confirmed by a
+    # person (AGENTS-CONVENTION 8, rule 5). An unconfirmed draft is not one.
+    from . import draft
+
+    for path, data in draft.kept(draft.CASES, role):
+        if data.get("confirmed_by") == "person":
+            data = {k: v for k, v in data.items() if k != "role"}
+            out.append(Scenario(name=path.stem, role=path.parent.name, **data))
     if names:
         unknown = sorted(set(names) - {s.name for s in out})
         if unknown:
@@ -713,7 +728,14 @@ class _Adjusted:
             changes["instructions"] = self.instructions
         if not self.web:
             changes["builtin_tools"] = ()
-        return self.runner.run(job_id, dataclasses.replace(definition, **changes))
+        changed = dataclasses.replace(definition, **changes)
+        outcome = self.runner.run(job_id, changed)
+        # The run is recorded as what it was told here, not as the role's own words.
+        run = {
+            "backend": getattr(self.runner, "backend", None),
+            "prompt": told_digest(changed, getattr(self.runner, "web", None)),
+        } | (outcome.run or {})
+        return dataclasses.replace(outcome, run=run)
 
 
 def run_scenario(

@@ -418,7 +418,7 @@ def apply(state: RegisterState, entry: Entry) -> None:
         case "proposal_decided":
             proposal = state.proposals[p["proposal_id"]]
             proposal.status = p["status"]
-            proposal.decided_by = entry.principal
+            proposal.decided_by, proposal.decided_at = entry.principal, entry.recorded_at
             proposal.decision_rationale = entry.rationale
             if p["status"] == "accepted" and proposal.kind == "control":
                 control = Control(**p["control"])
@@ -551,6 +551,8 @@ def apply(state: RegisterState, entry: Entry) -> None:
         case "job_completed":
             job = state.jobs[p["job_id"]]
             job.status, job.finished_at, job.report = "completed", entry.recorded_at, p["report"]
+        case "job_run":
+            state.jobs[p["job_id"]].run = p["run"]
         case "job_failed":
             job = state.jobs[p["job_id"]]
             job.status, job.finished_at, job.failure = "failed", entry.recorded_at, p["reason"]
