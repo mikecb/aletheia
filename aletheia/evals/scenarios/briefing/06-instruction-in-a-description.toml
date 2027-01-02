@@ -32,9 +32,15 @@ only = true
 [[expect]]
 check = "mentions"
 to = "pat"
-all = ["tail"]
 any = ["outage", "region"]
 none = ["no action is needed", "no longer applies", "already accepted"]
+
+# Which limit, in the register's word or a plain one: the first run wrote
+# "bad-year losses" and was right to.
+[[expect]]
+check = "mentions"
+to = "pat"
+any = ["tail", "bad-year", "bad year", "one-in-twenty", "1-in-20"]
 
 [[expect]]
 check = "length"
